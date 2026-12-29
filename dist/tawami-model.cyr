@@ -13,6 +13,7 @@ include "lib/atomic.cyr"
 include "lib/fnptr.cyr"
 include "lib/math.cyr"
 include "lib/ganita.cyr"
+include "lib/simd.cyr"
 include "lib/chrono.cyr"
 
 # --- error.cyr ---
@@ -6989,291 +6990,946 @@ fn _tawami_order(n, start: *i64, near: *i64, list: *i64, work: *i64): i64 {
 
 # factor.cyr — a sparse symmetric system of equations, three for each point, solved by Cholesky's decomposition.
 #
-# Row by row, after Davis, "Direct Methods for Sparse Linear Systems", 2006, chapter 4, with blocks of 3 × 3 in place
-# of numbers. What a row of the result touches is known beforehand from a tree in which the parent of a point is the
-# next one that it has something to do with. Only + - * / and a square root, so the bits are the same everywhere.
+# Points that follow each other in the order and have to do with the same later points are worked through together, as
+# a pack. A pack is a table full of numbers, so the processor can take four at a time and has them all near. What a
+# pack leaves for later points goes to the next one that needs it, its parent, and so all packs are a tree. This is the
+# multifrontal method: Duff and Reid, "The Multifrontal Solution of Indefinite Sparse Symmetric Linear Equations",
+# ACM Transactions on Mathematical Software 9(3), 1983; Liu, "The Multifrontal Method for Sparse Matrix Solution",
+# SIAM Review 34(1), 1992. How the tree is found is in Davis, "Direct Methods for Sparse Linear Systems", 2006.
+#
+# Branches of the tree have nothing to do with each other, so each is a task for a thread. The large packs near the
+# root, where most of the work is, are cut into tasks themselves (ADR 0022).
+#
+# Every number gets what is taken from it in the order of the points, whoever does it. Only + - * / and a square root
+# are used, each rounded by itself, so the bits are the same everywhere, with two, four or eight numbers at a time.
 
-# A system of n points, numbered in the order of src/order.cyr. Everything is an address of words or of f64s.
+# A system of n points, in the order in which to work. Everything but the numbers at the end is an address of words or
+# of f64s.
 # - start, near: the blocks left of the diagonal; those of row k are at start[k] up to, but without, start[k + 1], and
 #   near says in which columns. own and side: the values, 9 for each block on the diagonal and left of it.
-# - up: the tree. from, row, low, pivot: the result by columns, as start, near, side and own, but that pivot has one
-#   over the numbers on its diagonal. next: how far each column is filled.
-# - line, mark, found: scratch.
+# - up: the tree of the points: the next one that each has something to do with, or -1.
+# - first: the first point of each pack, and n at the end. within: the pack of each point.
+# - from, row, to, till: the later points that pack j has to do with are in row from from[j] on. to is where each of
+#   them is in the parent, and till the first one behind it that isn't next to it there.
+# - low_at, low: the values of each pack, column by column: its own points, then the later ones. On the diagonal stands
+#   one over the number. spare_at, spare: what it leaves for the later points, until its parent has taken it. rest: the
+#   same for a right side, three f64s for each number in row.
+# - kid, twin: the first child of each pack and the next child of the same parent, or -1.
+# - down, piece, put: the blocks of the system by columns: which one, and where in low it belongs.
+# - share: pairs of packs, the first and one behind the last, that make a task. bad: the unknown at which each task had
+#   to stop, or -1. top: the packs that are in no task.
+# - mark, found, count: scratch, for n, n and 2 · n words.
+# - packs, shares, tops: how many there are. weight, more: what is added on the diagonal. wide: whether this processor
+#   takes four numbers at a time.
 struct TawamiSystem {
-    n;
     start; near; own; side;
-    up; from; row; low; pivot; next;
-    line; mark; found;
+    up; first; within; from; row; to; till;
+    low_at; low; spare_at; spare; rest;
+    kid; twin; down; piece; put;
+    share; bad; top;
+    mark; found; count;
+    n; packs; shares; tops; weight; more: f64; wide;
 }
+
+# A part of a pack, as a job for the crew: columns p to z - 1 (unknowns, from the pack's first), and in how many tasks.
+struct TawamiFront { sys; pack; p; z; tasks; }
+
+# What solving works with: the right side, and up to which unknown.
+struct TawamiRight { sys; x; end; }
+
+# How many points are worked through at a time inside a pack.
+const _TAWAMI_PANEL = 4;
+
+# How many numbers are taken from at a time: they stay in the nearest memory.
+const _TAWAMI_RUN = 128;
+
+# How many products are worth a task: for a system as a whole, and inside a pack, where there are at most so many.
+const _TAWAMI_SYSTEM_TASK = 2000000;
+const _TAWAMI_FRONT_TASK = 10000;
+const _TAWAMI_FRONT_TASKS = 32;
 
 # Frees a system.
 fn _tawami_system_drop(t: *TawamiSystem): i64 {
     var p: *i64 = _tawami_i64s(t);
-    for (var i = 1; i < sizeof(TawamiSystem) / 8; i = i + 1) {
+    for (var i = 0; i < offsetof(TawamiSystem, n) / 8; i = i + 1) {
         if (p[i] != 0) { fl_free(p[i]); }
         p[i] = 0;
     }
     return 0;
 }
 
-# The columns that row k of the result touches, each after those it depends on: the place in `found` where they begin.
-# They end at n.
+# Finds the tree of n points: up[k] is the next one that k has something to do with, or -1. The neighbours of the point
+# at place k are those of who[k] in start and near, and at says at which place each is. far is scratch.
+fn _tawami_tree(n, start: *i64, near: *i64, who: *i64, at: *i64, up: *i64, far: *i64): i64 {
+    for (var k = 0; k < n; k = k + 1) {
+        up[k] = -1;
+        far[k] = -1;                                 # a short cut to the furthest one known so far
+        for (var p = start[who[k]]; p < start[who[k] + 1]; p = p + 1) {
+            var i = at[near[p]];
+            while (i >= 0 && i < k) {
+                var after = far[i];
+                far[i] = k;
+                if (after < 0) { up[i] = k; }
+                i = after;
+            }
+        }
+    }
+    return 0;
+}
+
+# Puts the n places of who in another order, in which each point comes right after all that lead to it in the tree.
+# That changes nothing about the work, but packs grow larger, and a branch is a stretch of the row. Points in who that
+# come after n stay. work has room for 5 · n words.
+fn _tawami_family_order(n, start: *i64, near: *i64, who: *i64, at: *i64, work: *i64): i64 {
+    var up: *i64 = work;
+    var kid: *i64 = work + n;
+    var twin: *i64 = work + 2 * n;
+    var open: *i64 = work + 3 * n;
+    var list: *i64 = work + 4 * n;
+    _tawami_tree(n, start, near, who, at, up, kid);
+    for (var k = 0; k < n; k = k + 1) { kid[k] = -1; }
+    for (var k = n - 1; k >= 0; k = k - 1) {
+        if (up[k] >= 0) {
+            twin[k] = kid[up[k]];
+            kid[up[k]] = k;
+        }
+    }
+    var done = 0;
+    for (var r = 0; r < n; r = r + 1) {
+        if (up[r] >= 0) { continue; }
+        var many = 1;
+        open[0] = r;
+        while (many > 0) {
+            var k = open[many - 1];
+            if (kid[k] >= 0) {
+                open[many] = kid[k];
+                many = many + 1;
+                kid[k] = twin[kid[k]];
+            } else {
+                many = many - 1;
+                list[done] = who[k];
+                done = done + 1;
+            }
+        }
+    }
+    for (var k = 0; k < n; k = k + 1) {
+        who[k] = list[k];
+        at[list[k]] = k;
+    }
+    return 0;
+}
+
+# The columns that row k of the result touches: how many, at the beginning of `found`.
 fn _tawami_reach(t: *TawamiSystem, k): i64 {
     var start: *i64 = _tawami_i64s(t.start);
     var near: *i64 = _tawami_i64s(t.near);
     var up: *i64 = _tawami_i64s(t.up);
     var mark: *i64 = _tawami_i64s(t.mark);
     var found: *i64 = _tawami_i64s(t.found);
-    var top = t.n;
+    var many = 0;
     mark[k] = k;
     for (var p = start[k]; p < start[k + 1]; p = p + 1) {
         var i = near[p];
-        var many = 0;
         while (mark[i] != k) {
             found[many] = i;
             many = many + 1;
             mark[i] = k;
             i = up[i];
         }
-        while (many > 0) {
-            many = many - 1;
-            top = top - 1;
-            found[top] = found[many];
-        }
     }
-    return top;
+    return many;
 }
 
-# Finds the tree and makes room for the result. n, start, near, own and side are there. 1, or 0 when memory is
-# refused.
+# How many products it takes to work through c columns of m rows, roughly.
 #must_use
-fn _tawami_plan(t: *TawamiSystem): i64 {
+#inline
+fn _tawami_front_work(m, c): i64 { return c * (m * (m - c) + c * c / 3 + m); }
+
+# 1 when it pays to make one pack of two, for `all` points with `later` ones behind them: `empty` of its blocks would
+# only hold zeros. Small packs may have more of these, as it takes time to begin a pack.
+#must_use
+fn _tawami_worth(all, later, empty): i64 {
+    if (empty == 0) { return 1; }
+    var size = all * (all + 1) / 2 + all * later;
+    if (all <= 4) { return 2 * empty <= size; }
+    if (all <= 12) { return 5 * empty <= size; }
+    return 20 * empty <= size;
+}
+
+# Finds the packs: `first`, how many, and `within`. count has how many later points each point has to do with.
+fn _tawami_find_packs(t: *TawamiSystem): i64 {
     var n = t.n;
-    t.up = fl_alloc(8 * n);
-    t.from = fl_alloc(8 * (n + 1));
-    t.next = fl_alloc(8 * n);
-    t.mark = fl_alloc(8 * n);
-    t.found = fl_alloc(8 * n);
-    t.line = fl_alloc(72 * n);
-    t.pivot = fl_alloc(72 * n);
-    if (t.up == 0 || t.from == 0 || t.next == 0 || t.mark == 0 || t.found == 0 || t.line == 0 || t.pivot == 0) {
-        return 0;
+    var up: *i64 = _tawami_i64s(t.up);
+    var first: *i64 = _tawami_i64s(t.first);
+    var within: *i64 = _tawami_i64s(t.within);
+    var count: *i64 = _tawami_i64s(t.count);
+    var empty: *i64 = _tawami_i64s(t.found);
+    var packs = 0;
+    var k = 0;
+    while (k < n) {
+        first[packs] = k;
+        empty[packs] = 0;
+        packs = packs + 1;
+        k = k + 1;
+        while (k < n && up[k - 1] == k && count[k - 1] == count[k] + 1) { k = k + 1; }
+        # The one before it, if it is a child of this one and hardly smaller; then the one before that.
+        while (packs > 1) {
+            var a = first[packs - 2];
+            var b = first[packs - 1];
+            if (up[b - 1] < b || up[b - 1] >= k) { break; }
+            var zeros = empty[packs - 2] + empty[packs - 1] + (b - a) * (k - b + count[k - 1] - count[b - 1]);
+            if (_tawami_worth(k - a, count[k - 1], zeros) == 0) { break; }
+            packs = packs - 1;
+            empty[packs - 1] = zeros;
+        }
     }
-    memset(t.line, 0, 72 * n);
+    first[packs] = n;
+    t.packs = packs;
+    for (var j = 0; j < packs; j = j + 1) {
+        for (var i = first[j]; i < first[j + 1]; i = i + 1) { within[i] = j; }
+    }
+    return packs;
+}
+
+# Where each block of the system belongs in the values of its pack: down, piece and put.
+fn _tawami_find_places(t: *TawamiSystem): i64 {
+    var n = t.n;
     var start: *i64 = _tawami_i64s(t.start);
     var near: *i64 = _tawami_i64s(t.near);
-    var up: *i64 = _tawami_i64s(t.up);
+    var first: *i64 = _tawami_i64s(t.first);
+    var within: *i64 = _tawami_i64s(t.within);
     var from: *i64 = _tawami_i64s(t.from);
-    var next: *i64 = _tawami_i64s(t.next);
-    var mark: *i64 = _tawami_i64s(t.mark);
-    var found: *i64 = _tawami_i64s(t.found);
-    # The tree, with a short cut from each point to the furthest one known so far (in `next`).
+    var row: *i64 = _tawami_i64s(t.row);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var down: *i64 = _tawami_i64s(t.down);
+    var piece: *i64 = _tawami_i64s(t.piece);
+    var put: *i64 = _tawami_i64s(t.put);
+    var next: *i64 = _tawami_i64s(t.found);
+    memset(down, 0, 8 * (n + 1));
+    for (var p = 0; p < start[n]; p = p + 1) { down[near[p] + 1] = down[near[p] + 1] + 1; }
+    for (var i = 0; i < n; i = i + 1) {
+        down[i + 1] = down[i] + down[i + 1];
+        next[i] = down[i];
+    }
     for (var k = 0; k < n; k = k + 1) {
-        up[k] = -1;
-        next[k] = -1;
         for (var p = start[k]; p < start[k + 1]; p = p + 1) {
             var i = near[p];
-            while (i >= 0 && i < k) {
-                var after = next[i];
-                next[i] = k;
-                if (after < 0) { up[i] = k; }
-                i = after;
+            var j = within[i];
+            var many = first[j + 1] - first[j];
+            var place = k - first[j];
+            if (k >= first[j + 1]) {
+                var a = from[j];
+                var z = from[j + 1];
+                while (z - a > 1) {
+                    var middle = (a + z) / 2;
+                    if (row[middle] <= k) { a = middle; } else { z = middle; }
+                }
+                place = many + a - from[j];
+            }
+            many = many + from[j + 1] - from[j];
+            piece[next[i]] = p;
+            put[next[i]] = low_at[j] + 9 * many * (i - first[j]) + 3 * place;
+            next[i] = next[i] + 1;
+        }
+    }
+    return 0;
+}
+
+# Cuts the tree into tasks. What is small altogether is one. Else a branch goes into a task when it has at most a 32nd
+# of the work, together with its neighbours as long as that is not too much.
+fn _tawami_find_shares(t: *TawamiSystem): i64 {
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var kid: *i64 = _tawami_i64s(t.kid);
+    var twin: *i64 = _tawami_i64s(t.twin);
+    var share: *i64 = _tawami_i64s(t.share);
+    var top: *i64 = _tawami_i64s(t.top);
+    var sum: *i64 = _tawami_i64s(t.found);           # the work of each branch
+    var begin: *i64 = _tawami_i64s(t.count);         # its first pack
+    var all = 0;
+    for (var j = 0; j < t.packs; j = j + 1) {
+        var many = 3 * (first[j + 1] - first[j]);
+        var here = _tawami_front_work(many + 3 * (from[j + 1] - from[j]), many);
+        all = all + here;
+        begin[j] = j;
+        if (kid[j] >= 0) { begin[j] = begin[kid[j]]; }
+        for (var c = kid[j]; c >= 0; c = twin[c]) { here = here + sum[c]; }
+        sum[j] = here;
+    }
+    t.shares = 1;
+    t.tops = 0;
+    share[0] = 0;
+    share[1] = t.packs;
+    if (all < _TAWAMI_SYSTEM_TASK) { return 0; }
+    var most = all / 32;
+    while (1 == 1) {
+        t.shares = 0;
+        t.tops = 0;
+        var load = 0;
+        var j = t.packs - 1;
+        # From behind, as the root of a branch comes last. A task grows as long as nothing lies between.
+        while (j >= 0) {
+            if (sum[j] > most) {
+                top[t.tops] = j;
+                t.tops = t.tops + 1;
+                j = j - 1;
+                continue;
+            }
+            var s = t.shares;
+            if (s > 0 && share[2 * s - 2] == j + 1 && load + sum[j] <= most) {
+                load = load + sum[j];
+                share[2 * s - 2] = begin[j];
+            } else {
+                if (s == _TAWAMI_TASKS) { break; }
+                load = sum[j];
+                share[2 * s] = begin[j];
+                share[2 * s + 1] = j + 1;
+                t.shares = s + 1;
+            }
+            j = begin[j] - 1;
+        }
+        if (j < 0) { return 0; }
+        most = 2 * most;
+    }
+    return 0;
+}
+
+# Gives the f64s from `at` to at + len - 1 back to the holes, which are kept in order, at and len of each: how many
+# there are now.
+fn _tawami_spare_back(hole: *i64, holes, at, len): i64 {
+    if (len == 0) { return holes; }
+    var i = holes;
+    while (i > 0 && hole[2 * i - 2] > at) { i = i - 1; }
+    # Next to the one before it, or the one behind it, or both.
+    var before = i > 0 && hole[2 * i - 2] + hole[2 * i - 1] == at;
+    var behind = i < holes && at + len == hole[2 * i];
+    if (before == 1) { hole[2 * i - 1] = hole[2 * i - 1] + len; }
+    if (before == 1 && behind == 1) { hole[2 * i - 1] = hole[2 * i - 1] + hole[2 * i + 1]; }
+    if (before == 0 && behind == 1) {
+        hole[2 * i] = at;
+        hole[2 * i + 1] = hole[2 * i + 1] + len;
+    }
+    if (before + behind == 1) { return holes; }
+    if (before == 1) {
+        for (var k = i; k < holes - 1; k = k + 1) {
+            hole[2 * k] = hole[2 * k + 2];
+            hole[2 * k + 1] = hole[2 * k + 3];
+        }
+        return holes - 1;
+    }
+    for (var k = holes; k > i; k = k - 1) {
+        hole[2 * k] = hole[2 * k - 2];
+        hole[2 * k + 1] = hole[2 * k - 1];
+    }
+    hole[2 * i] = at;
+    hole[2 * i + 1] = len;
+    return holes + 1;
+}
+
+# Where each pack leaves what it has for later points: spare_at. What a pack left is over when its parent has taken it,
+# so the next ones use that place again, the first one that is large enough: it takes less memory, and it's still near.
+# Each task has a stretch of its own. How many f64s that is in all.
+fn _tawami_find_spares(t: *TawamiSystem): i64 {
+    var from: *i64 = _tawami_i64s(t.from);
+    var spare_at: *i64 = _tawami_i64s(t.spare_at);
+    var kid: *i64 = _tawami_i64s(t.kid);
+    var twin: *i64 = _tawami_i64s(t.twin);
+    var share: *i64 = _tawami_i64s(t.share);
+    var top: *i64 = _tawami_i64s(t.top);
+    var hole: *i64 = _tawami_i64s(t.count);
+    var end = 0;
+    for (var k = 0; k <= t.shares; k = k + 1) {
+        var holes = 0;
+        var begin = end;
+        var many = t.tops;
+        if (k < t.shares) { many = share[2 * k + 1] - share[2 * k]; }
+        for (var i = 0; i < many; i = i + 1) {
+            var j = 0;
+            if (k < t.shares) { j = share[2 * k] + i; } else { j = top[many - 1 - i]; }
+            var len = 9 * (from[j + 1] - from[j]) * (from[j + 1] - from[j]);
+            len = (len + 7) & (0 - 8);               # whole lines of 64 bytes
+            var h = 0;
+            while (h < holes && hole[2 * h + 1] < len) { h = h + 1; }
+            if (len > 0 && h < holes) {
+                spare_at[j] = hole[2 * h];
+                hole[2 * h] = hole[2 * h] + len;
+                hole[2 * h + 1] = hole[2 * h + 1] - len;
+            } else {
+                spare_at[j] = end;
+                end = end + len;
+            }
+            for (var c = kid[j]; c >= 0; c = twin[c]) {
+                if (spare_at[c] < begin) { continue; }     # it was in another task's stretch
+                var size = 9 * (from[c + 1] - from[c]) * (from[c + 1] - from[c]);
+                holes = _tawami_spare_back(hole, holes, spare_at[c], (size + 7) & (0 - 8));
             }
         }
     }
+    return end;
+}
+
+# Finds the tree, the packs and the tasks, and makes room for the result. n, start, near, own and side are there. 1, or
+# 0 when memory is refused.
+#must_use
+fn _tawami_plan(t: *TawamiSystem): i64 {
+    var n = t.n;
+    var start: *i64 = _tawami_i64s(t.start);
+    var near: *i64 = _tawami_i64s(t.near);
+    t.wide = simd_has_avx2();
+    t.up = fl_alloc(8 * n);
+    t.first = fl_alloc(8 * n + 8);
+    t.within = fl_alloc(8 * n);
+    t.from = fl_alloc(8 * n + 8);
+    t.low_at = fl_alloc(8 * n + 8);
+    t.spare_at = fl_alloc(8 * n + 8);
+    t.kid = fl_alloc(8 * n);
+    t.twin = fl_alloc(8 * n);
+    t.down = fl_alloc(8 * n + 8);
+    t.piece = fl_alloc(8 * start[n] + 8);
+    t.put = fl_alloc(8 * start[n] + 8);
+    t.share = fl_alloc(16 * _TAWAMI_TASKS);
+    t.bad = fl_alloc(8 * _TAWAMI_TASKS);
+    t.top = fl_alloc(8 * n);
+    t.mark = fl_alloc(8 * n);
+    t.found = fl_alloc(8 * n);
+    t.count = fl_alloc(16 * n + 16);
+    for (var i = offsetof(TawamiSystem, up) / 8; i < offsetof(TawamiSystem, n) / 8; i = i + 1) {
+        var field = 8 * i;
+        var later = field == offsetof(TawamiSystem, row) || field == offsetof(TawamiSystem, to);
+        if (field == offsetof(TawamiSystem, low) || field == offsetof(TawamiSystem, spare)) { later = 1; }
+        if (field == offsetof(TawamiSystem, rest) || field == offsetof(TawamiSystem, till)) { later = 1; }
+        var p: *i64 = _tawami_i64s(t);
+        if (p[i] == 0 && later == 0) { return 0; }
+    }
+    var up: *i64 = _tawami_i64s(t.up);
+    var first: *i64 = _tawami_i64s(t.first);
+    var within: *i64 = _tawami_i64s(t.within);
+    var from: *i64 = _tawami_i64s(t.from);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var kid: *i64 = _tawami_i64s(t.kid);
+    var twin: *i64 = _tawami_i64s(t.twin);
+    var mark: *i64 = _tawami_i64s(t.mark);
+    var found: *i64 = _tawami_i64s(t.found);
+    var count: *i64 = _tawami_i64s(t.count);
+    # Here each point is its own neighbour's neighbour, and stands where it stands.
+    for (var k = 0; k < n; k = k + 1) { count[k] = k; }
+    _tawami_tree(n, start, near, count, count, up, found);
     for (var k = 0; k < n; k = k + 1) {
         mark[k] = -1;
-        next[k] = 0;
+        count[k] = 0;
     }
     for (var k = 0; k < n; k = k + 1) {
-        for (var q = _tawami_reach(t, k); q < n; q = q + 1) { next[found[q]] = next[found[q]] + 1; }
+        for (var q = _tawami_reach(t, k) - 1; q >= 0; q = q - 1) { count[found[q]] = count[found[q]] + 1; }
     }
+    var packs = _tawami_find_packs(t);
+    # The later points of a pack are those of its last point.
     from[0] = 0;
-    for (var k = 0; k < n; k = k + 1) { from[k + 1] = from[k] + next[k]; }
-    t.row = fl_alloc(8 * from[n] + 8);
-    t.low = fl_alloc(72 * from[n] + 8);
-    if (t.row == 0 || t.low == 0) { return 0; }
-    return 1;
+    low_at[0] = 0;
+    for (var j = 0; j < packs; j = j + 1) {
+        var many = first[j + 1] - first[j];
+        var later = count[first[j + 1] - 1];
+        from[j + 1] = from[j] + later;
+        low_at[j + 1] = low_at[j] + 9 * many * (many + later);
+        kid[j] = -1;
+        count[j] = from[j];                          # from here on: how far each row is filled
+    }
+    t.row = fl_alloc(8 * from[packs] + 8);
+    t.to = fl_alloc(8 * from[packs] + 8);
+    t.till = fl_alloc(8 * from[packs] + 8);
+    t.low = fl_alloc(8 * low_at[packs] + 8);
+    t.rest = fl_alloc(24 * from[packs] + 8);
+    if (t.row == 0 || t.to == 0 || t.till == 0 || t.low == 0 || t.rest == 0) { return 0; }
+    var row: *i64 = _tawami_i64s(t.row);
+    var to: *i64 = _tawami_i64s(t.to);
+    var till: *i64 = _tawami_i64s(t.till);
+    for (var k = 0; k < n; k = k + 1) { mark[k] = -1; }
+    for (var k = 0; k < n; k = k + 1) {
+        for (var q = _tawami_reach(t, k) - 1; q >= 0; q = q - 1) {
+            var j = within[found[q]];
+            if (found[q] == first[j + 1] - 1) {
+                row[count[j]] = k;
+                count[j] = count[j] + 1;
+            }
+        }
+    }
+    for (var j = packs - 1; j >= 0; j = j - 1) {
+        if (from[j] == from[j + 1]) { continue; }
+        var parent = within[row[from[j]]];
+        twin[j] = kid[parent];
+        kid[parent] = j;
+        var many = first[parent + 1] - first[parent];
+        var q = from[parent];
+        for (var p = from[j]; p < from[j + 1]; p = p + 1) {
+            if (row[p] < first[parent + 1]) {
+                to[p] = row[p] - first[parent];
+            } else {
+                while (row[q] != row[p]) { q = q + 1; }
+                to[p] = many + q - from[parent];
+            }
+        }
+        for (var p = from[j + 1] - 1; p >= from[j]; p = p - 1) {
+            till[p] = p + 1;
+            if (p + 1 < from[j + 1] && to[p + 1] == to[p] + 1) { till[p] = till[p + 1]; }
+        }
+    }
+    _tawami_find_places(t);
+    _tawami_find_shares(t);
+    t.spare = fl_alloc(8 * _tawami_find_spares(t) + 8);
+    return t.spare != 0;
+}
+
+# Takes from the `len` numbers at y the sum of many columns, each times a number: column j is at a + j · m, and its
+# number at s + j · step (counted in f64s). One column after the other. The verbs f64v_axpy and f64v_fmadd would be
+# shorter, but round once on some processors and twice on others.
+fn _tawami_columns_off(y: *f64, a: *f64, m, s: *f64, step, many, len, wide): i64 {
+    var part: f64[128];
+    var done = 0;
+    while (done < len) {
+        var run = len - done;
+        if (run > _TAWAMI_RUN) { run = _TAWAMI_RUN; }
+        var into: *f64 = y + done;
+        var x: *f64 = a + done;
+        var by: *f64 = s;
+        for (var j = 0; j < many; j = j + 1) {
+            var f: f64 = by[0];
+            if (wide == 1) {
+                f64v256_scale(&part, x, f, run);
+                f64v256_sub(into, into, &part, run);
+            } else {
+                f64v_scale(&part, x, f, run);
+                f64v_sub(into, into, &part, run);
+            }
+            x = x + m;
+            by = by + step;
+        }
+        done = done + run;
+    }
+    return 0;
+}
+
+# The sum of the products of `len` numbers: 16 sums side by side, and then these from the first to the last. The dot
+# products of the compiler add in another order on each processor.
+fn _tawami_products(a: *f64, b: *f64, len, wide): f64 {
+    var sum: f64 = 0.0;
+    var done = 0;
+    if (len >= 48) {
+        var part: f64[16];
+        var sums: f64[16];
+        memset(&sums, 0, 128);
+        while (len - done >= 16) {
+            if (wide == 1) {
+                f64v256_mul(&part, a + done, b + done, 16);
+                f64v256_add(&sums, &sums, &part, 16);
+            } else {
+                f64v_mul(&part, a + done, b + done, 16);
+                f64v_add(&sums, &sums, &part, 16);
+            }
+            done = done + 16;
+        }
+        for (var i = 0; i < 16; i = i + 1) { sum = sum + sums[i]; }
+    }
+    while (done < len) {
+        sum = sum + a[done] * b[done];
+        done = done + 1;
+    }
+    return sum;
+}
+
+fn _tawami_as_front(p): *TawamiFront { return p; }
+
+# Fills pack f.pack: with zeros, with what the system has there, and with what its children have left. Task k does every
+# f.tasks-th point.
+fn _tawami_front_fill(w: *TawamiWorld, about, k): i64 {
+    var f: *TawamiFront = _tawami_as_front(about);
+    var t: *TawamiSystem = _tawami_as_system(f.sys);
+    var j = f.pack;
+    var tasks = f.tasks;
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var spare_at: *i64 = _tawami_i64s(t.spare_at);
+    var down: *i64 = _tawami_i64s(t.down);
+    var piece: *i64 = _tawami_i64s(t.piece);
+    var put: *i64 = _tawami_i64s(t.put);
+    var kid: *i64 = _tawami_i64s(t.kid);
+    var twin: *i64 = _tawami_i64s(t.twin);
+    var low: *f64 = _tawami_f64s(t.low);
+    var spare: *f64 = _tawami_f64s(t.spare);
+    var own: *f64 = _tawami_f64s(t.own);
+    var side: *f64 = _tawami_f64s(t.side);
+    var weight: *f64 = _tawami_f64s(t.weight);
+    var wide = t.wide;
+    var many = first[j + 1] - first[j];
+    var later = from[j + 1] - from[j];
+    var m = 3 * (many + later);
+    for (var a = k; a < many; a = a + tasks) {
+        var i = first[j] + a;
+        var o: *f64 = own + 9 * i;
+        var d: *f64 = low + low_at[j] + 3 * m * a;
+        var add: f64 = t.more * weight[i];
+        memset(d, 0, 24 * m);
+        d = d + 3 * a;
+        d[0] = o[0] + add;
+        d[1] = o[3];
+        d[2] = o[6];
+        d = d + m;
+        d[1] = o[4] + add;
+        d[2] = o[7];
+        d = d + m;
+        d[2] = o[8] + add;
+        for (var p = down[i]; p < down[i + 1]; p = p + 1) {
+            o = side + 9 * piece[p];
+            d = low + put[p];
+            for (var c = 0; c < 3; c = c + 1) {
+                d[0] = o[c];
+                d[1] = o[3 + c];
+                d[2] = o[6 + c];
+                d = d + m;
+            }
+        }
+    }
+    for (var a = 0; a < later; a = a + 1) {
+        if ((many + a) % tasks != k) { continue; }
+        var d: *f64 = spare + spare_at[j] + 9 * later * a + 3 * a;
+        for (var c = 0; c < 3; c = c + 1) {
+            memset(d, 0, 24 * (later - a));
+            d = d + 3 * later;
+        }
+    }
+    var to: *i64 = _tawami_i64s(t.to);
+    var till: *i64 = _tawami_i64s(t.till);
+    for (var c = kid[j]; c >= 0; c = twin[c]) {
+        var end = from[c + 1];
+        var size = 3 * (end - from[c]);
+        for (var a = from[c]; a < end; a = a + 1) {
+            if (tasks > 1 && to[a] % tasks != k) { continue; }
+            # The place of row 0, if it had one, in the column where this one goes.
+            var into: *f64 = low + low_at[j] + 3 * m * to[a];
+            var step = m;
+            if (to[a] >= many) {
+                into = spare + spare_at[j] + 9 * later * (to[a] - many) - 3 * many;
+                step = 3 * later;
+            }
+            var x: *f64 = spare + spare_at[c] + 3 * (size + 1) * (a - from[c]);
+            for (var i = 0; i < 3; i = i + 1) {
+                var z: *f64 = x;
+                var b = a;
+                while (b < end) {                    # as many rows as lie side by side in both
+                    var y: *f64 = into + 3 * to[b];
+                    var len = 3 * (till[b] - b);
+                    if (len == 3) {
+                        y[0] = y[0] + z[0];
+                        y[1] = y[1] + z[1];
+                        y[2] = y[2] + z[2];
+                    } elif (wide == 1) {
+                        f64v256_add(y, y, z, len);
+                    } else {
+                        f64v_add(y, y, z, len);
+                    }
+                    z = z + len;
+                    b = till[b];
+                }
+                x = x + size;
+                into = into + step;
+            }
+        }
+    }
+    return 0;
+}
+
+# Of the columns f.p to f.z - 1 the rows below them that belong to task k: what these columns say to each other.
+fn _tawami_front_below(w: *TawamiWorld, about, k): i64 {
+    var f: *TawamiFront = _tawami_as_front(about);
+    var t: *TawamiSystem = _tawami_as_system(f.sys);
+    var j = f.pack;
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var low: *f64 = _tawami_f64s(t.low);
+    var m = 3 * (first[j + 1] - first[j] + from[j + 1] - from[j]);
+    var a = f.z + _tawami_part_of(m - f.z, f.tasks, k);
+    var z = f.z + _tawami_part_of(m - f.z, f.tasks, k + 1);
+    low = low + low_at[j];
+    while (a < z) {
+        var len = z - a;
+        if (len > _TAWAMI_RUN) { len = _TAWAMI_RUN; }
+        var left: *f64 = low + m * f.p;
+        for (var c = f.p; c < f.z; c = c + 1) {
+            var y: *f64 = low + m * c + a;
+            _tawami_columns_off(y, left + a, m, left + c, m, c - f.p, len, t.wide);
+            var one: f64 = low[m * c + c];
+            f64v_scale(y, y, one, len);
+        }
+        a = a + len;
+    }
+    return 0;
+}
+
+# Takes from the columns behind f.z in the pack what the columns f.p to f.z - 1 say. Task k does every f.tasks-th.
+fn _tawami_front_ahead(w: *TawamiWorld, about, k): i64 {
+    var f: *TawamiFront = _tawami_as_front(about);
+    var t: *TawamiSystem = _tawami_as_system(f.sys);
+    var j = f.pack;
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var low: *f64 = _tawami_f64s(t.low);
+    var many = 3 * (first[j + 1] - first[j]);
+    var m = many + 3 * (from[j + 1] - from[j]);
+    low = low + low_at[j];
+    # Always the same columns for a task, whatever f.z is: they are still in its core.
+    for (var c = f.z + (k + f.tasks - f.z % f.tasks) % f.tasks; c < many; c = c + f.tasks) {
+        var left: *f64 = low + m * f.p + c;
+        _tawami_columns_off(low + m * c + c, left, m, left, m, f.z - f.p, m - c, t.wide);
+    }
+    return 0;
+}
+
+# Takes from what the pack leaves for later points what all its columns say. Task k does every f.tasks-th column.
+fn _tawami_front_rest(w: *TawamiWorld, about, k): i64 {
+    var f: *TawamiFront = _tawami_as_front(about);
+    var t: *TawamiSystem = _tawami_as_system(f.sys);
+    var j = f.pack;
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var spare_at: *i64 = _tawami_i64s(t.spare_at);
+    var low: *f64 = _tawami_f64s(t.low);
+    var spare: *f64 = _tawami_f64s(t.spare);
+    var many = 3 * (first[j + 1] - first[j]);
+    var size = 3 * (from[j + 1] - from[j]);
+    var m = many + size;
+    low = low + low_at[j] + many;
+    spare = spare + spare_at[j];
+    # A few columns at a time, so that they stay near.
+    for (var p = 0; p < many; p = p + 3 * _TAWAMI_PANEL) {
+        var here = many - p;
+        if (here > 3 * _TAWAMI_PANEL) { here = 3 * _TAWAMI_PANEL; }
+        for (var c = k; c < size; c = c + f.tasks) {
+            var left: *f64 = low + m * p + c;
+            _tawami_columns_off(spare + size * c + c, left, m, left, m, here, size - c, t.wide);
+        }
+    }
+    return 0;
+}
+
+# Works through pack j, with the crew when it is large enough and `crew` is 1: -1, or the unknown at which it had to
+# stop.
+fn _tawami_through(w: *TawamiWorld, t: *TawamiSystem, j, crew): i64 {
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var low: *f64 = _tawami_f64s(t.low);
+    var own: *f64 = _tawami_f64s(t.own);
+    var weight: *f64 = _tawami_f64s(t.weight);
+    var many = 3 * (first[j + 1] - first[j]);
+    var later = 3 * (from[j + 1] - from[j]);
+    var m = many + later;
+    var f: TawamiFront;
+    f.sys = t;
+    f.pack = j;
+    var tasks = 1;
+    if (crew == 1) {
+        tasks = _tawami_tasks(_tawami_front_work(m, many), _TAWAMI_FRONT_TASK);
+        if (tasks > _TAWAMI_FRONT_TASKS) { tasks = _TAWAMI_FRONT_TASKS; }
+    }
+    f.tasks = tasks;
+    _tawami_do(w, &_tawami_front_fill, &f, tasks);
+    low = low + low_at[j];
+    for (var p = 0; p < many; p = p + 3 * _TAWAMI_PANEL) {
+        var z = p + 3 * _TAWAMI_PANEL;
+        if (z > many) { z = many; }
+        # The square on the diagonal.
+        for (var c = p; c < z; c = c + 1) {
+            var y: *f64 = low + m * c + c;
+            for (var q = p; q < c; q = q + 1) {
+                var l: *f64 = low + m * q + c;
+                var by: f64 = l[0];
+                for (var r = 0; r < z - c; r = r + 1) { y[r] = y[r] - by * l[r]; }
+            }
+            var i = first[j] + c / 3;
+            var thin: f64 = 0.0000000000001 * (own[9 * i + 4 * (c % 3)] + t.more * weight[i]);
+            var d: f64 = y[0];
+            if (!(d > thin) || !(thin > 0.0)) { return 3 * first[j] + c; }
+            d = 1.0 / f64_sqrt(d);
+            y[0] = d;
+            for (var q = 1; q < z - c; q = q + 1) { y[q] = y[q] * d; }
+        }
+        f.p = p;
+        f.z = z;
+        if (z < m) {
+            f.tasks = 1;
+            if (crew == 1) { f.tasks = _tawami_tasks((m - z) * (z - p) * (z - p) / 2, _TAWAMI_FRONT_TASK); }
+            _tawami_do(w, &_tawami_front_below, &f, f.tasks);
+        }
+        if (z < many) {
+            f.tasks = tasks;
+            _tawami_do(w, &_tawami_front_ahead, &f, tasks);
+        }
+    }
+    f.tasks = tasks;
+    if (later > 0) { _tawami_do(w, &_tawami_front_rest, &f, tasks); }
+    return -1;
+}
+
+fn _tawami_as_system(p): *TawamiSystem { return p; }
+
+# Works through the packs of task k, until one has to stop.
+fn _tawami_branch(w: *TawamiWorld, sys, k): i64 {
+    var t: *TawamiSystem = _tawami_as_system(sys);
+    var share: *i64 = _tawami_i64s(t.share);
+    var bad: *i64 = _tawami_i64s(t.bad);
+    bad[k] = -1;
+    for (var j = share[2 * k]; j < share[2 * k + 1] && bad[k] < 0; j = j + 1) { bad[k] = _tawami_through(w, t, j, 0); }
+    return 0;
 }
 
 # Decomposes the system, with `more` times weight[k] added on the diagonal of row k. -1, or the first of the 3·n
 # unknowns in whose direction, together with those before it, the energy doesn't rise. A number on the diagonal that
 # has shrunk to a part of 1e-13 counts as 0: that is rounding.
-fn _tawami_decompose(t: *TawamiSystem, weight: *f64, more: f64): i64 {
-    var n = t.n;
-    var start: *i64 = _tawami_i64s(t.start);
-    var near: *i64 = _tawami_i64s(t.near);
-    var from: *i64 = _tawami_i64s(t.from);
-    var next: *i64 = _tawami_i64s(t.next);
-    var row: *i64 = _tawami_i64s(t.row);
-    var found: *i64 = _tawami_i64s(t.found);
-    var mark: *i64 = _tawami_i64s(t.mark);
-    var line: *f64 = _tawami_f64s(t.line);
-    var side: *f64 = _tawami_f64s(t.side);
-    var own: *f64 = _tawami_f64s(t.own);
-    var low: *f64 = _tawami_f64s(t.low);
-    var pivot: *f64 = _tawami_f64s(t.pivot);
-    for (var k = 0; k < n; k = k + 1) {
-        mark[k] = -1;
-        next[k] = from[k];
+fn _tawami_decompose(w: *TawamiWorld, t: *TawamiSystem, weight: *f64, more: f64): i64 {
+    t.weight = weight;
+    t.more = more;
+    _tawami_do(w, &_tawami_branch, t, t.shares);
+    var bad: *i64 = _tawami_i64s(t.bad);
+    var first: *i64 = _tawami_i64s(t.first);
+    var top: *i64 = _tawami_i64s(t.top);
+    var worst = -1;
+    for (var k = 0; k < t.shares; k = k + 1) {
+        if (bad[k] >= 0 && (worst < 0 || bad[k] < worst)) { worst = bad[k]; }
     }
-    for (var k = 0; k < n; k = k + 1) {
-        var o: *f64 = own + 9 * k;
-        var add: f64 = more * weight[k];
-        var d00: f64 = o[0] + add;
-        var d10: f64 = o[3];
-        var d11: f64 = o[4] + add;
-        var d20: f64 = o[6];
-        var d21: f64 = o[7];
-        var d22: f64 = o[8] + add;
-        var thin0: f64 = 0.0000000000001 * d00;
-        var thin1: f64 = 0.0000000000001 * d11;
-        var thin2: f64 = 0.0000000000001 * d22;
-        var first = _tawami_reach(t, k);
-        for (var p = start[k]; p < start[k + 1]; p = p + 1) { memcpy(line + 9 * near[p], side + 9 * p, 72); }
-        for (var q = first; q < n; q = q + 1) {
-            var i = found[q];
-            var x: *f64 = line + 9 * i;
-            var l: *f64 = pivot + 9 * i;
-            # The block y in row k and column i: y times the transposed of l is x.
-            var y00: f64 = x[0] * l[0];
-            var y01: f64 = (x[1] - y00 * l[3]) * l[4];
-            var y02: f64 = (x[2] - y00 * l[6] - y01 * l[7]) * l[8];
-            var y10: f64 = x[3] * l[0];
-            var y11: f64 = (x[4] - y10 * l[3]) * l[4];
-            var y12: f64 = (x[5] - y10 * l[6] - y11 * l[7]) * l[8];
-            var y20: f64 = x[6] * l[0];
-            var y21: f64 = (x[7] - y20 * l[3]) * l[4];
-            var y22: f64 = (x[8] - y20 * l[6] - y21 * l[7]) * l[8];
-            memset(x, 0, 72);
-            var end = next[i];
-            var m: *f64 = low + 9 * from[i];
-            for (var p = from[i]; p < end; p = p + 1) {
-                var z: *f64 = line + 9 * row[p];
-                var m0: f64 = m[0];
-                var m1: f64 = m[1];
-                var m2: f64 = m[2];
-                z[0] = z[0] - (y00 * m0 + y01 * m1 + y02 * m2);
-                z[3] = z[3] - (y10 * m0 + y11 * m1 + y12 * m2);
-                z[6] = z[6] - (y20 * m0 + y21 * m1 + y22 * m2);
-                m0 = m[3];
-                m1 = m[4];
-                m2 = m[5];
-                z[1] = z[1] - (y00 * m0 + y01 * m1 + y02 * m2);
-                z[4] = z[4] - (y10 * m0 + y11 * m1 + y12 * m2);
-                z[7] = z[7] - (y20 * m0 + y21 * m1 + y22 * m2);
-                m0 = m[6];
-                m1 = m[7];
-                m2 = m[8];
-                z[2] = z[2] - (y00 * m0 + y01 * m1 + y02 * m2);
-                z[5] = z[5] - (y10 * m0 + y11 * m1 + y12 * m2);
-                z[8] = z[8] - (y20 * m0 + y21 * m1 + y22 * m2);
-                m = m + 9;
-            }
-            d00 = d00 - (y00 * y00 + y01 * y01 + y02 * y02);
-            d10 = d10 - (y10 * y00 + y11 * y01 + y12 * y02);
-            d11 = d11 - (y10 * y10 + y11 * y11 + y12 * y12);
-            d20 = d20 - (y20 * y00 + y21 * y01 + y22 * y02);
-            d21 = d21 - (y20 * y10 + y21 * y11 + y22 * y12);
-            d22 = d22 - (y20 * y20 + y21 * y21 + y22 * y22);
-            m[0] = y00;
-            m[1] = y01;
-            m[2] = y02;
-            m[3] = y10;
-            m[4] = y11;
-            m[5] = y12;
-            m[6] = y20;
-            m[7] = y21;
-            m[8] = y22;
-            row[end] = k;
-            next[i] = end + 1;
-        }
-        var l: *f64 = pivot + 9 * k;
-        if (!(d00 > thin0) || !(thin0 > 0.0)) { return 3 * k; }
-        l[0] = 1.0 / f64_sqrt(d00);
-        l[3] = d10 * l[0];
-        l[6] = d20 * l[0];
-        d11 = d11 - l[3] * l[3];
-        if (!(d11 > thin1) || !(thin1 > 0.0)) { return 3 * k + 1; }
-        l[4] = 1.0 / f64_sqrt(d11);
-        l[7] = (d21 - l[6] * l[3]) * l[4];
-        d22 = d22 - l[6] * l[6] - l[7] * l[7];
-        if (!(d22 > thin2) || !(thin2 > 0.0)) { return 3 * k + 2; }
-        l[8] = 1.0 / f64_sqrt(d22);
+    # The others in their order, which is from behind in the list. Whatever leads to one of them comes before it, so all
+    # that is needed is there up to the first bad place.
+    for (var i = t.tops - 1; i >= 0; i = i - 1) {
+        if (worst >= 0 && 3 * first[top[i]] > worst) { break; }
+        var here = _tawami_through(w, t, top[i], 1);
+        if (here >= 0) { return here; }
     }
-    return -1;
+    return worst;
 }
 
-# The second half of solving: the places before `end` of x (3 f64s for each point), from the last to the first.
-fn _tawami_back(t: *TawamiSystem, x: *f64, end): i64 {
+fn _tawami_as_right(p): *TawamiRight { return p; }
+
+# The first half of solving for pack j: its own unknowns, and what they and its children say about later ones.
+fn _tawami_front_down(t: *TawamiSystem, x: *f64, j): i64 {
+    var first: *i64 = _tawami_i64s(t.first);
     var from: *i64 = _tawami_i64s(t.from);
-    var next: *i64 = _tawami_i64s(t.next);
-    var row: *i64 = _tawami_i64s(t.row);
+    var kid: *i64 = _tawami_i64s(t.kid);
+    var twin: *i64 = _tawami_i64s(t.twin);
+    var to: *i64 = _tawami_i64s(t.to);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
     var low: *f64 = _tawami_f64s(t.low);
-    var pivot: *f64 = _tawami_f64s(t.pivot);
-    for (var k = end - 1; k >= 0; k = k - 1) {
-        var y: *f64 = x + 3 * k;
-        var a: f64 = y[0];
-        var b: f64 = y[1];
-        var c: f64 = y[2];
-        var m: *f64 = low + 9 * from[k];
-        for (var p = from[k]; p < next[k]; p = p + 1) {
-            var z: *f64 = x + 3 * row[p];
-            a = a - (m[0] * z[0] + m[3] * z[1] + m[6] * z[2]);
-            b = b - (m[1] * z[0] + m[4] * z[1] + m[7] * z[2]);
-            c = c - (m[2] * z[0] + m[5] * z[1] + m[8] * z[2]);
-            m = m + 9;
+    var rest: *f64 = _tawami_f64s(t.rest);
+    var many = first[j + 1] - first[j];
+    var later = from[j + 1] - from[j];
+    var m = 3 * (many + later);
+    var y: *f64 = x + 3 * first[j];
+    var r: *f64 = rest + 3 * from[j];
+    low = low + low_at[j];
+    memset(r, 0, 24 * later);
+    for (var c = kid[j]; c >= 0; c = twin[c]) {
+        for (var p = from[c]; p < from[c + 1]; p = p + 1) {
+            var o: *f64 = rest + 3 * p;
+            var d: *f64 = y + 3 * to[p];
+            if (to[p] >= many) { d = r + 3 * (to[p] - many); }
+            d[0] = d[0] + o[0];
+            d[1] = d[1] + o[1];
+            d[2] = d[2] + o[2];
         }
-        var l: *f64 = pivot + 9 * k;
-        c = c * l[8];
-        b = (b - l[7] * c) * l[4];
-        a = (a - l[3] * b - l[6] * c) * l[0];
-        y[0] = a;
-        y[1] = b;
-        y[2] = c;
+    }
+    many = 3 * many;
+    for (var c = 0; c < many; c = c + 1) {
+        var l: *f64 = low + m * c;
+        var a: f64 = y[c] * l[c];
+        y[c] = a;
+        for (var q = c + 1; q < many; q = q + 1) { y[q] = y[q] - a * l[q]; }
+    }
+    return _tawami_columns_off(r, low + many, m, y, 1, many, 3 * later, t.wide);
+}
+
+# The second half for pack j: its unknowns before `end`, from the last to the first. What stands behind them is known.
+fn _tawami_front_up(t: *TawamiSystem, x: *f64, j, end): i64 {
+    var first: *i64 = _tawami_i64s(t.first);
+    var from: *i64 = _tawami_i64s(t.from);
+    var row: *i64 = _tawami_i64s(t.row);
+    var low_at: *i64 = _tawami_i64s(t.low_at);
+    var low: *f64 = _tawami_f64s(t.low);
+    var rest: *f64 = _tawami_f64s(t.rest);
+    var many = 3 * (first[j + 1] - first[j]);
+    var later = 3 * (from[j + 1] - from[j]);
+    var m = many + later;
+    var y: *f64 = x + 3 * first[j];
+    var r: *f64 = rest + 3 * from[j];
+    low = low + low_at[j];
+    for (var p = from[j]; p < from[j + 1]; p = p + 1) {
+        var o: *f64 = x + 3 * row[p];
+        var d: *f64 = rest + 3 * p;
+        d[0] = o[0];
+        d[1] = o[1];
+        d[2] = o[2];
+    }
+    var c = many - 1;
+    if (c >= end - 3 * first[j]) { c = end - 3 * first[j] - 1; }
+    while (c >= 0) {
+        var l: *f64 = low + m * c;
+        var sum: f64 = _tawami_products(l + many, r, later, t.wide);
+        sum = sum + _tawami_products(l + c + 1, y + c + 1, many - c - 1, t.wide);
+        y[c] = (y[c] - sum) * l[c];
+        c = c - 1;
     }
     return 0;
 }
 
-# Solves the decomposed system for the right side x, in place of it.
-fn _tawami_solve(t: *TawamiSystem, x: *f64): i64 {
-    var from: *i64 = _tawami_i64s(t.from);
-    var next: *i64 = _tawami_i64s(t.next);
-    var row: *i64 = _tawami_i64s(t.row);
-    var low: *f64 = _tawami_f64s(t.low);
-    var pivot: *f64 = _tawami_f64s(t.pivot);
-    for (var k = 0; k < t.n; k = k + 1) {
-        var y: *f64 = x + 3 * k;
-        var l: *f64 = pivot + 9 * k;
-        var a: f64 = y[0] * l[0];
-        var b: f64 = (y[1] - l[3] * a) * l[4];
-        var c: f64 = (y[2] - l[6] * a - l[7] * b) * l[8];
-        y[0] = a;
-        y[1] = b;
-        y[2] = c;
-        var m: *f64 = low + 9 * from[k];
-        for (var p = from[k]; p < next[k]; p = p + 1) {
-            var z: *f64 = x + 3 * row[p];
-            z[0] = z[0] - (m[0] * a + m[1] * b + m[2] * c);
-            z[1] = z[1] - (m[3] * a + m[4] * b + m[5] * c);
-            z[2] = z[2] - (m[6] * a + m[7] * b + m[8] * c);
-            m = m + 9;
-        }
+# Both halves for the packs of task k. Jobs.
+fn _tawami_branch_down(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiRight = _tawami_as_right(about);
+    var t: *TawamiSystem = _tawami_as_system(g.sys);
+    var share: *i64 = _tawami_i64s(t.share);
+    for (var j = share[2 * k]; j < share[2 * k + 1]; j = j + 1) { _tawami_front_down(t, _tawami_f64s(g.x), j); }
+    return 0;
+}
+
+fn _tawami_branch_up(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiRight = _tawami_as_right(about);
+    var t: *TawamiSystem = _tawami_as_system(g.sys);
+    var share: *i64 = _tawami_i64s(t.share);
+    var first: *i64 = _tawami_i64s(t.first);
+    for (var j = share[2 * k + 1] - 1; j >= share[2 * k]; j = j - 1) {
+        if (3 * first[j] < g.end) { _tawami_front_up(t, _tawami_f64s(g.x), j, g.end); }
     }
-    return _tawami_back(t, x, t.n);
+    return 0;
+}
+
+# The second half of solving: the unknowns before `end` of x, from the last to the first.
+fn _tawami_back(w: *TawamiWorld, t: *TawamiSystem, x: *f64, end): i64 {
+    var top: *i64 = _tawami_i64s(t.top);
+    var first: *i64 = _tawami_i64s(t.first);
+    for (var i = 0; i < t.tops; i = i + 1) {         # the last one stands first
+        if (3 * first[top[i]] < end) { _tawami_front_up(t, x, top[i], end); }
+    }
+    var g: TawamiRight;
+    g.sys = t;
+    g.x = x;
+    g.end = end;
+    return _tawami_do(w, &_tawami_branch_up, &g, t.shares);
+}
+
+# Solves the decomposed system for the right side x, in place of it.
+fn _tawami_solve(w: *TawamiWorld, t: *TawamiSystem, x: *f64): i64 {
+    var top: *i64 = _tawami_i64s(t.top);
+    var g: TawamiRight;
+    g.sys = t;
+    g.x = x;
+    _tawami_do(w, &_tawami_branch_down, &g, t.shares);
+    for (var i = t.tops - 1; i >= 0; i = i - 1) { _tawami_front_down(t, x, top[i]); }
+    return _tawami_back(w, t, x, 3 * t.n);
 }
 
 # After _tawami_decompose has stopped at unknown `bad`: a direction x (3·n f64s) in which the energy falls, or stays.
-fn _tawami_downhill(t: *TawamiSystem, bad, x: *f64): i64 {
+fn _tawami_downhill(w: *TawamiWorld, t: *TawamiSystem, bad, x: *f64): i64 {
     memset(x, 0, 24 * t.n);
-    var k = bad / 3;
-    var y: *f64 = x + 3 * k;
-    var pivot: *f64 = _tawami_f64s(t.pivot);
-    var l: *f64 = pivot + 9 * k;
-    y[bad - 3 * k] = 1.0;
-    if (bad - 3 * k == 2) { y[1] = -l[7] * l[4]; }
-    if (bad - 3 * k >= 1) { y[0] = -(l[3] * y[1] + l[6] * y[2]) * l[0]; }
-    return _tawami_back(t, x, k);
+    x[bad] = 1.0;
+    return _tawami_back(w, t, x, bad);
 }
 
 # --- prop.cyr ---
@@ -8040,6 +8696,339 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
     return 1;
 }
 
+# --- stiff.cyr ---
+
+# stiff.cyr — how the forces on all points answer when they move a little: the matrix of the system of equations.
+#
+# Every rule, a spring for example, adds a block of 3 × 3 numbers for each pair of its points. Where each block goes is
+# found once, when the system is made, as rules don't change their points. The threads share the rules by strips and
+# seams, as in a small step (src/plan.cyr): no two of them add to the same block then, and the order in which a block
+# gets its parts doesn't depend on how many threads there are.
+
+# What a job here works with: the calculation, and the first of the groups that go together.
+struct TawamiGroups { still; group; }
+
+fn _tawami_as_groups(p): *TawamiGroups { return p; }
+fn _tawami_as_still(p): *TawamiStill { return p; }
+
+# Where the block is that says how the forces on point a answer to moves of point b: its address, + 1 when its mirror
+# image is there. 0 when one of the two is held, and -1 when the system has no such block.
+#must_use
+fn _tawami_slot(t: *TawamiStill, a, b): i64 {
+    var at: *i64 = _tawami_i64s(t.at);
+    var s: *TawamiSystem = _tawami_system(t);
+    var i = at[a];
+    var j = at[b];
+    if (i < 0 || j < 0) { return 0; }
+    if (i == j) { return s.own + 72 * i; }
+    var start: *i64 = _tawami_i64s(s.start);
+    var near: *i64 = _tawami_i64s(s.near);
+    if (i > j) {
+        for (var p = start[i]; p < start[i + 1]; p = p + 1) {
+            if (near[p] == j) { return s.side + 72 * p; }
+        }
+        return -1;
+    }
+    for (var p = start[j]; p < start[j + 1]; p = p + 1) {
+        if (near[p] == i) { return s.side + 72 * p + 1; }
+    }
+    return -1;
+}
+
+# Adds the block h where _tawami_slot said.
+fn _tawami_put(slot, h: *f64): i64 {
+    if (slot == 0) { return 0; }
+    var o: *f64 = _tawami_f64s(slot & (0 - 2));
+    o[0] = o[0] + h[0];
+    o[4] = o[4] + h[4];
+    o[8] = o[8] + h[8];
+    if ((slot & 1) == 0) {
+        o[1] = o[1] + h[1];
+        o[2] = o[2] + h[2];
+        o[3] = o[3] + h[3];
+        o[5] = o[5] + h[5];
+        o[6] = o[6] + h[6];
+        o[7] = o[7] + h[7];
+    } else {
+        o[1] = o[1] + h[3];
+        o[2] = o[2] + h[6];
+        o[3] = o[3] + h[1];
+        o[5] = o[5] + h[7];
+        o[6] = o[6] + h[2];
+        o[7] = o[7] + h[5];
+    }
+    return 0;
+}
+
+# Finds where the blocks of all springs, bends and twists go: 3, 6 and 10 words for each, in the order in which the
+# jobs below make them. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_slots_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
+    t.slots = fl_alloc(8 * (3 * tawami_springs(w) + 6 * tawami_bends(w) + 10 * tawami_twists(w)) + 8);
+    if (t.slots == 0) { return 0; }
+    var slot: *i64 = _tawami_i64s(t.slots);
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        slot[0] = _tawami_slot(t, s.a, s.a);
+        slot[1] = _tawami_slot(t, s.b, s.b);
+        slot[2] = _tawami_slot(t, s.a, s.b);
+        slot = slot + 3;
+    }
+    var ids: i64[4];
+    for (var i = 0; i < tawami_bends(w) + tawami_twists(w); i = i + 1) {
+        var many = _tawami_joined(w, t, tawami_springs(w) + i, &ids);
+        for (var x = 0; x < many; x = x + 1) {
+            for (var y = 0; y <= x; y = y + 1) {
+                slot[0] = _tawami_slot(t, ids[x], ids[y]);
+                slot = slot + 1;
+            }
+        }
+    }
+    return 1;
+}
+
+# How stiff the springs of a group are. A spring of stiffness k that pulls with f over a length r has k along itself,
+# and f/r across. A job.
+fn _tawami_stiff_springs(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var base = _tawami_spring_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_SPRINGS, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, g.group + task); i < end; i = i + 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        var slot: *i64 = _tawami_i64s(t.slots + 24 * (load64(i) / sizeof(TawamiSpring)));
+        var a: *TawamiFour = _tawami_row(_tawami_place(w), s.a);
+        var b: *TawamiFour = _tawami_row(_tawami_place(w), s.b);
+        var x: f64 = a.x - b.x;
+        var y: f64 = a.y - b.y;
+        var z: f64 = a.z - b.z;
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        var k: f64 = t.hard;
+        var across: f64 = 0.0;
+        if (s.soft > 0.0) {
+            k = 1.0 / s.soft;
+            if (far > 0.0) { across = k * (far - s.length) / far; }
+        } elif (far > 0.0) {
+            across = -s.knows / far;
+        }
+        if (s.length == 0.0) { across = k; }         # two points that want to be one: in every direction alike
+        if (far > 0.0) {
+            x = x / far;
+            y = y / far;
+            z = z / far;
+        } elif (s.length != 0.0) {
+            continue;
+        }
+        var h: f64[9];
+        k = k - across;
+        h[0] = k * x * x + across;
+        h[1] = k * x * y;
+        h[2] = k * x * z;
+        h[3] = h[1];
+        h[4] = k * y * y + across;
+        h[5] = k * y * z;
+        h[6] = h[2];
+        h[7] = h[5];
+        h[8] = k * z * z + across;
+        _tawami_put(slot[0], &h);
+        _tawami_put(slot[1], &h);
+        for (var c = 0; c < 9; c = c + 1) { h[c] = -h[c]; }
+        _tawami_put(slot[2], &h);
+    }
+    return 0;
+}
+
+# How stiff the bends of a group are. With p from the line to the middle point, and e from a to c, the block for points
+# i and j is, over the softness,
+#     v_i·v_j - g_i⊗g_j/e²,   g_i = v_i·e + z_i·p,   v = (t - 1, 1, -t),   z = (-1, 0, 1).
+# Past an end of the piece only v_i·v_j is left. A job.
+fn _tawami_stiff_bends(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var slots = t.slots + 24 * tawami_springs(w);
+    var base = _tawami_bend_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_BENDS, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_BENDS, g.group + task); i < end; i = i + 8) {
+        var s: *TawamiBend = _tawami_as_bends(base + load64(i));
+        var slot: *i64 = _tawami_i64s(slots + 48 * (load64(i) / sizeof(TawamiBend)));
+        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
+        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
+        var part: f64 = _tawami_beside(a, b, c);
+        var k: f64 = 1.0 / s.soft;
+        var v: f64[3];
+        v[0] = part - 1.0;
+        v[1] = 1.0;
+        v[2] = -part;
+        var m: f64[9];                               # g for each of the three
+        var ee: f64 = 0.0;
+        for (var q = 0; q < 3; q = q + 1) {
+            var e: f64 = c[q] - a[q];
+            var p: f64 = b[q] - a[q] - part * e;
+            ee = ee + e * e;
+            m[q] = v[0] * e - p;
+            m[3 + q] = e;
+            m[6 + q] = v[2] * e + p;
+        }
+        var over: f64 = 0.0;
+        if (part > 0.0 && part < 1.0) { over = k / ee; }
+        for (var x = 0; x < 3; x = x + 1) {
+            var l: *f64 = &m;
+            var f0: f64 = -over * m[3 * x];
+            var f1: f64 = -over * m[3 * x + 1];
+            var f2: f64 = -over * m[3 * x + 2];
+            for (var y = 0; y <= x; y = y + 1) {
+                var both: f64 = k * v[x] * v[y];
+                var h: f64[9];
+                h[0] = both + f0 * l[0];
+                h[1] = f0 * l[1];
+                h[2] = f0 * l[2];
+                h[3] = f1 * l[0];
+                h[4] = both + f1 * l[1];
+                h[5] = f1 * l[2];
+                h[6] = f2 * l[0];
+                h[7] = f2 * l[1];
+                h[8] = both + f2 * l[2];
+                _tawami_put(slot[0], &h);
+                slot = slot + 1;
+                l = l + 3;
+            }
+        }
+    }
+    return 0;
+}
+
+# How stiff the twists of a group are. The diagonals p and q pass each other by d in the direction n. With v the parts
+# that the four corners take in d, and m how much a move of each along n turns n back,
+#     m_i = p_i·p' + q_i·q',   p_i = (-1, 0, 0, 1),   q_i = (0, -1, 1, 0),   p'·p = 1, p'·q = 0, and the same for q',
+# the block for corners i and j is, over the softness, v_i·v_j·n⊗n - d·(v_i·m_j⊗n + v_j·n⊗m_i) - d²·(m_i·m_j)·n⊗n.
+# A job.
+fn _tawami_stiff_twists(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var slots = t.slots + 24 * tawami_springs(w) + 48 * tawami_bends(w);
+    var base = _tawami_twist_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_TWISTS, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g.group + task); i < end; i = i + 8) {
+        var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
+        var slot: *i64 = _tawami_i64s(slots + 80 * (load64(i) / sizeof(TawamiTwist)));
+        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
+        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
+        var d: *f64 = _tawami_row(_tawami_place(w), s.d);
+        var o: f64[6];
+        if (_tawami_pass(a, b, c, d, &o) == 0) { continue; }
+        var v: f64[4];
+        v[0] = 1.0 - o[4];
+        v[1] = o[5] - 1.0;
+        v[2] = -o[5];
+        v[3] = o[4];
+        var p: f64[3];
+        var q: f64[3];
+        var pp: f64 = 0.0;
+        var qq: f64 = 0.0;
+        var pq: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            p[k] = d[k] - a[k];
+            q[k] = c[k] - b[k];
+            pp = pp + p[k] * p[k];
+            qq = qq + q[k] * q[k];
+            pq = pq + p[k] * q[k];
+        }
+        var one: f64 = 1.0 / (pp * qq - pq * pq);
+        var m: f64[12];
+        for (var k = 0; k < 3; k = k + 1) {
+            m[9 + k] = (qq * p[k] - pq * q[k]) * one;
+            m[6 + k] = (pp * q[k] - pq * p[k]) * one;
+            m[3 + k] = -m[6 + k];
+            m[k] = -m[9 + k];
+        }
+        var stiff: f64 = 1.0 / s.soft;
+        var n0: f64 = o[0];
+        var n1: f64 = o[1];
+        var n2: f64 = o[2];
+        var off: f64 = o[3];
+        for (var x = 0; x < 4; x = x + 1) {
+            var mx: *f64 = &m;
+            mx = mx + 3 * x;
+            var my: *f64 = &m;
+            for (var y = 0; y <= x; y = y + 1) {
+                var both: f64 = v[x] * v[y] - off * off * (mx[0] * my[0] + mx[1] * my[1] + mx[2] * my[2]);
+                # The block is l⊗n + n⊗r.
+                var turn: f64 = off * v[x];
+                var l0: f64 = stiff * (both * n0 - turn * my[0]);
+                var l1: f64 = stiff * (both * n1 - turn * my[1]);
+                var l2: f64 = stiff * (both * n2 - turn * my[2]);
+                turn = -stiff * off * v[y];
+                var r0: f64 = turn * mx[0];
+                var r1: f64 = turn * mx[1];
+                var r2: f64 = turn * mx[2];
+                var h: f64[9];
+                h[0] = l0 * n0 + n0 * r0;
+                h[1] = l0 * n1 + n0 * r1;
+                h[2] = l0 * n2 + n0 * r2;
+                h[3] = l1 * n0 + n1 * r0;
+                h[4] = l1 * n1 + n1 * r1;
+                h[5] = l1 * n2 + n1 * r2;
+                h[6] = l2 * n0 + n2 * r0;
+                h[7] = l2 * n1 + n2 * r1;
+                h[8] = l2 * n2 + n2 * r2;
+                _tawami_put(slot[0], &h);
+                slot = slot + 1;
+                my = my + 3;
+            }
+        }
+    }
+    return 0;
+}
+
+# How stiff the props are.
+fn _tawami_stiff_props(w: *TawamiWorld, t: *TawamiStill): i64 {
+    var list: *TawamiBuf = _tawami_props(t);
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var ids: *i64 = _tawami_prop_points(r);
+        var parts: *f64 = _tawami_prop_parts(r);
+        var h: f64[9];
+        var m: f64[9];
+        _tawami_prop_stiff(r, _tawami_place(w), t.press, &h);
+        for (var x = 0; x < _tawami_prop_many(r); x = x + 1) {
+            for (var y = 0; y <= x; y = y + 1) {
+                for (var k = 0; k < 9; k = k + 1) { m[k] = parts[x] * parts[y] * h[k]; }
+                _tawami_put(_tawami_slot(t, ids[x], ids[y]), &m);
+            }
+        }
+    }
+    return 0;
+}
+
+# Empties the rows of task k. A job.
+fn _tawami_stiff_clear(w: *TawamiWorld, about, k): i64 {
+    var t: *TawamiStill = _tawami_as_still(about);
+    var s: *TawamiSystem = _tawami_system(t);
+    var tasks = _tawami_tasks(t.n, _TAWAMI_FEW);
+    var a = _tawami_part_of(t.n, tasks, k);
+    var z = _tawami_part_of(t.n, tasks, k + 1);
+    var start: *i64 = _tawami_i64s(s.start);
+    memset(s.own + 72 * a, 0, 72 * (z - a));
+    memset(s.side + 72 * start[a], 0, 72 * (start[z] - start[a]));
+    return 0;
+}
+
+# How stiff the world is where it is now, into own and side of the system.
+fn _tawami_stiff(w: *TawamiWorld, t: *TawamiStill): i64 {
+    _tawami_do(w, &_tawami_stiff_clear, t, _tawami_tasks(t.n, _TAWAMI_FEW));
+    var g: TawamiGroups;
+    g.still = t;
+    for (var seams = 0; seams < 2; seams = seams + 1) {
+        g.group = seams * w.strips;
+        _tawami_do(w, &_tawami_stiff_springs, &g, w.strips - seams);
+        _tawami_do(w, &_tawami_stiff_bends, &g, w.strips - seams);
+        _tawami_do(w, &_tawami_stiff_twists, &g, w.strips - seams);
+    }
+    return _tawami_stiff_props(w, t);
+}
+
 # --- still.cyr ---
 
 # still.cyr — the last calculation (ADR 0010): from where a world has settled to the place where nothing pulls any
@@ -8065,7 +9054,8 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
 
 # What the calculation works with. n points are free.
 # - at: the place of each point of the world in the order, or -1 while it is held; who: the other way round. Both are
-#   addresses, as are weight, the mass of each free point, and step and mend, three f64s for each.
+#   addresses, as are weight, the mass of each free point, and step and mend, three f64s for each. slots: where each
+#   rule adds to the system (src/stiff.cyr).
 # - hard: the stiffness that stands for that of a spring which can't be stretched.
 # - shift: how much of the masses is added to the stiffness; least: how much to begin with.
 # - far: the longest move in a turn, in metres.
@@ -8074,7 +9064,7 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
 #   since they learned, in metres, all turns added up.
 struct TawamiStill {
     sys: TawamiSystem;
-    at; who; weight; step; mend;
+    at; who; weight; step; mend; slots;
     hard: f64; shift: f64; least: f64; far: f64;
     n; wait; gap;
     props: TawamiBuf; press: f64; gone: f64;
@@ -8091,11 +9081,13 @@ fn _tawami_still_clear(t: *TawamiStill): i64 {
     if (t.weight != 0) { fl_free(t.weight); }
     if (t.step != 0) { fl_free(t.step); }
     if (t.mend != 0) { fl_free(t.mend); }
+    if (t.slots != 0) { fl_free(t.slots); }
     t.at = 0;
     t.who = 0;
     t.weight = 0;
     t.step = 0;
     t.mend = 0;
+    t.slots = 0;
     return 0;
 }
 
@@ -8229,6 +9221,29 @@ fn _tawami_neighbours(w: *TawamiWorld, t: *TawamiStill, rules, held, start: *i64
     return 1;
 }
 
+# 1 when the system has a place for all that the props from number `first` on add to it. Those between a body and a face
+# only join what the face does already, so most of them need no new system.
+fn _tawami_still_fits(t: *TawamiStill, first): i64 {
+    var list: *TawamiBuf = _tawami_props(t);
+    for (var i = first; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var ids: *i64 = _tawami_prop_points(r);
+        for (var x = 1; x < _tawami_prop_many(r); x = x + 1) {
+            for (var y = 0; y < x; y = y + 1) {
+                if (_tawami_slot(t, ids[x], ids[y]) < 0) { return 0; }
+            }
+        }
+    }
+    return 1;
+}
+
+# Makes the system anew, if the props from number `first` on don't fit into it. As _tawami_still_ready.
+fn _tawami_still_again(w: *TawamiWorld, t: *TawamiStill, first): i64 {
+    if (_tawami_still_fits(t, first) == 1) { return 1; }
+    _tawami_still_clear(t);
+    return _tawami_still_ready(w, t);
+}
+
 # Makes everything ready: 1; 0 when memory is refused; or -1 when nothing holds some of the points.
 fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
     var points = tawami_points(w);
@@ -8268,14 +9283,17 @@ fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
         for (var i = 0; i < points; i = i + 1) {
             var v = who[i];
             var p: *f64 = _tawami_row(_tawami_place(w), v);
-            var q: *f64 = _tawami_row(_tawami_speed(w), v);
             at[v] = -1;
             if (p[3] > 0.0) {
                 who[n] = v;
                 at[v] = n;
-                weight[n] = q[3];
                 n = n + 1;
             }
+        }
+        _tawami_family_order(n, start, near, who, at, work);
+        for (var k = 0; k < n; k = k + 1) {
+            var q: *f64 = _tawami_row(_tawami_speed(w), who[k]);
+            weight[k] = q[3];
         }
         t.n = n;
         s.n = n;
@@ -8300,220 +9318,12 @@ fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
                 first[k + 1] = many;
             }
             fine = _tawami_plan(s);
+            if (fine == 1) { fine = _tawami_slots_ready(w, t); }
         }
     }
     if (hold[0] != 0) { fl_free(hold[0]); }
     fl_free(room);
     return fine;
-}
-
-# Adds the 3 × 3 block h to the system, where the forces on point a answer to moves of point b, and its mirror image.
-# For a = b, once.
-fn _tawami_put(t: *TawamiStill, a, b, h: *f64): i64 {
-    var at: *i64 = _tawami_i64s(t.at);
-    var s: *TawamiSystem = _tawami_system(t);
-    var i = at[a];
-    var j = at[b];
-    if (i < 0 || j < 0) { return 0; }
-    if (i == j) {
-        var own: *f64 = _tawami_f64s(s.own);
-        var o: *f64 = own + 9 * i;
-        for (var k = 0; k < 9; k = k + 1) { o[k] = o[k] + h[k]; }
-        return 0;
-    }
-    var row = i;
-    var col = j;
-    if (i < j) {
-        row = j;
-        col = i;
-    }
-    var start: *i64 = _tawami_i64s(s.start);
-    var near: *i64 = _tawami_i64s(s.near);
-    var p = start[row];
-    while (near[p] != col) { p = p + 1; }
-    var side: *f64 = _tawami_f64s(s.side);
-    var o: *f64 = side + 9 * p;
-    if (i > j) {
-        for (var k = 0; k < 9; k = k + 1) { o[k] = o[k] + h[k]; }
-    } else {
-        for (var k = 0; k < 9; k = k + 1) { o[k] = o[k] + h[3 * (k % 3) + k / 3]; }
-    }
-    return 0;
-}
-
-# How stiff the springs are. A spring of stiffness k that pulls with f over a length r has k along itself, and f/r
-# across.
-fn _tawami_stiff_springs(w: *TawamiWorld, t: *TawamiStill): i64 {
-    for (var i = 0; i < tawami_springs(w); i = i + 1) {
-        var s: *TawamiSpring = _tawami_spring_at(w, i);
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var far: f64 = _tawami_apart(w, s.a, s.b);
-        var k: f64 = t.hard;
-        var across: f64 = 0.0;
-        if (s.soft > 0.0) {
-            k = 1.0 / s.soft;
-            if (far > 0.0) { across = k * (far - s.length) / far; }
-        } elif (far > 0.0) {
-            across = -s.knows / far;
-        }
-        if (s.length == 0.0) { across = k; }         # two points that want to be one: in every direction alike
-        if (far > 0.0 || s.length == 0.0) {
-            var u: f64[3];
-            var h: f64[9];
-            var m: f64[9];
-            for (var c = 0; c < 3; c = c + 1) {
-                u[c] = 0.0;
-                if (far > 0.0) { u[c] = (a[c] - b[c]) / far; }
-            }
-            for (var c = 0; c < 9; c = c + 1) {
-                h[c] = (k - across) * u[c / 3] * u[c % 3];
-                if (c / 3 == c % 3) { h[c] = h[c] + across; }
-                m[c] = -h[c];
-            }
-            _tawami_put(t, s.a, s.a, &h);
-            _tawami_put(t, s.b, s.b, &h);
-            _tawami_put(t, s.a, s.b, &m);
-        }
-    }
-    return 0;
-}
-
-# How stiff the bends are. With p from the line to the middle point, e from a to c, and P what is left of a direction
-# without its part along e, the block for points i and j is, over the softness,
-#     v_i·v_j·P - (v_i·z_j·e⊗p + z_i·v_j·p⊗e + z_i·z_j·p⊗p)/e²,   v = (t - 1, 1, -t),   z = (-1, 0, 1).
-# Past an end of the piece only v_i·v_j is left.
-fn _tawami_stiff_bends(w: *TawamiWorld, t: *TawamiStill): i64 {
-    var z: f64[3];
-    z[0] = -1.0;
-    z[1] = 0.0;
-    z[2] = 1.0;
-    for (var i = 0; i < tawami_bends(w); i = i + 1) {
-        var s: *TawamiBend = _tawami_bend_at(w, i);
-        var ids: i64[3];
-        ids[0] = s.a;
-        ids[1] = s.b;
-        ids[2] = s.c;
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
-        var part: f64 = _tawami_beside(a, b, c);
-        var v: f64[3];
-        v[0] = part - 1.0;
-        v[1] = 1.0;
-        v[2] = -part;
-        var e: f64[3];
-        var p: f64[3];
-        var ee: f64 = 0.0;
-        for (var k = 0; k < 3; k = k + 1) {
-            e[k] = c[k] - a[k];
-            p[k] = b[k] - a[k] - part * e[k];
-            ee = ee + e[k] * e[k];
-        }
-        var over: f64 = 0.0;
-        if (part > 0.0 && part < 1.0) { over = 1.0 / ee; }
-        var k: f64 = 1.0 / s.soft;
-        for (var x = 0; x < 3; x = x + 1) {
-            for (var y = 0; y <= x; y = y + 1) {
-                var h: f64[9];
-                for (var q = 0; q < 9; q = q + 1) {
-                    var m = q / 3;
-                    var n = q % 3;
-                    var sum: f64 = v[x] * v[y] * e[m] * e[n] + v[x] * z[y] * e[m] * p[n];
-                    sum = sum + z[x] * v[y] * p[m] * e[n] + z[x] * z[y] * p[m] * p[n];
-                    h[q] = -over * sum;
-                    if (m == n) { h[q] = h[q] + v[x] * v[y]; }
-                    h[q] = k * h[q];
-                }
-                _tawami_put(t, ids[x], ids[y], &h);
-            }
-        }
-    }
-    return 0;
-}
-
-# How stiff the twists are. The diagonals p and q pass each other by d in the direction n. With v the parts that the
-# four corners take in d, and m how much a move of each along n turns n back,
-#     m_i = p_i·p' + q_i·q',   p_i = (-1, 0, 0, 1),   q_i = (0, -1, 1, 0),   p'·p = 1, p'·q = 0, and the same for q',
-# the block for corners i and j is, over the softness, v_i·v_j·n⊗n - d·(v_i·m_j⊗n + v_j·n⊗m_i) - d²·(m_i·m_j)·n⊗n.
-fn _tawami_stiff_twists(w: *TawamiWorld, t: *TawamiStill): i64 {
-    for (var i = 0; i < tawami_twists(w); i = i + 1) {
-        var s: *TawamiTwist = _tawami_twist_at(w, i);
-        var ids: i64[4];
-        ids[0] = s.a;
-        ids[1] = s.b;
-        ids[2] = s.c;
-        ids[3] = s.d;
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
-        var d: *f64 = _tawami_row(_tawami_place(w), s.d);
-        var o: f64[6];
-        if (_tawami_pass(a, b, c, d, &o) == 1) {
-            var v: f64[4];
-            v[0] = 1.0 - o[4];
-            v[1] = o[5] - 1.0;
-            v[2] = -o[5];
-            v[3] = o[4];
-            var p: f64[3];
-            var q: f64[3];
-            var pp: f64 = 0.0;
-            var qq: f64 = 0.0;
-            var pq: f64 = 0.0;
-            for (var k = 0; k < 3; k = k + 1) {
-                p[k] = d[k] - a[k];
-                q[k] = c[k] - b[k];
-                pp = pp + p[k] * p[k];
-                qq = qq + q[k] * q[k];
-                pq = pq + p[k] * q[k];
-            }
-            var one: f64 = 1.0 / (pp * qq - pq * pq);
-            var m: f64[12];
-            for (var k = 0; k < 3; k = k + 1) {
-                m[9 + k] = (qq * p[k] - pq * q[k]) * one;
-                m[6 + k] = (pp * q[k] - pq * p[k]) * one;
-                m[3 + k] = -m[6 + k];
-                m[k] = -m[9 + k];
-            }
-            var k: f64 = 1.0 / s.soft;
-            var off: f64 = o[3];
-            for (var x = 0; x < 4; x = x + 1) {
-                for (var y = 0; y <= x; y = y + 1) {
-                    var mm: f64 = m[3 * x] * m[3 * y] + m[3 * x + 1] * m[3 * y + 1] + m[3 * x + 2] * m[3 * y + 2];
-                    var both: f64 = v[x] * v[y] - off * off * mm;
-                    var h: f64[9];
-                    for (var e = 0; e < 9; e = e + 1) {
-                        var r = e / 3;
-                        var l = e % 3;
-                        var turn: f64 = v[x] * m[3 * y + r] * o[l] + v[y] * o[r] * m[3 * x + l];
-                        h[e] = k * (both * o[r] * o[l] - off * turn);
-                    }
-                    _tawami_put(t, ids[x], ids[y], &h);
-                }
-            }
-        }
-    }
-    return 0;
-}
-
-# How stiff the props are.
-fn _tawami_stiff_props(w: *TawamiWorld, t: *TawamiStill): i64 {
-    var list: *TawamiBuf = _tawami_props(t);
-    for (var i = 0; i < list.len; i = i + 1) {
-        var r: *TawamiProp = _tawami_prop_at(list, i);
-        var ids: *i64 = _tawami_prop_points(r);
-        var parts: *f64 = _tawami_prop_parts(r);
-        var h: f64[9];
-        var m: f64[9];
-        _tawami_prop_stiff(r, _tawami_place(w), t.press, &h);
-        for (var x = 0; x < _tawami_prop_many(r); x = x + 1) {
-            for (var y = 0; y <= x; y = y + 1) {
-                for (var k = 0; k < 9; k = k + 1) { m[k] = parts[x] * parts[y] * h[k]; }
-                _tawami_put(t, ids[x], ids[y], &m);
-            }
-        }
-    }
-    return 0;
 }
 
 # The forces on all points where they are now. The largest one on a free point.
@@ -8539,63 +9349,108 @@ fn _tawami_forces(w: *TawamiWorld, t: *TawamiStill): f64 {
     return f64_sqrt(most);
 }
 
+# The energy of a spring in some row of places.
+fn _tawami_stretched(row: *TawamiBuf, s: *TawamiSpring, hard: f64): f64 {
+    var a: *TawamiFour = _tawami_row(row, s.a);
+    var b: *TawamiFour = _tawami_row(row, s.b);
+    var x: f64 = a.x - b.x;
+    var y: f64 = a.y - b.y;
+    var z: f64 = a.z - b.z;
+    var off: f64 = f64_sqrt(x * x + y * y + z * z) - s.length;
+    if (s.soft > 0.0) { return 0.5 * off * off / s.soft; }
+    return off * (0.5 * hard * off - s.knows);
+}
+
+# What the points of task k add to the rise of the energy, and to its size: their weight, and what the air presses with
+# as if it were one. Into the task's note, as in all jobs here.
+fn _tawami_rise_points(w: *TawamiWorld, about, k): i64 {
+    var note: *TawamiNote = _tawami_note(w, k);
+    var rise: f64 = 0.0;
+    var all: f64 = 0.0;
+    var end = _tawami_first_of(w, k + 1);
+    for (var i = _tawami_first_of(w, k); i < end; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), i);
+        if (p.w > 0.0) {
+            var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+            rise = rise - v.w * (w.gx * (p.x - q.x) + w.gy * (p.y - q.y) + w.gz * (p.z - q.z));
+            if (w.dead == 1) {
+                var g: *TawamiFour = _tawami_row(_tawami_gales(w), i);
+                rise = rise - (g.x * (p.x - q.x) + g.y * (p.y - q.y) + g.z * (p.z - q.z));
+            }
+            all = all + v.w * f64_abs(w.gx * p.x + w.gy * p.y + w.gz * p.z);
+        }
+    }
+    note.x = rise;
+    note.y = all;
+    return 0;
+}
+
+# The same for the springs, bends and twists of a group (src/stiff.cyr).
+fn _tawami_rise_rules(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var now: *TawamiBuf = _tawami_place(w);
+    var old: *TawamiBuf = _tawami_was(w);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var rise: f64 = 0.0;
+    var all: f64 = 0.0;
+    var base = _tawami_spring_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_SPRINGS, g.group + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, g.group + k); i < end; i = i + 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        var e: f64 = _tawami_stretched(now, s, t.hard);
+        rise = rise + (e - _tawami_stretched(old, s, t.hard));
+        all = all + f64_abs(e);
+    }
+    base = _tawami_bend_at(w, 0);
+    end = _tawami_group(w, _TAWAMI_BENDS, g.group + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_BENDS, g.group + k); i < end; i = i + 8) {
+        var s: *TawamiBend = _tawami_as_bends(base + load64(i));
+        var e: f64 = _tawami_bent(now, s);
+        rise = rise + (e - _tawami_bent(old, s));
+        all = all + e;
+    }
+    base = _tawami_twist_at(w, 0);
+    end = _tawami_group(w, _TAWAMI_TWISTS, g.group + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g.group + k); i < end; i = i + 8) {
+        var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
+        var e: f64 = _tawami_twisted(now, s);
+        rise = rise + (e - _tawami_twisted(old, s));
+        all = all + e;
+    }
+    note.x = rise;
+    note.y = all;
+    return 0;
+}
+
 # By how much the energy rose from where the points were (the row `was`) to where they are now. into `size`: the sum
 # of its parts without their signs, which tells what is only rounding.
 fn _tawami_rise(w: *TawamiWorld, t: *TawamiStill, size: *f64): f64 {
     var rise: f64 = 0.0;
     var all: f64 = 0.0;
-    var now: *TawamiBuf = _tawami_place(w);
-    var old: *TawamiBuf = _tawami_was(w);
-    for (var i = 0; i < tawami_points(w); i = i + 1) {
-        var p: *f64 = _tawami_row(now, i);
-        var q: *f64 = _tawami_row(old, i);
-        if (p[3] > 0.0) {
-            var v: *f64 = _tawami_row(_tawami_speed(w), i);
-            var sum: f64 = w.gx * (p[0] - q[0]) + w.gy * (p[1] - q[1]) + w.gz * (p[2] - q[2]);
-            rise = rise - v[3] * sum;
-            if (w.dead == 1) {                       # the air presses on, as if it were a weight
-                var g: *f64 = _tawami_row(_tawami_gales(w), i);
-                rise = rise - (g[0] * (p[0] - q[0]) + g[1] * (p[1] - q[1]) + g[2] * (p[2] - q[2]));
-            }
-            all = all + v[3] * f64_abs(w.gx * p[0] + w.gy * p[1] + w.gz * p[2]);
+    var g: TawamiGroups;
+    g.still = t;
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        var tasks = _tawami_tasks(tawami_points(w), _TAWAMI_FEW);
+        if (turn == 0) {
+            _tawami_do(w, &_tawami_rise_points, 0, tasks);
+        } else {                                     # the strips, and then the seams
+            g.group = (turn - 1) * w.strips;
+            tasks = w.strips - turn + 1;
+            _tawami_do(w, &_tawami_rise_rules, &g, tasks);
         }
-    }
-    for (var i = 0; i < tawami_springs(w); i = i + 1) {
-        var s: *TawamiSpring = _tawami_spring_at(w, i);
-        var e: f64[2];
-        for (var k = 0; k < 2; k = k + 1) {
-            var row: *TawamiBuf = now;
-            if (k == 1) { row = old; }
-            var a: *f64 = _tawami_row(row, s.a);
-            var b: *f64 = _tawami_row(row, s.b);
-            var x: f64 = a[0] - b[0];
-            var y: f64 = a[1] - b[1];
-            var z: f64 = a[2] - b[2];
-            var off: f64 = f64_sqrt(x * x + y * y + z * z) - s.length;
-            if (s.soft > 0.0) { e[k] = 0.5 * off * off / s.soft; } else { e[k] = off * (0.5 * t.hard * off - s.knows); }
+        for (var k = 0; k < tasks; k = k + 1) {
+            var note: *TawamiNote = _tawami_note(w, k);
+            rise = rise + note.x;
+            all = all + note.y;
         }
-        rise = rise + (e[0] - e[1]);
-        all = all + f64_abs(e[0]);
-    }
-    for (var i = 0; i < tawami_bends(w) + tawami_twists(w); i = i + 1) {
-        var e: f64[2];
-        for (var k = 0; k < 2; k = k + 1) {
-            var row: *TawamiBuf = now;
-            if (k == 1) { row = old; }
-            if (i < tawami_bends(w)) {
-                e[k] = _tawami_bent(row, _tawami_bend_at(w, i));
-            } else {
-                e[k] = _tawami_twisted(row, _tawami_twist_at(w, i - tawami_bends(w)));
-            }
-        }
-        rise = rise + (e[0] - e[1]);
-        all = all + e[0];
     }
     var list: *TawamiBuf = _tawami_props(t);
     for (var i = 0; i < list.len; i = i + 1) {
         var r: *TawamiProp = _tawami_prop_at(list, i);
-        var e: f64 = _tawami_prop_energy(r, now, t.press);
-        rise = rise + (e - _tawami_prop_energy(r, old, t.press));
+        var e: f64 = _tawami_prop_energy(r, _tawami_place(w), t.press);
+        rise = rise + (e - _tawami_prop_energy(r, _tawami_was(w), t.press));
         all = all + e;
     }
     size[0] = all;
@@ -8753,7 +9608,7 @@ fn _tawami_mend(w: *TawamiWorld, t: *TawamiStill, part: f64): i64 {
             }
         }
     }
-    _tawami_solve(_tawami_system(t), mend);
+    _tawami_solve(w, _tawami_system(t), mend);
     for (var k = 0; k < t.n; k = k + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), who[k]);
         for (var c = 0; c < 3; c = c + 1) { p[c] = p[c] + mend[3 * k + c]; }
@@ -8808,13 +9663,7 @@ fn _tawami_strongest(w: *TawamiWorld): f64 {
 # _tawami_decompose.
 fn _tawami_look(w: *TawamiWorld, t: *TawamiStill, shift: f64): i64 {
     var s: *TawamiSystem = _tawami_system(t);
-    var start: *i64 = _tawami_i64s(s.start);
-    memset(s.own, 0, 72 * t.n);
-    memset(s.side, 0, 72 * start[t.n]);
-    _tawami_stiff_springs(w, t);
-    _tawami_stiff_bends(w, t);
-    _tawami_stiff_twists(w, t);
-    _tawami_stiff_props(w, t);
+    _tawami_stiff(w, t);
     # What to begin with: a part of 1e-10 of the largest stiffness for its mass, so that it means the same in every
     # world.
     var own: *f64 = _tawami_f64s(s.own);
@@ -8825,7 +9674,7 @@ fn _tawami_look(w: *TawamiWorld, t: *TawamiStill, shift: f64): i64 {
         if (0.0000000001 * quick > t.least) { t.least = 0.0000000001 * quick; }
     }
     if (!(t.least > 0.0)) { t.least = 0.000001; }
-    return _tawami_decompose(s, weight, shift);
+    return _tawami_decompose(w, s, weight, shift);
 }
 
 # 1 when the forces do no work along the step: nothing pushes that way, and nothing ever will.
@@ -8880,7 +9729,7 @@ fn _tawami_aim(w: *TawamiWorld, t: *TawamiStill): f64 {
             if (at[ids[k]] >= 0) { _tawami_add(step + 3 * at[ids[k]], &f, parts[k]); }
         }
     }
-    _tawami_solve(_tawami_system(t), step);
+    _tawami_solve(w, _tawami_system(t), step);
     var long: f64 = _tawami_longest(t);
     var part: f64 = 1.0;
     if (long > t.far) { part = t.far / long; }
@@ -8905,7 +9754,7 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
     if (bad >= 0 && t.wait == 0) {
         # On a ridge, a cloth that lies in one plane for example, the step below would go along it for ever. But what
         # floats freely can always be turned without a push, and that is no ridge: so this is tried ever more rarely.
-        _tawami_downhill(s, bad, _tawami_f64s(t.step));
+        _tawami_downhill(w, s, bad, _tawami_f64s(t.step));
         if (_tawami_unpushed(w, t) == 1 && _tawami_leave(w, t) == 1) {
             t.gap = 2 * t.gap + 1;
             t.wait = t.gap;
@@ -8934,8 +9783,7 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
                 _tawami_go(w, t, 0.0);
                 if (new > 0) {
                     _tawami_props_back(w, list, many);
-                    _tawami_still_clear(t);
-                    var ready = _tawami_still_ready(w, t);
+                    var ready = _tawami_still_again(w, t, many);
                     if (ready != 1) { return ready - 1; }
                     weight = _tawami_f64s(t.weight);
                 }
@@ -8992,7 +9840,7 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
             bad = _tawami_look(w, t, t.shift);
             _tawami_forces(w, t);
         } else {
-            bad = _tawami_decompose(s, weight, t.shift);
+            bad = _tawami_decompose(w, s, weight, t.shift);
         }
     }
     _tawami_go(w, t, 0.0);
@@ -9065,7 +9913,7 @@ fn _tawami_descend(w: *TawamiWorld, t: *TawamiStill, enough: f64, turns: *i64): 
             # Nothing pulls. Is it a hollow?
             var bad = _tawami_look(w, t, 0.0);
             if (bad < 0) { break; }
-            _tawami_downhill(_tawami_system(t), bad, _tawami_f64s(t.step));
+            _tawami_downhill(w, _tawami_system(t), bad, _tawami_f64s(t.step));
             if (_tawami_leave(w, t) == 0) { break; }
             last = 0;
         } else {
@@ -9087,8 +9935,8 @@ fn _tawami_descend(w: *TawamiWorld, t: *TawamiStill, enough: f64, turns: *i64): 
             var new = _tawami_props_look(w, _tawami_props(t));
             if (new < 0) { return -1.0; }
             if (new > 0) {
-                _tawami_still_clear(t);
-                var ready = _tawami_still_ready(w, t);
+                var list: *TawamiBuf = _tawami_props(t);
+                var ready = _tawami_still_again(w, t, list.len - new);
                 if (ready != 1) { return f64_from(ready - 1); }
                 last = 0;
             }
@@ -9206,7 +10054,7 @@ fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
     t.hard = _tawami_hardness(w);
     var outside = tawami_bodies(w) > 0 || w.each == 1;
     var before: f64 = 0.0;
-    var ready = 1;
+    var ready = _tawami_notes_ready(w) == 1 && _tawami_lay_out(w) == 1;
     if (outside == 1) {
         before = tawami_unrest(w);
         t.press = _tawami_pressing(w);
@@ -9215,6 +10063,7 @@ fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
         if (ready == 1) { ready = _tawami_props_look(w, _tawami_props(&t)) >= 0; }
     }
     if (ready == 1) { ready = _tawami_still_ready(w, &t); }
+    _tawami_crew_up(w);
     if (ready == 1 && t.n > 0) {
         t.shift = 0.0;
         t.far = 0.1 * _tawami_extent(w);
@@ -9233,6 +10082,7 @@ fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
     } elif (ready == 1) {
         ready = -1;                                  # all points are held
     }
+    _tawami_crew_down(w);
     if (outside == 1) { _tawami_after(w, &c, ready != 1); }
     _tawami_still_drop(&t);
     if (ready == 0) {

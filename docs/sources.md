@@ -29,6 +29,7 @@ The methods that tawami's code will follow. A function names its source in its c
 | Wind on a plate at any angle | Hoerner, *Fluid-Dynamic Lift* and *Fluid-Dynamic Drag*, as in Lindenburg, *Investigation into Rotor Blade Aerodynamics*, ECN-C--03-025, 2003, §2.2 and §2.3.1 ([ADR 0021](adr/0021-the-air-meets-plates.md)); a square plate measured: Ortiz, Rival and Wood, *Forces and Moments on Flat Plates of Small Aspect Ratio*, Energies 8(4), 2015 | 3.3 |
 | Wind on a rope | the cross-flow principle: Relf and Powell 1917, in Divaret, Cadot, Moussou and Doaré, *Normal forces exerted upon a long cylinder oscillating in an axial flow*, Journal of Fluid Mechanics 752, 2014 | 3.3 |
 | The resting place in a wind | Anderson, *Iterative Procedures for Nonlinear Integral Equations*, Journal of the ACM 12(4), 1965; Walker and Ni, *Anderson Acceleration for Fixed-Point Iterations*, SIAM Journal on Numerical Analysis 49(4), 2011 | 3.3 |
+| The decomposition in packs | Duff and Reid, *The Multifrontal Solution of Indefinite Sparse Symmetric Linear Equations*, ACM Transactions on Mathematical Software 9(3), 1983; Liu, *The Multifrontal Method for Sparse Matrix Solution*, SIAM Review 34(1), 1992 | 3.4 |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |
 | Bending of a fabric, measured | ASTM D1388, the cantilever test | 3.2 |
 

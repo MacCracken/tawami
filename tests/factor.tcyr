@@ -1,0 +1,339 @@
+# factor.tcyr — the decomposition in packs against a plain one of a full table: what it solves, where it stops and which
+# way is down from there. And the same bits with two numbers at a time or four, and with any number of threads.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+
+# A system of n points for a test: who has to do with whom (start, near), the order (who, at), the weights, and the full
+# table of (3 · n)² numbers that says the same.
+struct Case { n; start; near; who; at; weight; full; sys: TawamiSystem; }
+
+# Addresses as pointers.
+fn words(p): *i64 { return p; }
+# See words.
+fn floats(p): *f64 { return p; }
+# See words.
+fn system(c: *Case): *TawamiSystem { var p = c; return p + offsetof(Case, sys); }
+
+# Joins points of a net of wide × high points: with those up to `far` steps away along a line and with the four at the
+# corners, and every `odd_one`-th point with another one anywhere. All blocks get random numbers, and the diagonal a bit
+# more than all others in its row together, so that the energy rises in every direction (Gershgorin). Then the order is
+# found, and the system is filled in it.
+fn make(c: *Case, wide, high, far, odd_one) {
+    var n = wide * high;
+    c.n = n;
+    var join = fl_alloc(n * n);
+    memset(join, 0, n * n);
+    for (var i = 0; i < n; i = i + 1) {
+        for (var j = 0; j < i; j = j + 1) {
+            var x = i % wide - j % wide;
+            var y = i / wide - j / wide;
+            if (x < 0) { x = -x; }
+            var yes = (x == 0 && y <= far) || (y == 0 && x <= far) || (x == 1 && y == 1);
+            if (odd_one > 0 && i % odd_one == 0 && below(n) == 0) { yes = 1; }
+            store8(join + n * i + j, yes);
+            store8(join + n * j + i, yes);
+        }
+    }
+    c.start = fl_alloc(8 * n + 8);
+    c.near = fl_alloc(8 * n * n + 8);
+    c.who = fl_alloc(8 * n);
+    c.at = fl_alloc(8 * n);
+    c.weight = fl_alloc(8 * n);
+    var start: *i64 = words(c.start);
+    var near: *i64 = words(c.near);
+    var who: *i64 = words(c.who);
+    var at: *i64 = words(c.at);
+    var weight: *f64 = floats(c.weight);
+    var many = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        start[i] = many;
+        for (var j = 0; j < n; j = j + 1) {
+            if (load8(join + n * i + j) == 1) {
+                near[many] = j;
+                many = many + 1;
+            }
+        }
+        weight[i] = 0.5 + 0.25 * part();
+    }
+    start[n] = many;
+    var work = fl_alloc(8 * (7 * n + 2));
+    _tawami_order(n, start, near, who, work);
+    for (var k = 0; k < n; k = k + 1) { at[who[k]] = k; }
+    _tawami_family_order(n, start, near, who, at, work);
+    fl_free(work);
+
+    # The full table, in the order. Each block of a pair is random, and the diagonal is larger than all of its row.
+    c.full = fl_alloc(72 * n * n);
+    memset(c.full, 0, 72 * n * n);
+    var full: *f64 = floats(c.full);
+    var w = 3 * n;
+    for (var k = 0; k < n; k = k + 1) {
+        for (var i = 0; i < k; i = i + 1) {
+            if (load8(join + n * who[k] + who[i]) == 0) { continue; }
+            for (var q = 0; q < 9; q = q + 1) {
+                var x: f64 = part();
+                full[w * (3 * k + q / 3) + 3 * i + q % 3] = x;
+                full[w * (3 * i + q % 3) + 3 * k + q / 3] = x;
+            }
+        }
+        for (var q = 0; q < 3; q = q + 1) {
+            var x: f64 = 0.3 * part();
+            full[w * (3 * k + (q + 1) % 3) + 3 * k + q] = x;
+            full[w * (3 * k + q) + 3 * k + (q + 1) % 3] = x;
+        }
+    }
+    for (var i = 0; i < w; i = i + 1) {
+        var sum: f64 = 0.01;
+        for (var j = 0; j < w; j = j + 1) { sum = sum + f64_abs(full[w * i + j]); }
+        full[w * i + i] = sum;
+    }
+    fl_free(join);
+    var s: *TawamiSystem = system(c);
+    memset(s, 0, sizeof(TawamiSystem));
+    s.n = n;
+    s.start = fl_alloc(8 * n + 8);
+    s.near = fl_alloc(4 * many + 8);
+    s.side = fl_alloc(36 * many + 8);
+    s.own = fl_alloc(72 * n);
+    var first: *i64 = words(s.start);
+    var left: *i64 = words(s.near);
+    first[0] = 0;
+    many = 0;
+    for (var k = 0; k < n; k = k + 1) {
+        for (var p = start[who[k]]; p < start[who[k] + 1]; p = p + 1) {
+            if (at[near[p]] < k) {
+                left[many] = at[near[p]];
+                many = many + 1;
+            }
+        }
+        first[k + 1] = many;
+    }
+    if (_tawami_plan(s) == 0) { println("no memory"); }
+    fill(c);
+    return 0;
+}
+
+# What the full table says, into the system.
+fn fill(c: *Case) {
+    var s: *TawamiSystem = system(c);
+    var first: *i64 = words(s.start);
+    var left: *i64 = words(s.near);
+    var own: *f64 = floats(s.own);
+    var side: *f64 = floats(s.side);
+    var full: *f64 = floats(c.full);
+    var w = 3 * c.n;
+    for (var k = 0; k < c.n; k = k + 1) {
+        for (var q = 0; q < 9; q = q + 1) { own[9 * k + q] = full[w * (3 * k + q / 3) + 3 * k + q % 3]; }
+        for (var p = first[k]; p < first[k + 1]; p = p + 1) {
+            for (var q = 0; q < 9; q = q + 1) {
+                side[9 * p + q] = full[w * (3 * k + q / 3) + 3 * left[p] + q % 3];
+            }
+        }
+    }
+    return 0;
+}
+
+# Frees all of it.
+fn unmake(c: *Case) {
+    _tawami_system_drop(system(c));
+    fl_free(c.start);
+    fl_free(c.near);
+    fl_free(c.who);
+    fl_free(c.at);
+    fl_free(c.weight);
+    fl_free(c.full);
+    return 0;
+}
+
+# Cholesky's decomposition of the full table with more · weight on the diagonal, as it stands in every textbook: the
+# first unknown whose number on the diagonal is not above 0, or -1.
+fn plainly(c: *Case, more: f64): i64 {
+    var w = 3 * c.n;
+    var weight: *f64 = floats(c.weight);
+    var full: *f64 = floats(c.full);
+    var l: *f64 = floats(fl_alloc(8 * w * w));
+    memcpy(l, full, 8 * w * w);
+    var bad = -1;
+    for (var j = 0; j < w && bad < 0; j = j + 1) {
+        l[w * j + j] = l[w * j + j] + more * weight[j / 3];
+        for (var i = j; i < w; i = i + 1) {
+            var sum: f64 = l[w * i + j];
+            for (var k = 0; k < j; k = k + 1) { sum = sum - l[w * i + k] * l[w * j + k]; }
+            l[w * i + j] = sum;
+            if (i == j && !(sum > 0.0)) { bad = j; }
+            if (bad >= 0) { break; }
+            if (i > j) { l[w * i + j] = sum / l[w * j + j]; }
+            if (i == j) { l[w * j + j] = f64_sqrt(sum); }
+        }
+    }
+    fl_free(l);
+    return bad;
+}
+
+# x times the full table (with the weights) times x, over x times x: how much the energy changes along x.
+fn along(c: *Case, x: *f64, more: f64): f64 {
+    var w = 3 * c.n;
+    var weight: *f64 = floats(c.weight);
+    var full: *f64 = floats(c.full);
+    var sum: f64 = 0.0;
+    var size: f64 = 0.0;
+    for (var i = 0; i < w; i = i + 1) {
+        var row: f64 = more * weight[i / 3] * x[i];
+        for (var j = 0; j < w; j = j + 1) { row = row + full[w * i + j] * x[j]; }
+        sum = sum + x[i] * row;
+        size = size + x[i] * x[i];
+    }
+    return sum / size;
+}
+
+# The worst mistake when the system is asked for a solution that is known, as a part of the largest number in it.
+fn asked(c: *Case, w: *TawamiWorld, more: f64): f64 {
+    var many = 3 * c.n;
+    var weight: *f64 = floats(c.weight);
+    var full: *f64 = floats(c.full);
+    var want: *f64 = floats(fl_alloc(8 * many));
+    var x: *f64 = floats(fl_alloc(8 * many));
+    for (var i = 0; i < many; i = i + 1) { want[i] = part(); }
+    for (var i = 0; i < many; i = i + 1) {
+        var sum: f64 = more * weight[i / 3] * want[i];
+        for (var j = 0; j < many; j = j + 1) { sum = sum + full[many * i + j] * want[j]; }
+        x[i] = sum;
+    }
+    _tawami_crew_up(w);
+    var bad = _tawami_decompose(w, system(c), weight, more);
+    _tawami_solve(w, system(c), x);
+    _tawami_crew_down(w);
+    var worst: f64 = 0.0;
+    if (bad >= 0) { worst = 1.0; }
+    for (var i = 0; i < many; i = i + 1) { worst = worse(worst, x[i] - want[i]); }
+    fl_free(want);
+    fl_free(x);
+    return worst;
+}
+
+# Nets of many shapes: a rope, a cloth, one that is joined across, and points that have nothing to do with each other.
+fn test_solutions() {
+    test_group("solutions that are known");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var worst: f64 = 0.0;
+    var packs = 0;
+    var unlike = 0;
+    for (var k = 0; k < 24; k = k + 1) {
+        var c: Case;
+        var wide = 1 + below(12);
+        var high = 1 + below(12);
+        make(&c, wide, high, below(3), 5 * (k % 2));
+        var more: f64 = f64_from(k % 3);
+        worst = worse(worst, asked(&c, &w, more));
+        unlike = unlike + (plainly(&c, more) != -1);
+        var s: *TawamiSystem = system(&c);
+        packs = packs + s.packs;
+        unmake(&c);
+    }
+    told("packs in 24 systems", f64_from(packs));
+    told("worst mistake", worst);
+    assert(worst < 0.0000000001 && unlike == 0, "all are found");
+    tawami_drop(&w);
+    return 0;
+}
+
+# With one number on the diagonal too small, the energy falls somewhere. Both decompositions stop at the same unknown,
+# and the direction that is found there does lead down.
+fn test_where_it_stops() {
+    test_group("where a decomposition stops");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_threads(&w, 3);
+    var alike = 0;
+    var down = 0;
+    var stopped = 0;
+    for (var k = 0; k < 40; k = k + 1) {
+        var c: Case;
+        make(&c, 2 + below(9), 2 + below(9), 2, 0);
+        var full: *f64 = floats(c.full);
+        var many = 3 * c.n;
+        for (var i = 0; i < k % 3; i = i + 1) {
+            var bad = below(many);
+            full[many * bad + bad] = 0.2 * part();
+        }
+        fill(&c);
+        _tawami_crew_up(&w);
+        var here = _tawami_decompose(&w, system(&c), floats(c.weight), 0.0);
+        alike = alike + (here == plainly(&c, 0.0));
+        if (here >= 0) {
+            var x: *f64 = floats(fl_alloc(8 * many));
+            _tawami_downhill(&w, system(&c), here, x);
+            down = down + (along(&c, x, 0.0) <= 0.0);
+            stopped = stopped + 1;
+            fl_free(x);
+        }
+        _tawami_crew_down(&w);
+        unmake(&c);
+    }
+    told("of 40 systems stopped", f64_from(stopped));
+    told("led down from there", f64_from(down));
+    assert(alike == 40 && stopped > 20 && stopped < 40, "at the same unknown as the plain one, or not at all");
+    assert(down == stopped, "and from there the energy falls");
+    tawami_drop(&w);
+    return 0;
+}
+
+# The bits of all that a decomposition leaves, and of a solution.
+fn bits(c: *Case, w: *TawamiWorld): i64 {
+    var s: *TawamiSystem = system(c);
+    var x: *f64 = floats(fl_alloc(24 * c.n));
+    for (var i = 0; i < 3 * c.n; i = i + 1) { x[i] = f64_from(i % 7) - 3.0; }
+    _tawami_crew_up(w);
+    var sum = _tawami_decompose(w, s, floats(c.weight), 0.5);
+    _tawami_solve(w, s, x);
+    _tawami_crew_down(w);
+    var low_at: *i64 = words(s.low_at);
+    for (var i = 0; i < low_at[s.packs]; i = i + 1) { sum = ((sum << 5) ^ (sum >> 3)) + load64(s.low + 8 * i); }
+    for (var i = 0; i < 3 * c.n; i = i + 1) { sum = ((sum << 5) ^ (sum >> 3)) + load64(x + 8 * i); }
+    fl_free(x);
+    return sum;
+}
+
+# One system that is large enough to be shared, worked through in every way there is.
+fn test_the_same_bits() {
+    test_group("the same bits in every way");
+    var c: Case;
+    make(&c, 19, 19, 2, 0);
+    var s: *TawamiSystem = system(&c);
+    told("tasks", f64_from(s.shares));
+    told("packs shared by all", f64_from(s.tops));
+    assert(s.shares > 4 && s.tops > 2, "there is something to share");
+    var first = 0;
+    var same = 0;
+    for (var k = 0; k < 6; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_threads(&w, 1 + 3 * (k / 2));
+        if (k % 2 == 1) { s.wide = 0; } else { s.wide = simd_has_avx2(); }
+        var sum = bits(&c, &w);
+        if (k == 0) { first = sum; }
+        same = same + (sum == first);
+        tawami_drop(&w);
+    }
+    told("of 6 ways gave the same", f64_from(same));
+    assert(same == 6, "with 1, 4 and 7 threads, and with two and four numbers at a time");
+    unmake(&c);
+    return 0;
+}
+
+# Runs them all.
+fn main(): i64 {
+    alloc_init();
+    test_solutions();
+    test_where_it_stops();
+    test_the_same_bits();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

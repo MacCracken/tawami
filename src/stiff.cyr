@@ -1,0 +1,330 @@
+# stiff.cyr — how the forces on all points answer when they move a little: the matrix of the system of equations.
+#
+# Every rule, a spring for example, adds a block of 3 × 3 numbers for each pair of its points. Where each block goes is
+# found once, when the system is made, as rules don't change their points. The threads share the rules by strips and
+# seams, as in a small step (src/plan.cyr): no two of them add to the same block then, and the order in which a block
+# gets its parts doesn't depend on how many threads there are.
+
+# What a job here works with: the calculation, and the first of the groups that go together.
+struct TawamiGroups { still; group; }
+
+fn _tawami_as_groups(p): *TawamiGroups { return p; }
+fn _tawami_as_still(p): *TawamiStill { return p; }
+
+# Where the block is that says how the forces on point a answer to moves of point b: its address, + 1 when its mirror
+# image is there. 0 when one of the two is held, and -1 when the system has no such block.
+#must_use
+fn _tawami_slot(t: *TawamiStill, a, b): i64 {
+    var at: *i64 = _tawami_i64s(t.at);
+    var s: *TawamiSystem = _tawami_system(t);
+    var i = at[a];
+    var j = at[b];
+    if (i < 0 || j < 0) { return 0; }
+    if (i == j) { return s.own + 72 * i; }
+    var start: *i64 = _tawami_i64s(s.start);
+    var near: *i64 = _tawami_i64s(s.near);
+    if (i > j) {
+        for (var p = start[i]; p < start[i + 1]; p = p + 1) {
+            if (near[p] == j) { return s.side + 72 * p; }
+        }
+        return -1;
+    }
+    for (var p = start[j]; p < start[j + 1]; p = p + 1) {
+        if (near[p] == i) { return s.side + 72 * p + 1; }
+    }
+    return -1;
+}
+
+# Adds the block h where _tawami_slot said.
+fn _tawami_put(slot, h: *f64): i64 {
+    if (slot == 0) { return 0; }
+    var o: *f64 = _tawami_f64s(slot & (0 - 2));
+    o[0] = o[0] + h[0];
+    o[4] = o[4] + h[4];
+    o[8] = o[8] + h[8];
+    if ((slot & 1) == 0) {
+        o[1] = o[1] + h[1];
+        o[2] = o[2] + h[2];
+        o[3] = o[3] + h[3];
+        o[5] = o[5] + h[5];
+        o[6] = o[6] + h[6];
+        o[7] = o[7] + h[7];
+    } else {
+        o[1] = o[1] + h[3];
+        o[2] = o[2] + h[6];
+        o[3] = o[3] + h[1];
+        o[5] = o[5] + h[7];
+        o[6] = o[6] + h[2];
+        o[7] = o[7] + h[5];
+    }
+    return 0;
+}
+
+# Finds where the blocks of all springs, bends and twists go: 3, 6 and 10 words for each, in the order in which the
+# jobs below make them. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_slots_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
+    t.slots = fl_alloc(8 * (3 * tawami_springs(w) + 6 * tawami_bends(w) + 10 * tawami_twists(w)) + 8);
+    if (t.slots == 0) { return 0; }
+    var slot: *i64 = _tawami_i64s(t.slots);
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        slot[0] = _tawami_slot(t, s.a, s.a);
+        slot[1] = _tawami_slot(t, s.b, s.b);
+        slot[2] = _tawami_slot(t, s.a, s.b);
+        slot = slot + 3;
+    }
+    var ids: i64[4];
+    for (var i = 0; i < tawami_bends(w) + tawami_twists(w); i = i + 1) {
+        var many = _tawami_joined(w, t, tawami_springs(w) + i, &ids);
+        for (var x = 0; x < many; x = x + 1) {
+            for (var y = 0; y <= x; y = y + 1) {
+                slot[0] = _tawami_slot(t, ids[x], ids[y]);
+                slot = slot + 1;
+            }
+        }
+    }
+    return 1;
+}
+
+# How stiff the springs of a group are. A spring of stiffness k that pulls with f over a length r has k along itself,
+# and f/r across. A job.
+fn _tawami_stiff_springs(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var base = _tawami_spring_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_SPRINGS, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, g.group + task); i < end; i = i + 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        var slot: *i64 = _tawami_i64s(t.slots + 24 * (load64(i) / sizeof(TawamiSpring)));
+        var a: *TawamiFour = _tawami_row(_tawami_place(w), s.a);
+        var b: *TawamiFour = _tawami_row(_tawami_place(w), s.b);
+        var x: f64 = a.x - b.x;
+        var y: f64 = a.y - b.y;
+        var z: f64 = a.z - b.z;
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        var k: f64 = t.hard;
+        var across: f64 = 0.0;
+        if (s.soft > 0.0) {
+            k = 1.0 / s.soft;
+            if (far > 0.0) { across = k * (far - s.length) / far; }
+        } elif (far > 0.0) {
+            across = -s.knows / far;
+        }
+        if (s.length == 0.0) { across = k; }         # two points that want to be one: in every direction alike
+        if (far > 0.0) {
+            x = x / far;
+            y = y / far;
+            z = z / far;
+        } elif (s.length != 0.0) {
+            continue;
+        }
+        var h: f64[9];
+        k = k - across;
+        h[0] = k * x * x + across;
+        h[1] = k * x * y;
+        h[2] = k * x * z;
+        h[3] = h[1];
+        h[4] = k * y * y + across;
+        h[5] = k * y * z;
+        h[6] = h[2];
+        h[7] = h[5];
+        h[8] = k * z * z + across;
+        _tawami_put(slot[0], &h);
+        _tawami_put(slot[1], &h);
+        for (var c = 0; c < 9; c = c + 1) { h[c] = -h[c]; }
+        _tawami_put(slot[2], &h);
+    }
+    return 0;
+}
+
+# How stiff the bends of a group are. With p from the line to the middle point, and e from a to c, the block for points
+# i and j is, over the softness,
+#     v_i·v_j - g_i⊗g_j/e²,   g_i = v_i·e + z_i·p,   v = (t - 1, 1, -t),   z = (-1, 0, 1).
+# Past an end of the piece only v_i·v_j is left. A job.
+fn _tawami_stiff_bends(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var slots = t.slots + 24 * tawami_springs(w);
+    var base = _tawami_bend_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_BENDS, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_BENDS, g.group + task); i < end; i = i + 8) {
+        var s: *TawamiBend = _tawami_as_bends(base + load64(i));
+        var slot: *i64 = _tawami_i64s(slots + 48 * (load64(i) / sizeof(TawamiBend)));
+        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
+        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
+        var part: f64 = _tawami_beside(a, b, c);
+        var k: f64 = 1.0 / s.soft;
+        var v: f64[3];
+        v[0] = part - 1.0;
+        v[1] = 1.0;
+        v[2] = -part;
+        var m: f64[9];                               # g for each of the three
+        var ee: f64 = 0.0;
+        for (var q = 0; q < 3; q = q + 1) {
+            var e: f64 = c[q] - a[q];
+            var p: f64 = b[q] - a[q] - part * e;
+            ee = ee + e * e;
+            m[q] = v[0] * e - p;
+            m[3 + q] = e;
+            m[6 + q] = v[2] * e + p;
+        }
+        var over: f64 = 0.0;
+        if (part > 0.0 && part < 1.0) { over = k / ee; }
+        for (var x = 0; x < 3; x = x + 1) {
+            var l: *f64 = &m;
+            var f0: f64 = -over * m[3 * x];
+            var f1: f64 = -over * m[3 * x + 1];
+            var f2: f64 = -over * m[3 * x + 2];
+            for (var y = 0; y <= x; y = y + 1) {
+                var both: f64 = k * v[x] * v[y];
+                var h: f64[9];
+                h[0] = both + f0 * l[0];
+                h[1] = f0 * l[1];
+                h[2] = f0 * l[2];
+                h[3] = f1 * l[0];
+                h[4] = both + f1 * l[1];
+                h[5] = f1 * l[2];
+                h[6] = f2 * l[0];
+                h[7] = f2 * l[1];
+                h[8] = both + f2 * l[2];
+                _tawami_put(slot[0], &h);
+                slot = slot + 1;
+                l = l + 3;
+            }
+        }
+    }
+    return 0;
+}
+
+# How stiff the twists of a group are. The diagonals p and q pass each other by d in the direction n. With v the parts
+# that the four corners take in d, and m how much a move of each along n turns n back,
+#     m_i = p_i·p' + q_i·q',   p_i = (-1, 0, 0, 1),   q_i = (0, -1, 1, 0),   p'·p = 1, p'·q = 0, and the same for q',
+# the block for corners i and j is, over the softness, v_i·v_j·n⊗n - d·(v_i·m_j⊗n + v_j·n⊗m_i) - d²·(m_i·m_j)·n⊗n.
+# A job.
+fn _tawami_stiff_twists(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var slots = t.slots + 24 * tawami_springs(w) + 48 * tawami_bends(w);
+    var base = _tawami_twist_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_TWISTS, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g.group + task); i < end; i = i + 8) {
+        var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
+        var slot: *i64 = _tawami_i64s(slots + 80 * (load64(i) / sizeof(TawamiTwist)));
+        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
+        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
+        var d: *f64 = _tawami_row(_tawami_place(w), s.d);
+        var o: f64[6];
+        if (_tawami_pass(a, b, c, d, &o) == 0) { continue; }
+        var v: f64[4];
+        v[0] = 1.0 - o[4];
+        v[1] = o[5] - 1.0;
+        v[2] = -o[5];
+        v[3] = o[4];
+        var p: f64[3];
+        var q: f64[3];
+        var pp: f64 = 0.0;
+        var qq: f64 = 0.0;
+        var pq: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            p[k] = d[k] - a[k];
+            q[k] = c[k] - b[k];
+            pp = pp + p[k] * p[k];
+            qq = qq + q[k] * q[k];
+            pq = pq + p[k] * q[k];
+        }
+        var one: f64 = 1.0 / (pp * qq - pq * pq);
+        var m: f64[12];
+        for (var k = 0; k < 3; k = k + 1) {
+            m[9 + k] = (qq * p[k] - pq * q[k]) * one;
+            m[6 + k] = (pp * q[k] - pq * p[k]) * one;
+            m[3 + k] = -m[6 + k];
+            m[k] = -m[9 + k];
+        }
+        var stiff: f64 = 1.0 / s.soft;
+        var n0: f64 = o[0];
+        var n1: f64 = o[1];
+        var n2: f64 = o[2];
+        var off: f64 = o[3];
+        for (var x = 0; x < 4; x = x + 1) {
+            var mx: *f64 = &m;
+            mx = mx + 3 * x;
+            var my: *f64 = &m;
+            for (var y = 0; y <= x; y = y + 1) {
+                var both: f64 = v[x] * v[y] - off * off * (mx[0] * my[0] + mx[1] * my[1] + mx[2] * my[2]);
+                # The block is l⊗n + n⊗r.
+                var turn: f64 = off * v[x];
+                var l0: f64 = stiff * (both * n0 - turn * my[0]);
+                var l1: f64 = stiff * (both * n1 - turn * my[1]);
+                var l2: f64 = stiff * (both * n2 - turn * my[2]);
+                turn = -stiff * off * v[y];
+                var r0: f64 = turn * mx[0];
+                var r1: f64 = turn * mx[1];
+                var r2: f64 = turn * mx[2];
+                var h: f64[9];
+                h[0] = l0 * n0 + n0 * r0;
+                h[1] = l0 * n1 + n0 * r1;
+                h[2] = l0 * n2 + n0 * r2;
+                h[3] = l1 * n0 + n1 * r0;
+                h[4] = l1 * n1 + n1 * r1;
+                h[5] = l1 * n2 + n1 * r2;
+                h[6] = l2 * n0 + n2 * r0;
+                h[7] = l2 * n1 + n2 * r1;
+                h[8] = l2 * n2 + n2 * r2;
+                _tawami_put(slot[0], &h);
+                slot = slot + 1;
+                my = my + 3;
+            }
+        }
+    }
+    return 0;
+}
+
+# How stiff the props are.
+fn _tawami_stiff_props(w: *TawamiWorld, t: *TawamiStill): i64 {
+    var list: *TawamiBuf = _tawami_props(t);
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var ids: *i64 = _tawami_prop_points(r);
+        var parts: *f64 = _tawami_prop_parts(r);
+        var h: f64[9];
+        var m: f64[9];
+        _tawami_prop_stiff(r, _tawami_place(w), t.press, &h);
+        for (var x = 0; x < _tawami_prop_many(r); x = x + 1) {
+            for (var y = 0; y <= x; y = y + 1) {
+                for (var k = 0; k < 9; k = k + 1) { m[k] = parts[x] * parts[y] * h[k]; }
+                _tawami_put(_tawami_slot(t, ids[x], ids[y]), &m);
+            }
+        }
+    }
+    return 0;
+}
+
+# Empties the rows of task k. A job.
+fn _tawami_stiff_clear(w: *TawamiWorld, about, k): i64 {
+    var t: *TawamiStill = _tawami_as_still(about);
+    var s: *TawamiSystem = _tawami_system(t);
+    var tasks = _tawami_tasks(t.n, _TAWAMI_FEW);
+    var a = _tawami_part_of(t.n, tasks, k);
+    var z = _tawami_part_of(t.n, tasks, k + 1);
+    var start: *i64 = _tawami_i64s(s.start);
+    memset(s.own + 72 * a, 0, 72 * (z - a));
+    memset(s.side + 72 * start[a], 0, 72 * (start[z] - start[a]));
+    return 0;
+}
+
+# How stiff the world is where it is now, into own and side of the system.
+fn _tawami_stiff(w: *TawamiWorld, t: *TawamiStill): i64 {
+    _tawami_do(w, &_tawami_stiff_clear, t, _tawami_tasks(t.n, _TAWAMI_FEW));
+    var g: TawamiGroups;
+    g.still = t;
+    for (var seams = 0; seams < 2; seams = seams + 1) {
+        g.group = seams * w.strips;
+        _tawami_do(w, &_tawami_stiff_springs, &g, w.strips - seams);
+        _tawami_do(w, &_tawami_stiff_bends, &g, w.strips - seams);
+        _tawami_do(w, &_tawami_stiff_twists, &g, w.strips - seams);
+    }
+    return _tawami_stiff_props(w, t);
+}

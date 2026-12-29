@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Towards 0.2.0: real fabrics, in real time.
 
 ### Added
+- **`tawami_rest` works on several threads**, and faster on one ([ADR 0022](docs/adr/0022-packs-for-the-last-calculation.md)). Its decomposition goes in packs along a tree, four numbers at a time where the processor has AVX2. See *Performance*. A program that takes `dist/tawami-model.cyr` needs `"simd"` among its `stdlib` modules now.
 - **Wind, and air** (`tawami_air`, `tawami_wind`, `tawami_wind_at`, `tawami_still_air`): the air presses on every face as on a flat plate at that angle, by Hoerner's law, and on every rope as on a cylinder, and rubs along both ([ADR 0021](docs/adr/0021-the-air-meets-plates.md)). Still air slows what falls. The wind may be another one at each height, and
   [pavan](https://github.com/MacCracken/pavan) has it over grass, towns and the sea ([guide](docs/guides/wind.md)). `tawami_unrest` counts the wind, and `tawami_rest` finds the resting place in it. Without `tawami_air` there is none, and nothing changes.
 - An example, a [flag](docs/examples/flag.cyr) in pavan's wind. pavan 2.1.1 is an optional dependency for it and for a suite; no bundle needs it.
@@ -34,6 +35,14 @@ The middle frame of a run, on a quiet machine with a Ryzen 7 5800H, which has ei
 | 32 × 32, falling over the table and touching itself | 121.2 | 52.3 | 27.6 | 15.9 | 11.0 |
 | two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 44.6 | 25.0 | 14.8 | 11.3 |
 | 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 147.0 | 76.6 | 44.9 | 30.0 |
+
+`tawami_rest`, with 4 to 10 of the 16 hardware threads busy with other work:
+
+| | Before | 1 thread | 8 |
+|---|---|---|---|
+| the stiffness and its decomposition, 33 × 33 points, ms | 50 | 27 | 6.3 |
+| the same, 45 × 45 points | 126 | 59 | 15.7 |
+| 33 × 33 points in wrinkles, held at two corners, to rest, s | 2.6 | 1.1 | 0.36 |
 
 ## [0.1.0] - 2026-12-29
 

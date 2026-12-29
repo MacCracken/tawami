@@ -21,7 +21,8 @@
 
 # What the calculation works with. n points are free.
 # - at: the place of each point of the world in the order, or -1 while it is held; who: the other way round. Both are
-#   addresses, as are weight, the mass of each free point, and step and mend, three f64s for each.
+#   addresses, as are weight, the mass of each free point, and step and mend, three f64s for each. slots: where each
+#   rule adds to the system (src/stiff.cyr).
 # - hard: the stiffness that stands for that of a spring which can't be stretched.
 # - shift: how much of the masses is added to the stiffness; least: how much to begin with.
 # - far: the longest move in a turn, in metres.
@@ -30,7 +31,7 @@
 #   since they learned, in metres, all turns added up.
 struct TawamiStill {
     sys: TawamiSystem;
-    at; who; weight; step; mend;
+    at; who; weight; step; mend; slots;
     hard: f64; shift: f64; least: f64; far: f64;
     n; wait; gap;
     props: TawamiBuf; press: f64; gone: f64;
@@ -47,11 +48,13 @@ fn _tawami_still_clear(t: *TawamiStill): i64 {
     if (t.weight != 0) { fl_free(t.weight); }
     if (t.step != 0) { fl_free(t.step); }
     if (t.mend != 0) { fl_free(t.mend); }
+    if (t.slots != 0) { fl_free(t.slots); }
     t.at = 0;
     t.who = 0;
     t.weight = 0;
     t.step = 0;
     t.mend = 0;
+    t.slots = 0;
     return 0;
 }
 
@@ -185,6 +188,29 @@ fn _tawami_neighbours(w: *TawamiWorld, t: *TawamiStill, rules, held, start: *i64
     return 1;
 }
 
+# 1 when the system has a place for all that the props from number `first` on add to it. Those between a body and a face
+# only join what the face does already, so most of them need no new system.
+fn _tawami_still_fits(t: *TawamiStill, first): i64 {
+    var list: *TawamiBuf = _tawami_props(t);
+    for (var i = first; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var ids: *i64 = _tawami_prop_points(r);
+        for (var x = 1; x < _tawami_prop_many(r); x = x + 1) {
+            for (var y = 0; y < x; y = y + 1) {
+                if (_tawami_slot(t, ids[x], ids[y]) < 0) { return 0; }
+            }
+        }
+    }
+    return 1;
+}
+
+# Makes the system anew, if the props from number `first` on don't fit into it. As _tawami_still_ready.
+fn _tawami_still_again(w: *TawamiWorld, t: *TawamiStill, first): i64 {
+    if (_tawami_still_fits(t, first) == 1) { return 1; }
+    _tawami_still_clear(t);
+    return _tawami_still_ready(w, t);
+}
+
 # Makes everything ready: 1; 0 when memory is refused; or -1 when nothing holds some of the points.
 fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
     var points = tawami_points(w);
@@ -224,14 +250,17 @@ fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
         for (var i = 0; i < points; i = i + 1) {
             var v = who[i];
             var p: *f64 = _tawami_row(_tawami_place(w), v);
-            var q: *f64 = _tawami_row(_tawami_speed(w), v);
             at[v] = -1;
             if (p[3] > 0.0) {
                 who[n] = v;
                 at[v] = n;
-                weight[n] = q[3];
                 n = n + 1;
             }
+        }
+        _tawami_family_order(n, start, near, who, at, work);
+        for (var k = 0; k < n; k = k + 1) {
+            var q: *f64 = _tawami_row(_tawami_speed(w), who[k]);
+            weight[k] = q[3];
         }
         t.n = n;
         s.n = n;
@@ -256,220 +285,12 @@ fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
                 first[k + 1] = many;
             }
             fine = _tawami_plan(s);
+            if (fine == 1) { fine = _tawami_slots_ready(w, t); }
         }
     }
     if (hold[0] != 0) { fl_free(hold[0]); }
     fl_free(room);
     return fine;
-}
-
-# Adds the 3 × 3 block h to the system, where the forces on point a answer to moves of point b, and its mirror image.
-# For a = b, once.
-fn _tawami_put(t: *TawamiStill, a, b, h: *f64): i64 {
-    var at: *i64 = _tawami_i64s(t.at);
-    var s: *TawamiSystem = _tawami_system(t);
-    var i = at[a];
-    var j = at[b];
-    if (i < 0 || j < 0) { return 0; }
-    if (i == j) {
-        var own: *f64 = _tawami_f64s(s.own);
-        var o: *f64 = own + 9 * i;
-        for (var k = 0; k < 9; k = k + 1) { o[k] = o[k] + h[k]; }
-        return 0;
-    }
-    var row = i;
-    var col = j;
-    if (i < j) {
-        row = j;
-        col = i;
-    }
-    var start: *i64 = _tawami_i64s(s.start);
-    var near: *i64 = _tawami_i64s(s.near);
-    var p = start[row];
-    while (near[p] != col) { p = p + 1; }
-    var side: *f64 = _tawami_f64s(s.side);
-    var o: *f64 = side + 9 * p;
-    if (i > j) {
-        for (var k = 0; k < 9; k = k + 1) { o[k] = o[k] + h[k]; }
-    } else {
-        for (var k = 0; k < 9; k = k + 1) { o[k] = o[k] + h[3 * (k % 3) + k / 3]; }
-    }
-    return 0;
-}
-
-# How stiff the springs are. A spring of stiffness k that pulls with f over a length r has k along itself, and f/r
-# across.
-fn _tawami_stiff_springs(w: *TawamiWorld, t: *TawamiStill): i64 {
-    for (var i = 0; i < tawami_springs(w); i = i + 1) {
-        var s: *TawamiSpring = _tawami_spring_at(w, i);
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var far: f64 = _tawami_apart(w, s.a, s.b);
-        var k: f64 = t.hard;
-        var across: f64 = 0.0;
-        if (s.soft > 0.0) {
-            k = 1.0 / s.soft;
-            if (far > 0.0) { across = k * (far - s.length) / far; }
-        } elif (far > 0.0) {
-            across = -s.knows / far;
-        }
-        if (s.length == 0.0) { across = k; }         # two points that want to be one: in every direction alike
-        if (far > 0.0 || s.length == 0.0) {
-            var u: f64[3];
-            var h: f64[9];
-            var m: f64[9];
-            for (var c = 0; c < 3; c = c + 1) {
-                u[c] = 0.0;
-                if (far > 0.0) { u[c] = (a[c] - b[c]) / far; }
-            }
-            for (var c = 0; c < 9; c = c + 1) {
-                h[c] = (k - across) * u[c / 3] * u[c % 3];
-                if (c / 3 == c % 3) { h[c] = h[c] + across; }
-                m[c] = -h[c];
-            }
-            _tawami_put(t, s.a, s.a, &h);
-            _tawami_put(t, s.b, s.b, &h);
-            _tawami_put(t, s.a, s.b, &m);
-        }
-    }
-    return 0;
-}
-
-# How stiff the bends are. With p from the line to the middle point, e from a to c, and P what is left of a direction
-# without its part along e, the block for points i and j is, over the softness,
-#     v_i·v_j·P - (v_i·z_j·e⊗p + z_i·v_j·p⊗e + z_i·z_j·p⊗p)/e²,   v = (t - 1, 1, -t),   z = (-1, 0, 1).
-# Past an end of the piece only v_i·v_j is left.
-fn _tawami_stiff_bends(w: *TawamiWorld, t: *TawamiStill): i64 {
-    var z: f64[3];
-    z[0] = -1.0;
-    z[1] = 0.0;
-    z[2] = 1.0;
-    for (var i = 0; i < tawami_bends(w); i = i + 1) {
-        var s: *TawamiBend = _tawami_bend_at(w, i);
-        var ids: i64[3];
-        ids[0] = s.a;
-        ids[1] = s.b;
-        ids[2] = s.c;
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
-        var part: f64 = _tawami_beside(a, b, c);
-        var v: f64[3];
-        v[0] = part - 1.0;
-        v[1] = 1.0;
-        v[2] = -part;
-        var e: f64[3];
-        var p: f64[3];
-        var ee: f64 = 0.0;
-        for (var k = 0; k < 3; k = k + 1) {
-            e[k] = c[k] - a[k];
-            p[k] = b[k] - a[k] - part * e[k];
-            ee = ee + e[k] * e[k];
-        }
-        var over: f64 = 0.0;
-        if (part > 0.0 && part < 1.0) { over = 1.0 / ee; }
-        var k: f64 = 1.0 / s.soft;
-        for (var x = 0; x < 3; x = x + 1) {
-            for (var y = 0; y <= x; y = y + 1) {
-                var h: f64[9];
-                for (var q = 0; q < 9; q = q + 1) {
-                    var m = q / 3;
-                    var n = q % 3;
-                    var sum: f64 = v[x] * v[y] * e[m] * e[n] + v[x] * z[y] * e[m] * p[n];
-                    sum = sum + z[x] * v[y] * p[m] * e[n] + z[x] * z[y] * p[m] * p[n];
-                    h[q] = -over * sum;
-                    if (m == n) { h[q] = h[q] + v[x] * v[y]; }
-                    h[q] = k * h[q];
-                }
-                _tawami_put(t, ids[x], ids[y], &h);
-            }
-        }
-    }
-    return 0;
-}
-
-# How stiff the twists are. The diagonals p and q pass each other by d in the direction n. With v the parts that the
-# four corners take in d, and m how much a move of each along n turns n back,
-#     m_i = p_i·p' + q_i·q',   p_i = (-1, 0, 0, 1),   q_i = (0, -1, 1, 0),   p'·p = 1, p'·q = 0, and the same for q',
-# the block for corners i and j is, over the softness, v_i·v_j·n⊗n - d·(v_i·m_j⊗n + v_j·n⊗m_i) - d²·(m_i·m_j)·n⊗n.
-fn _tawami_stiff_twists(w: *TawamiWorld, t: *TawamiStill): i64 {
-    for (var i = 0; i < tawami_twists(w); i = i + 1) {
-        var s: *TawamiTwist = _tawami_twist_at(w, i);
-        var ids: i64[4];
-        ids[0] = s.a;
-        ids[1] = s.b;
-        ids[2] = s.c;
-        ids[3] = s.d;
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
-        var d: *f64 = _tawami_row(_tawami_place(w), s.d);
-        var o: f64[6];
-        if (_tawami_pass(a, b, c, d, &o) == 1) {
-            var v: f64[4];
-            v[0] = 1.0 - o[4];
-            v[1] = o[5] - 1.0;
-            v[2] = -o[5];
-            v[3] = o[4];
-            var p: f64[3];
-            var q: f64[3];
-            var pp: f64 = 0.0;
-            var qq: f64 = 0.0;
-            var pq: f64 = 0.0;
-            for (var k = 0; k < 3; k = k + 1) {
-                p[k] = d[k] - a[k];
-                q[k] = c[k] - b[k];
-                pp = pp + p[k] * p[k];
-                qq = qq + q[k] * q[k];
-                pq = pq + p[k] * q[k];
-            }
-            var one: f64 = 1.0 / (pp * qq - pq * pq);
-            var m: f64[12];
-            for (var k = 0; k < 3; k = k + 1) {
-                m[9 + k] = (qq * p[k] - pq * q[k]) * one;
-                m[6 + k] = (pp * q[k] - pq * p[k]) * one;
-                m[3 + k] = -m[6 + k];
-                m[k] = -m[9 + k];
-            }
-            var k: f64 = 1.0 / s.soft;
-            var off: f64 = o[3];
-            for (var x = 0; x < 4; x = x + 1) {
-                for (var y = 0; y <= x; y = y + 1) {
-                    var mm: f64 = m[3 * x] * m[3 * y] + m[3 * x + 1] * m[3 * y + 1] + m[3 * x + 2] * m[3 * y + 2];
-                    var both: f64 = v[x] * v[y] - off * off * mm;
-                    var h: f64[9];
-                    for (var e = 0; e < 9; e = e + 1) {
-                        var r = e / 3;
-                        var l = e % 3;
-                        var turn: f64 = v[x] * m[3 * y + r] * o[l] + v[y] * o[r] * m[3 * x + l];
-                        h[e] = k * (both * o[r] * o[l] - off * turn);
-                    }
-                    _tawami_put(t, ids[x], ids[y], &h);
-                }
-            }
-        }
-    }
-    return 0;
-}
-
-# How stiff the props are.
-fn _tawami_stiff_props(w: *TawamiWorld, t: *TawamiStill): i64 {
-    var list: *TawamiBuf = _tawami_props(t);
-    for (var i = 0; i < list.len; i = i + 1) {
-        var r: *TawamiProp = _tawami_prop_at(list, i);
-        var ids: *i64 = _tawami_prop_points(r);
-        var parts: *f64 = _tawami_prop_parts(r);
-        var h: f64[9];
-        var m: f64[9];
-        _tawami_prop_stiff(r, _tawami_place(w), t.press, &h);
-        for (var x = 0; x < _tawami_prop_many(r); x = x + 1) {
-            for (var y = 0; y <= x; y = y + 1) {
-                for (var k = 0; k < 9; k = k + 1) { m[k] = parts[x] * parts[y] * h[k]; }
-                _tawami_put(t, ids[x], ids[y], &m);
-            }
-        }
-    }
-    return 0;
 }
 
 # The forces on all points where they are now. The largest one on a free point.
@@ -495,63 +316,108 @@ fn _tawami_forces(w: *TawamiWorld, t: *TawamiStill): f64 {
     return f64_sqrt(most);
 }
 
+# The energy of a spring in some row of places.
+fn _tawami_stretched(row: *TawamiBuf, s: *TawamiSpring, hard: f64): f64 {
+    var a: *TawamiFour = _tawami_row(row, s.a);
+    var b: *TawamiFour = _tawami_row(row, s.b);
+    var x: f64 = a.x - b.x;
+    var y: f64 = a.y - b.y;
+    var z: f64 = a.z - b.z;
+    var off: f64 = f64_sqrt(x * x + y * y + z * z) - s.length;
+    if (s.soft > 0.0) { return 0.5 * off * off / s.soft; }
+    return off * (0.5 * hard * off - s.knows);
+}
+
+# What the points of task k add to the rise of the energy, and to its size: their weight, and what the air presses with
+# as if it were one. Into the task's note, as in all jobs here.
+fn _tawami_rise_points(w: *TawamiWorld, about, k): i64 {
+    var note: *TawamiNote = _tawami_note(w, k);
+    var rise: f64 = 0.0;
+    var all: f64 = 0.0;
+    var end = _tawami_first_of(w, k + 1);
+    for (var i = _tawami_first_of(w, k); i < end; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), i);
+        if (p.w > 0.0) {
+            var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+            rise = rise - v.w * (w.gx * (p.x - q.x) + w.gy * (p.y - q.y) + w.gz * (p.z - q.z));
+            if (w.dead == 1) {
+                var g: *TawamiFour = _tawami_row(_tawami_gales(w), i);
+                rise = rise - (g.x * (p.x - q.x) + g.y * (p.y - q.y) + g.z * (p.z - q.z));
+            }
+            all = all + v.w * f64_abs(w.gx * p.x + w.gy * p.y + w.gz * p.z);
+        }
+    }
+    note.x = rise;
+    note.y = all;
+    return 0;
+}
+
+# The same for the springs, bends and twists of a group (src/stiff.cyr).
+fn _tawami_rise_rules(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var now: *TawamiBuf = _tawami_place(w);
+    var old: *TawamiBuf = _tawami_was(w);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var rise: f64 = 0.0;
+    var all: f64 = 0.0;
+    var base = _tawami_spring_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_SPRINGS, g.group + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, g.group + k); i < end; i = i + 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        var e: f64 = _tawami_stretched(now, s, t.hard);
+        rise = rise + (e - _tawami_stretched(old, s, t.hard));
+        all = all + f64_abs(e);
+    }
+    base = _tawami_bend_at(w, 0);
+    end = _tawami_group(w, _TAWAMI_BENDS, g.group + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_BENDS, g.group + k); i < end; i = i + 8) {
+        var s: *TawamiBend = _tawami_as_bends(base + load64(i));
+        var e: f64 = _tawami_bent(now, s);
+        rise = rise + (e - _tawami_bent(old, s));
+        all = all + e;
+    }
+    base = _tawami_twist_at(w, 0);
+    end = _tawami_group(w, _TAWAMI_TWISTS, g.group + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g.group + k); i < end; i = i + 8) {
+        var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
+        var e: f64 = _tawami_twisted(now, s);
+        rise = rise + (e - _tawami_twisted(old, s));
+        all = all + e;
+    }
+    note.x = rise;
+    note.y = all;
+    return 0;
+}
+
 # By how much the energy rose from where the points were (the row `was`) to where they are now. into `size`: the sum
 # of its parts without their signs, which tells what is only rounding.
 fn _tawami_rise(w: *TawamiWorld, t: *TawamiStill, size: *f64): f64 {
     var rise: f64 = 0.0;
     var all: f64 = 0.0;
-    var now: *TawamiBuf = _tawami_place(w);
-    var old: *TawamiBuf = _tawami_was(w);
-    for (var i = 0; i < tawami_points(w); i = i + 1) {
-        var p: *f64 = _tawami_row(now, i);
-        var q: *f64 = _tawami_row(old, i);
-        if (p[3] > 0.0) {
-            var v: *f64 = _tawami_row(_tawami_speed(w), i);
-            var sum: f64 = w.gx * (p[0] - q[0]) + w.gy * (p[1] - q[1]) + w.gz * (p[2] - q[2]);
-            rise = rise - v[3] * sum;
-            if (w.dead == 1) {                       # the air presses on, as if it were a weight
-                var g: *f64 = _tawami_row(_tawami_gales(w), i);
-                rise = rise - (g[0] * (p[0] - q[0]) + g[1] * (p[1] - q[1]) + g[2] * (p[2] - q[2]));
-            }
-            all = all + v[3] * f64_abs(w.gx * p[0] + w.gy * p[1] + w.gz * p[2]);
+    var g: TawamiGroups;
+    g.still = t;
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        var tasks = _tawami_tasks(tawami_points(w), _TAWAMI_FEW);
+        if (turn == 0) {
+            _tawami_do(w, &_tawami_rise_points, 0, tasks);
+        } else {                                     # the strips, and then the seams
+            g.group = (turn - 1) * w.strips;
+            tasks = w.strips - turn + 1;
+            _tawami_do(w, &_tawami_rise_rules, &g, tasks);
         }
-    }
-    for (var i = 0; i < tawami_springs(w); i = i + 1) {
-        var s: *TawamiSpring = _tawami_spring_at(w, i);
-        var e: f64[2];
-        for (var k = 0; k < 2; k = k + 1) {
-            var row: *TawamiBuf = now;
-            if (k == 1) { row = old; }
-            var a: *f64 = _tawami_row(row, s.a);
-            var b: *f64 = _tawami_row(row, s.b);
-            var x: f64 = a[0] - b[0];
-            var y: f64 = a[1] - b[1];
-            var z: f64 = a[2] - b[2];
-            var off: f64 = f64_sqrt(x * x + y * y + z * z) - s.length;
-            if (s.soft > 0.0) { e[k] = 0.5 * off * off / s.soft; } else { e[k] = off * (0.5 * t.hard * off - s.knows); }
+        for (var k = 0; k < tasks; k = k + 1) {
+            var note: *TawamiNote = _tawami_note(w, k);
+            rise = rise + note.x;
+            all = all + note.y;
         }
-        rise = rise + (e[0] - e[1]);
-        all = all + f64_abs(e[0]);
-    }
-    for (var i = 0; i < tawami_bends(w) + tawami_twists(w); i = i + 1) {
-        var e: f64[2];
-        for (var k = 0; k < 2; k = k + 1) {
-            var row: *TawamiBuf = now;
-            if (k == 1) { row = old; }
-            if (i < tawami_bends(w)) {
-                e[k] = _tawami_bent(row, _tawami_bend_at(w, i));
-            } else {
-                e[k] = _tawami_twisted(row, _tawami_twist_at(w, i - tawami_bends(w)));
-            }
-        }
-        rise = rise + (e[0] - e[1]);
-        all = all + e[0];
     }
     var list: *TawamiBuf = _tawami_props(t);
     for (var i = 0; i < list.len; i = i + 1) {
         var r: *TawamiProp = _tawami_prop_at(list, i);
-        var e: f64 = _tawami_prop_energy(r, now, t.press);
-        rise = rise + (e - _tawami_prop_energy(r, old, t.press));
+        var e: f64 = _tawami_prop_energy(r, _tawami_place(w), t.press);
+        rise = rise + (e - _tawami_prop_energy(r, _tawami_was(w), t.press));
         all = all + e;
     }
     size[0] = all;
@@ -709,7 +575,7 @@ fn _tawami_mend(w: *TawamiWorld, t: *TawamiStill, part: f64): i64 {
             }
         }
     }
-    _tawami_solve(_tawami_system(t), mend);
+    _tawami_solve(w, _tawami_system(t), mend);
     for (var k = 0; k < t.n; k = k + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), who[k]);
         for (var c = 0; c < 3; c = c + 1) { p[c] = p[c] + mend[3 * k + c]; }
@@ -764,13 +630,7 @@ fn _tawami_strongest(w: *TawamiWorld): f64 {
 # _tawami_decompose.
 fn _tawami_look(w: *TawamiWorld, t: *TawamiStill, shift: f64): i64 {
     var s: *TawamiSystem = _tawami_system(t);
-    var start: *i64 = _tawami_i64s(s.start);
-    memset(s.own, 0, 72 * t.n);
-    memset(s.side, 0, 72 * start[t.n]);
-    _tawami_stiff_springs(w, t);
-    _tawami_stiff_bends(w, t);
-    _tawami_stiff_twists(w, t);
-    _tawami_stiff_props(w, t);
+    _tawami_stiff(w, t);
     # What to begin with: a part of 1e-10 of the largest stiffness for its mass, so that it means the same in every
     # world.
     var own: *f64 = _tawami_f64s(s.own);
@@ -781,7 +641,7 @@ fn _tawami_look(w: *TawamiWorld, t: *TawamiStill, shift: f64): i64 {
         if (0.0000000001 * quick > t.least) { t.least = 0.0000000001 * quick; }
     }
     if (!(t.least > 0.0)) { t.least = 0.000001; }
-    return _tawami_decompose(s, weight, shift);
+    return _tawami_decompose(w, s, weight, shift);
 }
 
 # 1 when the forces do no work along the step: nothing pushes that way, and nothing ever will.
@@ -836,7 +696,7 @@ fn _tawami_aim(w: *TawamiWorld, t: *TawamiStill): f64 {
             if (at[ids[k]] >= 0) { _tawami_add(step + 3 * at[ids[k]], &f, parts[k]); }
         }
     }
-    _tawami_solve(_tawami_system(t), step);
+    _tawami_solve(w, _tawami_system(t), step);
     var long: f64 = _tawami_longest(t);
     var part: f64 = 1.0;
     if (long > t.far) { part = t.far / long; }
@@ -861,7 +721,7 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
     if (bad >= 0 && t.wait == 0) {
         # On a ridge, a cloth that lies in one plane for example, the step below would go along it for ever. But what
         # floats freely can always be turned without a push, and that is no ridge: so this is tried ever more rarely.
-        _tawami_downhill(s, bad, _tawami_f64s(t.step));
+        _tawami_downhill(w, s, bad, _tawami_f64s(t.step));
         if (_tawami_unpushed(w, t) == 1 && _tawami_leave(w, t) == 1) {
             t.gap = 2 * t.gap + 1;
             t.wait = t.gap;
@@ -890,8 +750,7 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
                 _tawami_go(w, t, 0.0);
                 if (new > 0) {
                     _tawami_props_back(w, list, many);
-                    _tawami_still_clear(t);
-                    var ready = _tawami_still_ready(w, t);
+                    var ready = _tawami_still_again(w, t, many);
                     if (ready != 1) { return ready - 1; }
                     weight = _tawami_f64s(t.weight);
                 }
@@ -948,7 +807,7 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
             bad = _tawami_look(w, t, t.shift);
             _tawami_forces(w, t);
         } else {
-            bad = _tawami_decompose(s, weight, t.shift);
+            bad = _tawami_decompose(w, s, weight, t.shift);
         }
     }
     _tawami_go(w, t, 0.0);
@@ -1021,7 +880,7 @@ fn _tawami_descend(w: *TawamiWorld, t: *TawamiStill, enough: f64, turns: *i64): 
             # Nothing pulls. Is it a hollow?
             var bad = _tawami_look(w, t, 0.0);
             if (bad < 0) { break; }
-            _tawami_downhill(_tawami_system(t), bad, _tawami_f64s(t.step));
+            _tawami_downhill(w, _tawami_system(t), bad, _tawami_f64s(t.step));
             if (_tawami_leave(w, t) == 0) { break; }
             last = 0;
         } else {
@@ -1043,8 +902,8 @@ fn _tawami_descend(w: *TawamiWorld, t: *TawamiStill, enough: f64, turns: *i64): 
             var new = _tawami_props_look(w, _tawami_props(t));
             if (new < 0) { return -1.0; }
             if (new > 0) {
-                _tawami_still_clear(t);
-                var ready = _tawami_still_ready(w, t);
+                var list: *TawamiBuf = _tawami_props(t);
+                var ready = _tawami_still_again(w, t, list.len - new);
                 if (ready != 1) { return f64_from(ready - 1); }
                 last = 0;
             }
@@ -1162,7 +1021,7 @@ fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
     t.hard = _tawami_hardness(w);
     var outside = tawami_bodies(w) > 0 || w.each == 1;
     var before: f64 = 0.0;
-    var ready = 1;
+    var ready = _tawami_notes_ready(w) == 1 && _tawami_lay_out(w) == 1;
     if (outside == 1) {
         before = tawami_unrest(w);
         t.press = _tawami_pressing(w);
@@ -1171,6 +1030,7 @@ fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
         if (ready == 1) { ready = _tawami_props_look(w, _tawami_props(&t)) >= 0; }
     }
     if (ready == 1) { ready = _tawami_still_ready(w, &t); }
+    _tawami_crew_up(w);
     if (ready == 1 && t.n > 0) {
         t.shift = 0.0;
         t.far = 0.1 * _tawami_extent(w);
@@ -1189,6 +1049,7 @@ fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
     } elif (ready == 1) {
         ready = -1;                                  # all points are held
     }
+    _tawami_crew_down(w);
     if (outside == 1) { _tawami_after(w, &c, ready != 1); }
     _tawami_still_drop(&t);
     if (ready == 0) {

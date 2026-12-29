@@ -5,6 +5,7 @@ include "src/lib.cyr"
 include "src/order.cyr"
 include "src/factor.cyr"
 include "src/prop.cyr"
+include "src/stiff.cyr"
 include "src/still.cyr"
 include "tests/random.cyr"
 

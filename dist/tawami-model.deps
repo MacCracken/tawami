@@ -8,4 +8,5 @@ atomic
 fnptr
 math
 ganita
+simd
 chrono
