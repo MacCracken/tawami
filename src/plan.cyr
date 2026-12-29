@@ -28,6 +28,10 @@ const _TAWAMI_STRIP_WORK = 2200;
 # for the next small step.
 const _TAWAMI_STRIPS = 32;
 
+# What a rule in a list has added when it stands in for one that is missing in its four, and has nothing to do: how far
+# it is from the first one is a multiple of 8.
+const _TAWAMI_AGAIN = 1;
+
 # One sort of rules: where they are, how long each is, how many points it has and how much work it is.
 struct TawamiSort { at; count; size; points; work; }
 
@@ -286,44 +290,146 @@ fn _tawami_by_levels(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     return 1;
 }
 
+# Gives the rules of a seam another order: each gets the first color that is free at all of its points, and they go by
+# colors. As they were made, each waits for the one before it along the whole seam. `taken` has a word for each point,
+# all 0, and they are 0 again afterwards: a bit for each color. desk: room for as many words as there are rules.
+fn _tawami_by_colors(s: *TawamiSort, list: *i64, count, taken: *i64, desk: *i64): i64 {
+    var done = 0;
+    var many: i64[64];
+    for (var c = 0; c < 64; c = c + 1) { many[c] = 0; }
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = 0; i < count; i = i + 1) {
+            var ids: *i64 = _tawami_i64s(s.at + list[i]);
+            var all = 0;
+            for (var k = 0; k < s.points; k = k + 1) { all = all | taken[ids[k]]; }
+            var c = 0;
+            while (c < 62 && ((all >> c) & 1) == 1) { c = c + 1; }                   # the last one is for all others
+            for (var k = 0; k < s.points; k = k + 1) { taken[ids[k]] = taken[ids[k]] | (1 << c); }
+            if (turn == 1) { desk[many[c]] = list[i]; }
+            many[c] = many[c] + 1;
+        }
+        for (var i = 0; i < count; i = i + 1) {
+            var ids: *i64 = _tawami_i64s(s.at + list[i]);
+            for (var k = 0; k < s.points; k = k + 1) { taken[ids[k]] = 0; }
+        }
+        # Where each color begins.
+        for (var c = 0; c < 64 && turn == 0; c = c + 1) {
+            var x = many[c];
+            many[c] = done;
+            done = done + x;
+        }
+    }
+    memcpy(list, desk, 8 * count);
+    return 0;
+}
+
+# Puts the rules of a list into fours of which no two have a point in common, at the end of the plan. Each goes into the
+# first four that has room and comes after all those before it that have a point in common with it: so everything comes
+# out as if they were done one after the other. Where a four isn't full, its first rule stands in for those that are
+# missing, with _TAWAMI_AGAIN added. `last` has a word for each point, all -1, as before afterwards. desk: six words for
+# each rule, and one more. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_in_fours(w: *TawamiWorld, s: *TawamiSort, list: *i64, count, last: *i64, desk: *i64): i64 {
+    var next: *i64 = desk + 4 * count;               # the first four with room from each on
+    var full: *i64 = desk + 5 * count + 1;
+    var fours = 0;
+    next[0] = 0;
+    for (var i = 0; i < count; i = i + 1) {
+        var ids: *i64 = _tawami_i64s(s.at + list[i]);
+        var q = 0;
+        for (var k = 0; k < s.points; k = k + 1) { if (last[ids[k]] >= q) { q = last[ids[k]] + 1; } }
+        while (next[q] != q) {
+            if (next[next[q]] != next[q]) { next[q] = next[next[q]]; }
+            q = next[q];
+        }
+        if (q == fours) {
+            fours = fours + 1;
+            next[fours] = fours;
+            full[q] = 0;
+        }
+        desk[4 * q + full[q]] = list[i];
+        full[q] = full[q] + 1;
+        if (full[q] == 4) { next[q] = q + 1; }
+        for (var k = 0; k < s.points; k = k + 1) { last[ids[k]] = q; }
+    }
+    for (var q = 0; q < fours; q = q + 1) {
+        for (var k = full[q]; k < 4; k = k + 1) { desk[4 * q + k] = desk[4 * q] + _TAWAMI_AGAIN; }
+    }
+    for (var i = 0; i < count; i = i + 1) {
+        var ids: *i64 = _tawami_i64s(s.at + list[i]);
+        for (var k = 0; k < s.points; k = k + 1) { last[ids[k]] = -1; }
+    }
+    var to = _tawami_buf_add(_tawami_plans(w), 4 * fours, 8);
+    if (to == 0) { return 0; }
+    memcpy(to, desk, 32 * fours);
+    return 1;
+}
+
 # Writes down which rules are worked through together: w.plan has for each sort where the list of each strip begins,
 # then of each seam, and where the last one ends, as addresses, and behind that the lists, in which each rule stands
-# with how far it is from the first one, in bytes. In each list the rules stand as they were made. 1, or 0 when memory
-# is refused.
+# with how far it is from the first one, in bytes. They stand in fours (_tawami_in_fours). 1, or 0 when memory is
+# refused.
 #must_use
 fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     var plan: *TawamiBuf = _tawami_plans(w);
     var groups = 2 * r.strips - 1;
-    var rules = tawami_springs(w) + tawami_bends(w) + tawami_twists(w);
-    plan.len = 0;
-    if (_tawami_buf_add(plan, 3 * (groups + 1) + rules, 8) == 0) { return 0; }
-    var cuts: *i64 = _tawami_i64s(r.cuts);
-    var to = plan.ptr + 24 * (groups + 1);
+    var heads = 3 * (groups + 1);
+    var most = 0;
     for (var kind = 0; kind < 3; kind = kind + 1) {
         var s: TawamiSort;
         _tawami_sort_of(w, kind, &s);
-        var starts: *i64 = _tawami_i64s(plan.ptr + 8 * kind * (groups + 1));
+        if (s.count > most) { most = s.count; }
+    }
+    plan.len = 0;
+    if (_tawami_buf_add(plan, heads, 8) == 0) { return 0; }
+    var n = r.n;
+    var desk: *i64 = _tawami_i64s(fl_alloc(8 * (2 * n + groups + 1 + 7 * most + 1)));
+    if (desk == 0) { return 0; }
+    var last: *i64 = desk + n;                       # behind the bits of _tawami_by_colors
+    var starts: *i64 = desk + 2 * n;
+    var raw: *i64 = starts + groups + 1;
+    for (var i = 0; i < n; i = i + 1) {
+        desk[i] = 0;
+        last[i] = -1;
+    }
+    var cuts: *i64 = _tawami_i64s(r.cuts);
+    var fine = 1;
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var s: TawamiSort;
+        _tawami_sort_of(w, kind, &s);
+        for (var g = 0; g <= groups; g = g + 1) { starts[g] = 0; }
         for (var turn = 0; turn < 2; turn = turn + 1) {
             for (var i = 0; i < s.count; i = i + 1) {
                 var ends: i64[2];
                 _tawami_ends(r.place, s.at + i * s.size, s.points, &ends);
                 var g = _tawami_strip_of(r, ends[0]);
                 if (ends[1] >= cuts[g + 1]) { g = r.strips + g; }
-                if (turn == 1) { store64(starts[g], i * s.size); }
-                starts[g] = starts[g] + 8;
+                if (turn == 1) { raw[starts[g]] = i * s.size; }
+                starts[g] = starts[g] + 1;
             }
             # After the first round: where each list begins. After the second they stand where they end: back again.
-            var at = to;
-            for (var g = 0; g < groups && turn == 0; g = g + 1) {
+            var at = 0;
+            for (var g = 0; g <= groups && turn == 0; g = g + 1) {
                 var long = starts[g];
                 starts[g] = at;
                 at = at + long;
             }
             for (var g = groups; g > 0 && turn == 1; g = g - 1) { starts[g] = starts[g - 1]; }
         }
-        starts[0] = to;
-        to = to + 8 * s.count;
+        starts[0] = 0;
+        for (var g = 0; g < groups && fine == 1; g = g + 1) {
+            store64(plan.ptr + 8 * (kind * (groups + 1) + g), plan.len);
+            var list: *i64 = raw + starts[g];
+            var count = starts[g + 1] - starts[g];
+            if (g >= r.strips) { _tawami_by_colors(&s, list, count, desk, raw + most); }
+            fine = _tawami_in_fours(w, &s, list, count, last, raw + most);
+        }
+        store64(plan.ptr + 8 * (kind * (groups + 1) + groups), plan.len);
     }
+    fl_free(desk);
+    if (fine == 0) { return 0; }
+    # The plan has its place now, so the lists get their addresses.
+    for (var i = 0; i < heads; i = i + 1) { store64(plan.ptr + 8 * i, plan.ptr + 8 * load64(plan.ptr + 8 * i)); }
     w.strips = r.strips;
     return 1;
 }
@@ -376,8 +482,92 @@ fn _tawami_lay_out(w: *TawamiWorld): i64 {
 }
 
 # Where the list of group g of a sort begins. It ends where that of g + 1 begins. The groups are the strips, and then
-# the seams.
+# the seams. Who goes through a list one by one leaves out those with _TAWAMI_AGAIN.
 fn _tawami_group(w: *TawamiWorld, kind, g): i64 {
     var plan: *TawamiBuf = _tawami_plans(w);
     return load64(plan.ptr + 8 * (kind * 2 * w.strips + g));
+}
+
+# The room at `room` as the desk of a kernel: from the next line of 64 bytes on.
+#inline
+fn _tawami_desk_at(room): *i64 { return (room + 63) & (0 - 64); }
+
+# Puts x on a desk as its number i, four times.
+fn _tawami_put_four(desk: *i64, i, x: f64): i64 {
+    var at: *f64 = _tawami_f64s(desk + 4 * i);
+    at[0] = x;
+    at[1] = x;
+    at[2] = x;
+    at[3] = x;
+    return 0;
+}
+
+# Puts the `many` numbers at `from` on a desk from its number i on, each four times.
+fn _tawami_put_all(desk: *i64, i, from: *f64, many): i64 {
+    return _tawami_spread_fours(from, from + many, desk + 4 * i);
+}
+
+# Puts x, y and z on a desk as its number i, and 0 behind them.
+fn _tawami_put_three(desk: *i64, i, x: f64, y: f64, z: f64): i64 {
+    var at: *f64 = _tawami_f64s(desk + 4 * i);
+    at[0] = x;
+    at[1] = y;
+    at[2] = z;
+    at[3] = 0.0;
+    return 0;
+}
+
+# Prepares the desk of a kernel for rules (src/fours.cyr) in the room at `room`: its numbers, four times each, and then
+# the address of the first rule. Returns where it begins, at a line of 64 bytes.
+fn _tawami_desk_for(w: *TawamiWorld, room, rules): *i64 {
+    var words: *i64 = _tawami_desk_at(room);
+    var h: f64 = w.small;
+    var x: f64[7];
+    x[0] = 1.0 / (h * h);
+    x[1] = w.teach;
+    x[2] = h;
+    x[3] = 0.0;
+    x[4] = 1.0;
+    x[5] = -0.0;
+    x[6] = 0.000000000001;
+    _tawami_put_all(words, 0, &x, 7);
+    words[29] = rules;
+    return words;
+}
+
+# Works through group g of a sort of rules: `ones`(w, from, end) does that one by one, and `fours` is its kernel. rules:
+# the first rule of this sort. others: the second row that the kernel needs, or 0.
+fn _tawami_by_fours(w: *TawamiWorld, kind, g, ones, fours, rules, others): i64 {
+    var from = _tawami_group(w, kind, g);
+    var end = _tawami_group(w, kind, g + 1);
+    if (w.fours == 0) { return fncall3(ones, w, from, end); }
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_for(w, &room, rules);
+    desk[28] = end;
+    var place: *TawamiBuf = _tawami_place(w);
+    while (from < end) {
+        from = fncall4(fours, from, place.ptr, others, desk);
+        if (from >= end) { break; }
+        fncall3(ones, w, from, from + 32);
+        from = from + 32;
+    }
+    return 0;
+}
+
+# The same from the last to the first.
+fn _tawami_by_fours_back(w: *TawamiWorld, kind, g, ones, fours, rules, others): i64 {
+    var end = _tawami_group(w, kind, g);
+    var from = _tawami_group(w, kind, g + 1) - 32;
+    if (w.fours == 0) { return fncall3(ones, w, end, from + 32); }
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_for(w, &room, rules);
+    desk[28] = end;
+    var place: *TawamiBuf = _tawami_place(w);
+    while (from >= end) {
+        from = fncall4(fours, from, place.ptr, others, desk);
+        if (from < end) { break; }
+        fncall3(ones, w, from, from + 32);
+        from = from - 32;
+    }
+    return 0;
 }

@@ -109,7 +109,7 @@ fn test_bodies() {
         told("  too deep by, m", deep);
         told("  carried, over its weight", -a[1] / weight);
         assert(before > 0.0005, "it was far from rest");
-        assert(deep < 0.00000001, "nothing is in the body");
+        assert(deep < 0.0000001, "nothing is in the body");                  # by more than _tawami_prop_deep
         assert(f64_abs(-a[1] / weight - 1.0) < 0.000001, "and it carries all of the weight");
         var x: f64[3];
         var y: f64[3];

@@ -68,8 +68,8 @@ struct TawamiTilePair { a; b; room: f64; block; }
 struct TawamiTileBox { from: f64; to: f64; low: f64; high: f64; near: f64; far: f64; id; }
 
 # What a search asks of the tiles: how far it looks, how far tiles may be from each other to be worth a note, how near
-# something may be besides its step where nobody asks, and the boxes in their order.
-struct TawamiTiling { far: f64; wide: f64; need: f64; boxes; }
+# something may be besides its step where nobody asks, and the boxes in their order; and the same in rows, for a kernel.
+struct TawamiTiling { far: f64; wide: f64; need: f64; boxes; rows; row_of; }
 
 #inline
 fn _tawami_tiles(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tiles); }
@@ -320,6 +320,12 @@ fn _tawami_tile_up(w: *TawamiWorld): i64 {
         }
     }
     w.tile_patches = lists.len;
+    w.tile_most = 0;
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        if (t.face_many > w.tile_most) { w.tile_most = t.face_many; }
+        if (t.thread_many > w.tile_most) { w.tile_most = t.thread_many; }
+    }
     for (var i = 0; i < b.len; i = i + 1) {
         var t: *TawamiTile = _tawami_tile_at(w, i);
         t.points = lists.len;
@@ -459,6 +465,17 @@ fn _tawami_tile_ways(row: *TawamiBuf, t: *TawamiTile): i64 {
 # number `id`. 0.0: that can't be said.
 fn _tawami_block_room(w: *TawamiWorld, id): f64 {
     var t: *TawamiTile = _tawami_tile_at(w, id);
+    if (w.fours == 1 && t.right == 1 && t.down > 0) {
+        var place: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&place);
+        _tawami_put_four(desk, 0, 0.0);
+        _tawami_put_four(desk, 1, 0.25);
+        _tawami_put_four(desk, 2, 0.5);
+        _tawami_put_four(desk, 3, 4.0);
+        _tawami_block_fours(t, t + t.down, t + (t.down + 1), desk);
+        var said: *f64 = _tawami_f64s(desk + 16);
+        return said[0];
+    }
     var ids: i64[4];
     var many = 0;
     for (var k = 0; k < 4; k = k + 1) {
@@ -541,8 +558,18 @@ fn _tawami_tile_begin(w: *TawamiWorld, about: *TawamiBuf, k): i64 {
     var ids: *i64 = _tawami_i64s(lists.ptr);
     var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
     var end = _tawami_part_of(b.len, tasks, k + 1);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    if (w.fours == 1) { _tawami_nine_desk(desk); }
     for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
         var t: *TawamiTile = _tawami_tile_at(w, i);
+        if (w.fours == 1) {
+            var at: i64 = t;
+            desk[16] = at + (end - i) * sizeof(TawamiTile);
+            i = i + (_tawami_tile_begin_fours(at, about.ptr, 0, desk) - at) / sizeof(TawamiTile);
+            if (i == end) { break; }
+            t = _tawami_tile_at(w, i);
+        }
         var p: *TawamiFour = _tawami_row(about, ids[t.points]);
         t.x = p.x;
         t.y = p.y;
@@ -575,10 +602,80 @@ fn _tawami_tile_steps(w: *TawamiWorld, moved, k): i64 {
     var b: *TawamiBuf = _tawami_tiles(w);
     var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
     var end = _tawami_part_of(b.len, tasks, k + 1);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    if (w.fours == 1) {
+        _tawami_nine_desk(desk);
+        _tawami_put_four(desk, 4, w.small);
+    }
+    var row: *TawamiBuf = _tawami_speed(w);
+    var before: *TawamiBuf = _tawami_starts(w);
+    if (moved == 1) { row = _tawami_place(w); }
     for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
+        if (w.fours == 1) {
+            var at: i64 = _tawami_tile_at(w, i);
+            var there = at;
+            desk[20] = at + (end - i) * sizeof(TawamiTile);
+            if (moved == 1) { there = _tawami_tile_steps_later(at, row.ptr, before.ptr, desk); }
+            else { there = _tawami_tile_steps_first(at, row.ptr, 0, desk); }
+            i = i + (there - at) / sizeof(TawamiTile);
+            if (i == end) { break; }
+        }
         _tawami_tile_step(w, _tawami_tile_at(w, i), moved);
     }
     return 0;
+}
+
+# What all kernels for tiles of nine points have on their desks.
+fn _tawami_nine_desk(desk: *i64): i64 {
+    _tawami_put_four(desk, 0, 0.0);
+    _tawami_put_four(desk, 1, 1.0 / 9.0);
+    _tawami_put_four(desk, 2, 6.0);
+    return _tawami_put_four(desk, 3, 1.0);
+}
+
+# Prepares the desk of the kernels of _tawami_tile_moves in the room at `room`. h: as there.
+fn _tawami_tile_desk(w: *TawamiWorld, room, h: f64, moved): i64 {
+    var desk: *f64 = _tawami_f64s((room + 63) & (0 - 64));
+    for (var k = 0; k < 4; k = k + 1) {
+        desk[k] = 0.0;
+        desk[4 + k] = 1.0 / 9.0;
+        desk[8 + k] = 6.0;
+        desk[12 + k] = 1.0;
+        desk[16 + k] = w.small;
+        desk[28 + k] = 0.0;
+    }
+    desk[20] = w.path_x;
+    desk[21] = w.path_y;
+    desk[22] = w.path_z;
+    desk[23] = 0.0;
+    desk[24] = h * w.mean_x;
+    desk[25] = h * w.mean_y;
+    desk[26] = h * w.mean_z;
+    desk[27] = 0.0;
+    var words: *i64 = _tawami_i64s(desk + 0);
+    var there: *TawamiBuf = _tawami_speed(w);
+    if (moved == 1) { there = _tawami_place(w); }
+    var before: *TawamiBuf = _tawami_starts(w);
+    words[33] = there.ptr;
+    words[34] = before.ptr;
+    return words;
+}
+
+# Goes on with that kernel from tile number i, which is t, until tile `end` or the first one that isn't for it: the
+# number of that.
+fn _tawami_tile_by_fours(w: *TawamiWorld, t: *TawamiTile, i, end, row: *TawamiBuf, desk, moved): i64 {
+    var then: *TawamiBuf = _tawami_searched(w);
+    var words: *i64 = _tawami_i64s(desk);
+    var from = t;
+    words[32] = from + (end - i) * sizeof(TawamiTile);
+    var at = from;
+    if (moved == 1) {
+        at = _tawami_tile_fours_later(from, row.ptr, then.ptr, desk);
+    } else {
+        at = _tawami_tile_fours_first(from, row.ptr, then.ptr, desk);
+    }
+    return i + (at - from) / sizeof(TawamiTile);
 }
 
 # The same, and how far each had moved since the search when the small step began, and how its threads lay then. Into
@@ -596,8 +693,15 @@ fn _tawami_tile_moves(w: *TawamiWorld, moved, k): i64 {
     var b: *TawamiBuf = _tawami_tiles(w);
     var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
     var end = _tawami_part_of(b.len, tasks, k + 1);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk = _tawami_tile_desk(w, &room, h, moved);
     for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
         var t: *TawamiTile = _tawami_tile_at(w, i);
+        if (w.fours == 1) {
+            i = _tawami_tile_by_fours(w, t, i, end, row, desk, moved);
+            if (i == end) { break; }
+            t = _tawami_tile_at(w, i);
+        }
         _tawami_tile_mean(w, t, row, _tawami_searched(w), 1.0, t);         # mx, my, mz and stray come first in it
         _tawami_tile_step(w, t, moved);
         _tawami_tile_ways(row, t);
@@ -610,9 +714,10 @@ fn _tawami_tile_moves(w: *TawamiWorld, moved, k): i64 {
         z = t.sz - h * w.mean_z;
         goes = _tawami_more(goes, f64_sqrt(x * x + y * y + z * z) + t.swing);
     }
+    var found: *f64 = _tawami_f64s(desk + 224);
     var note: *TawamiNote = _tawami_note(w, k);
-    note.x = gone;
-    note.y = goes;
+    note.x = _tawami_more(gone, found[0]);
+    note.y = _tawami_more(goes, found[1]);
     return 0;
 }
 
@@ -675,6 +780,7 @@ fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
     var end = _tawami_part_of(b.len, tasks, k + 1);
     var wide: f64 = g.wide;
     var x: *TawamiTileBox = _tawami_as_tile_boxes(g.boxes) + _tawami_part_of(b.len, tasks, k);
+    if (w.fours == 1) { return _tawami_tile_near_quick(w, g, note, _tawami_part_of(b.len, tasks, k), end); }
     for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
         var last: f64 = x.to + wide;
         var y: *TawamiTileBox = x;
@@ -702,6 +808,61 @@ fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
         }
         x = x + 1;
     }
+    return 0;
+}
+
+# The same with a kernel, for the boxes from number `from` to `end`.
+fn _tawami_tile_near_quick(w: *TawamiWorld, g: *TawamiTiling, note: *TawamiNote, from, end): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var ids: *i64 = _tawami_i64s(g.rows + 48 * g.row_of);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    var found: TawamiBuf;                            # how much further on each is, and how far
+    _tawami_buf_init(&found);
+    if (_tawami_buf_room(&found, 2 * b.len, 8) == 0) {
+        note.bad = 1;
+        return 0;
+    }
+    _tawami_put_four(desk, 0, g.wide);
+    desk[4] = 8 * g.row_of;
+    for (var i = from; i < end; i = i + 1) {
+        desk[5] = found.ptr;
+        desk[6] = found.ptr + 8 * b.len;
+        _tawami_tile_near_fours(g.rows + 8 * i, desk);
+        var many = (desk[5] - found.ptr) / 8;
+        var p: *TawamiTilePair = _tawami_as_tile_pairs(_tawami_buf_add(list, many, sizeof(TawamiTilePair)));
+        if (p == 0) {
+            note.bad = 1;
+            break;
+        }
+        for (var n = 0; n < many; n = n + 1) {
+            p.a = ids[i];
+            p.b = ids[i + load64(found.ptr + 8 * n)];
+            if (p.a > p.b) {
+                p.a = p.b;
+                p.b = ids[i];
+            }
+            p.room = load64(found.ptr + 8 * (b.len + n));
+            p.block = -1;
+            if (p.room <= g.far) { p.block = _tawami_block_of(w, p.a, p.b); }
+            p = p + 1;
+        }
+    }
+    _tawami_buf_drop(&found);
+    return 0;
+}
+
+# Puts the boxes of the tiles, in their order, into rows for that kernel: seven rows of numbers, `row_of` in each.
+fn _tawami_tile_rows(w: *TawamiWorld, g: *TawamiTiling): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var o = g.boxes;
+    for (var i = 0; i < b.len; i = i + 1) {
+        for (var k = 0; k < 7; k = k + 1) { store64(g.rows + 8 * (k * g.row_of + i), load64(o + 8 * k)); }
+        o = o + sizeof(TawamiTileBox);
+    }
+    # The kernel stops at four that begin beyond all others: up to seven more are looked at.
+    for (var i = b.len; i < g.row_of; i = i + 1) { store64(g.rows + 8 * i, 0x7FF0000000000000); }
     return 0;
 }
 
@@ -770,7 +931,8 @@ fn _tawami_tile_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, mo
     var b: *TawamiBuf = _tawami_tiles(w);
     var desk: *TawamiBuf = _tawami_desk(w);
     if (_tawami_buf_room(then, points, _TAWAMI_ROW) == 0) { return 0; }
-    if (_tawami_buf_room(desk, b.len * sizeof(TawamiTileBox), 1) == 0) { return 0; }
+    var row_of = b.len + 7;
+    if (_tawami_buf_room(desk, b.len * sizeof(TawamiTileBox) + 56 * row_of, 1) == 0) { return 0; }
     memcpy(then.ptr, row.ptr, points * _TAWAMI_ROW);
     then.len = points;
     var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
@@ -781,6 +943,8 @@ fn _tawami_tile_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, mo
     g.wide = _tawami_tile_sight() * far;
     g.need = need;
     g.boxes = desk.ptr;
+    g.rows = desk.ptr + b.len * sizeof(TawamiTileBox);
+    g.row_of = row_of;
     _tawami_do(w, &_tawami_tile_blocks, &g, tasks);
     var t: *TawamiTile = _tawami_tile_at(w, 0);
     all.x = t.x;
@@ -795,6 +959,7 @@ fn _tawami_tile_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, mo
         _tawami_box_with(all, o + offsetof(TawamiTile, x));
     }
     _tawami_tile_order(w, all, desk.ptr);
+    if (w.fours == 1) { _tawami_tile_rows(w, &g); }
     _tawami_notes_clear(w, tasks);
     _tawami_do(w, &_tawami_tile_near, &g, tasks);
     var pairs: *TawamiBuf = _tawami_tile_pairs(w);
@@ -883,7 +1048,29 @@ fn _tawami_tile_room_some(w: *TawamiWorld, about: *f64, k): i64 {
     var now: f64 = w.tile_far;
     var then: f64 = now;
     var p: *TawamiTilePair = _tawami_as_tile_pairs(pairs.ptr) + from;
-    for (var left = _tawami_part_of(pairs.len, tasks, k + 1) - from; left > 0; left = left - 1) {
+    var left = _tawami_part_of(pairs.len, tasks, k + 1) - from;
+    if (w.fours == 1) {
+        var place: i64[_TAWAMI_DESK + 8];
+        var desk: *f64 = _tawami_f64s((&place + 63) & (0 - 64));
+        for (var i = 0; i < 4; i = i + 1) {
+            desk[i] = enough;
+            desk[4 + i] = now;
+            desk[8 + i] = now;
+            desk[12 + i] = now;
+        }
+        var words: *i64 = _tawami_i64s(desk + 0);
+        var at = p;
+        words[16] = at + left / 4 * 4 * sizeof(TawamiTilePair);
+        _tawami_room_fours(at, tiles.ptr, 0, desk);
+        for (var i = 0; i < 4; i = i + 1) {
+            now = _tawami_less(now, desk[8 + i]);
+            then = _tawami_less(then, desk[12 + i]);
+        }
+        p = p + left / 4 * 4;
+        left = left % 4;
+    }
+    while (left > 0) {
+        left = left - 1;
         var room: f64 = p.room;
         if (room < enough) {
             var a: *TawamiTile = _tawami_tile_at(w, p.a);

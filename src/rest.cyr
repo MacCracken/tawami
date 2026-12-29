@@ -14,17 +14,17 @@
 # The least drag with which a world settles, for each second.
 const _TAWAMI_CALM = 5;
 
-# Every spring of a group gives its points the speed that the force it has learned gives them in a small step, and so
-# does what is bent. The groups are the strips from `about` on, or the seams (src/plan.cyr). A job.
-fn _tawami_remember_some(w: *TawamiWorld, about, k): i64 {
+# The springs in a list from `from` to `end` (src/plan.cyr) give their points the speed that the force they have learned
+# gives them in a small step.
+fn _tawami_remember_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
     var at = place.ptr;
     var fast = speed.ptr;
     var base = _tawami_spring_at(w, 0);
     var h: f64 = w.small;
-    var end = _tawami_group(w, _TAWAMI_SPRINGS, about + k + 1);
-    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, about + k); i < end; i = i + 8) {
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
         var a: *TawamiFour = _tawami_fours(at + s.a * _TAWAMI_ROW);
         var b: *TawamiFour = _tawami_fours(at + s.b * _TAWAMI_ROW);
@@ -46,9 +46,20 @@ fn _tawami_remember_some(w: *TawamiWorld, about, k): i64 {
             vb.z = vb.z - fb * z;
         }
     }
-    _tawami_bend_remember(w, about + k);
-    _tawami_twist_remember(w, about + k);
     return 0;
+}
+
+# The same for all springs of a group, and for what is bent in it. The groups are the strips from `about` on, or the
+# seams. A job.
+fn _tawami_remember_some(w: *TawamiWorld, about, k): i64 {
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var fast = speed.ptr;
+    _tawami_by_fours(w, _TAWAMI_SPRINGS, about + k, &_tawami_remember_ones, &_tawami_remember_fours,
+      _tawami_spring_at(w, 0), fast);
+    _tawami_by_fours(w, _TAWAMI_BENDS, about + k, &_tawami_bend_remember_ones, &_tawami_bend_remember_fours,
+      _tawami_bend_at(w, 0), fast);
+    return _tawami_by_fours(w, _TAWAMI_TWISTS, about + k, &_tawami_twist_remember_ones, &_tawami_twist_remember_fours,
+      _tawami_twist_at(w, 0), fast);
 }
 
 # Lets the world come to rest for `seconds`, from 0 to 3600: it moves on as with tawami_frame, but with a drag of at

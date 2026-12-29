@@ -12,9 +12,18 @@
 # How many points one task has at least.
 const _TAWAMI_FEW = 128;
 
+# Up to how many points all of them are done by the caller where there are kernels: that takes a microsecond or two, and
+# to wake others for it as long.
+const _TAWAMI_LIGHT = 4096;
+
 # Does job(w, about, task) for all points: the task's points begin at _tawami_first_of(w, task).
 fn _tawami_for_points(w: *TawamiWorld, job, about): i64 {
-    return _tawami_do(w, job, about, _tawami_tasks(tawami_points(w), _TAWAMI_FEW));
+    var tasks = _tawami_tasks(tawami_points(w), _TAWAMI_FEW);
+    if (w.fours == 1 && tawami_points(w) <= _TAWAMI_LIGHT) {
+        for (var k = 0; k < tasks; k = k + 1) { fncall3(job, w, about, k); }
+        return 0;
+    }
+    return _tawami_do(w, job, about, tasks);
 }
 
 # The first point of a task.
@@ -53,7 +62,27 @@ fn _tawami_fall(w: *TawamiWorld, about, k): i64 {
     var x: f64 = w.gx * h;
     var y: f64 = w.gy * h;
     var z: f64 = w.gz * h;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 0.0);
+        _tawami_put_four(desk, 1, h);
+        _tawami_put_three(desk, 2, x, y, z);
+        var at: i64 = p;
+        desk[12] = at + n * _TAWAMI_ROW;
+        desk[13] = q;
+        desk[13] = desk[13] - at;
+        desk[14] = v;
+        desk[14] = desk[14] - at;
+        var did = (_tawami_fall_fours(at, desk) - at) / _TAWAMI_ROW;
+        p = p + did;
+        q = q + did;
+        v = v + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         q.x = p.x;
         q.y = p.y;
         q.z = p.z;
@@ -69,18 +98,18 @@ fn _tawami_fall(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
-# Every spring of a group in turn pulls its points together or pushes them apart. The groups are the strips from `about`
-# on, or the seams (src/plan.cyr). w.teach is the part of a second that this small step teaches them (src/rest.cyr), or
-# 0. A job.
-fn _tawami_pull(w: *TawamiWorld, about, k): i64 {
+# The springs in a list from `from` to `end` (src/plan.cyr) in turn pull their points together or push them apart.
+# w.teach is the part of a second that this small step teaches them (src/rest.cyr), or 0. This is what
+# _tawami_pull_fours has to do, bit by bit, and so with the others that have a kernel.
+fn _tawami_pull_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var at = place.ptr;
     var base = _tawami_spring_at(w, 0);
     var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    var end = _tawami_group(w, _TAWAMI_SPRINGS, about + k + 1);
-    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, about + k); i < end; i = i + 8) {
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
         var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
         var b: *TawamiFour = _tawami_fours(at + (s.b << 5));
@@ -112,10 +141,16 @@ fn _tawami_pull(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
-# The springs of a group that hold a point of something that touches (marked in the row `load`), once more, from the
-# last to the first. One pass in one direction feeds what can roll on a body, and it would never come to rest (note
-# 009). A job.
-fn _tawami_pull_back(w: *TawamiWorld, about, k): i64 {
+# The same for a group. The groups are the strips from `about` on, or the seams. A job.
+fn _tawami_pull(w: *TawamiWorld, about, k): i64 {
+    return _tawami_by_fours(w, _TAWAMI_SPRINGS, about + k, &_tawami_pull_ones, &_tawami_pull_fours,
+      _tawami_spring_at(w, 0), 0);
+}
+
+# Those of the springs from `from` to `end` that hold a point of something that touches (marked in the row `load`), once
+# more, from the last to the first. One pass in one direction feeds what can roll on a body, and it would never come to
+# rest (note 009).
+fn _tawami_pull_back_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var loads: *TawamiBuf = _tawami_load(w);
     var at = place.ptr;
@@ -124,8 +159,8 @@ fn _tawami_pull_back(w: *TawamiWorld, about, k): i64 {
     var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    var first = _tawami_group(w, _TAWAMI_SPRINGS, about + k);
-    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, about + k + 1) - 8; i >= first; i = i - 8) {
+    for (var i = end - 8; i >= from; i = i - 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
         # A mark is 1.0, and none is 0.0, whose bits are 0.
         if ((load64(mark + (s.a << 5)) | load64(mark + (s.b << 5))) == 0) { continue; }
@@ -153,11 +188,30 @@ fn _tawami_pull_back(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
+# The same for a group. A job.
+fn _tawami_pull_back(w: *TawamiWorld, about, k): i64 {
+    var loads: *TawamiBuf = _tawami_load(w);
+    return _tawami_by_fours_back(w, _TAWAMI_SPRINGS, about + k, &_tawami_pull_back_ones, &_tawami_pull_back_fours,
+      _tawami_spring_at(w, 0), loads.ptr);
+}
+
 # Forgets which points belong to something that touches (_tawami_pull_back). A job.
 fn _tawami_unmark(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_first_of(w, k);
     var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 0.0);
+        var at: i64 = l;
+        desk[4] = at + n * _TAWAMI_ROW;
+        var did = (_tawami_unmark_fours(at, desk) - at) / _TAWAMI_ROW;
+        l = l + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         l.w = 0.0;
         l = l + 1;
     }
@@ -171,7 +225,25 @@ fn _tawami_speed_up(w: *TawamiWorld, about, k): i64 {
     var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
     var back: f64 = w.keep / w.small;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, back);
+        var at: i64 = p;
+        desk[4] = at + n * _TAWAMI_ROW;
+        desk[5] = q;
+        desk[5] = desk[5] - at;
+        desk[6] = v;
+        desk[6] = desk[6] - at;
+        var did = (_tawami_speed_up_fours(at, desk) - at) / _TAWAMI_ROW;
+        p = p + did;
+        q = q + did;
+        v = v + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         v.x = (p.x - q.x) * back;
         v.y = (p.y - q.y) * back;
         v.z = (p.z - q.z) * back;

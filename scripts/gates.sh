@@ -31,6 +31,12 @@ part_hygiene() {
     diff <(included src/lib.cyr) <(listed lib) || bad "src/lib.cyr and [lib] differ"
     diff <(included src/lib.cyr; included src/model.cyr | grep -v '^src/lib.cyr$') <(listed 'lib\.model') \
         || bad "src/model.cyr and [lib.model] differ"
+    # The kernels are what the script writes (ADR 0026).
+    if have python3 && have as && have objdump; then
+        python3 scripts/fours.py --check || bad "src/fours.cyr"
+    else
+        echo "SKIPPED: the kernels weren't written anew, for want of python3 or binutils"
+    fi
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current"; }
     # The examples use the bundle, as a user gets it, and print what is written beside them.
     for f in docs/examples/*.cyr; do

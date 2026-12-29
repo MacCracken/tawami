@@ -3,6 +3,7 @@
 thread
 freelist
 string
+simd
 syscalls
 atomic
 fnptr

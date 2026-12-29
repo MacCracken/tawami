@@ -402,6 +402,11 @@ fn _tawami_props_begin(w: *TawamiWorld, list: *TawamiBuf): i64 {
 # there when it does.
 fn _tawami_prop_near(): f64 { return 0.00002; }
 
+# How deep a place may be in a body when there is a prop very close by, in metres. Two props side by side hand their
+# load to and fro, and one scene in some hundred then takes minutes. The deepest that was seen is 0.00000004.
+#inline
+fn _tawami_prop_deep(): f64 { return 0.0000001; }
+
 # 1 when the lowest place of a patch, `low`, needs no prop: there is one very close by, or one close by while the place
 # isn't in the body, or one that is as low.
 fn _tawami_prop_there(w: *TawamiWorld, list: *TawamiBuf, low: *TawamiHold): i64 {
@@ -410,7 +415,8 @@ fn _tawami_prop_there(w: *TawamiWorld, list: *TawamiBuf, low: *TawamiHold): i64 
         if (r.kind != _TAWAMI_UNDER_PATCH || r.body != low.body || r.patch != low.patch) { continue; }
         var off: f64 = _tawami_more(f64_abs(r.wa - low.wa), f64_abs(r.wb - low.wb));
         off = _tawami_more(off, f64_abs(r.wc - low.wc));
-        if (off < 0.003 || (off < 0.1 && low.gap > -0.000000001)) { return 1; }
+        if (off < 0.003 && low.gap > -_tawami_prop_deep()) { return 1; }
+        if (off < 0.1 && low.gap > -0.000000001) { return 1; }
         var o: TawamiProp;
         memcpy(&o, r, sizeof(TawamiProp));
         _tawami_prop_look(w, &o, 0);
@@ -475,7 +481,9 @@ fn _tawami_props_look(w: *TawamiWorld, list: *TawamiBuf): i64 {
         var b: *TawamiBuf = _tawami_closes(w);
         for (var i = 0; i < b.len; i = i + 1) {
             var o: *TawamiClose = _tawami_close_at(w, i);
-            if (o.awake == 1 || o.inner == 0 || o.dist >= o.thick + near || _tawami_stuck(w, o) == 1) { continue; }
+            if (o.awake == 1 || o.free >= o.thick + near) { continue; }
+            _tawami_look_at(o, place);               # a search only says how far they are
+            if (o.inner == 0 || _tawami_stuck(w, o) == 1) { continue; }
             if (_tawami_prop_pair(w, list, o) == 0) { return -1; }
         }
     }
@@ -710,7 +718,8 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
         var x: f64 = r.fx + r.push * r.nx;
         var y: f64 = r.fy + r.push * r.ny;
         var z: f64 = r.fz + r.push * r.nz;
-        var to = 0;                                  # where the six numbers go: knows and force
+        var to = 0;                                  # where three numbers go, what it knows, and then the force
+        var then = 24;
         if (r.kind == _TAWAMI_UNDER_POINT) {
             to = _tawami_touches_of(w, r.body) + r.a;
         } elif (r.kind == _TAWAMI_UNDER_PATCH) {
@@ -730,8 +739,10 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
             h.nx = r.nx;
             h.ny = r.ny;
             h.nz = r.nz;
+            h.sort = 2 * h.body + (h.c != h.a);
             var h0 = h;
             to = h0 + offsetof(TawamiHold, knows);
+            then = offsetof(TawamiHold, force) - offsetof(TawamiHold, knows);
         } else {
             var o: *TawamiClose = _tawami_close_of(_tawami_closes(w), r.sort, r.first, r.second);
             if (o == 0) { continue; }
@@ -753,9 +764,10 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
         out[0] = x;
         out[1] = y;
         out[2] = z;
-        out[3] = x;
-        out[4] = y;
-        out[5] = z;
+        out = _tawami_f64s(to + then);
+        out[0] = x;
+        out[1] = y;
+        out[2] = z;
     }
     return 1;
 }

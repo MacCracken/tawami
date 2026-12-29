@@ -95,6 +95,7 @@ fn _tawami_stiff_springs(w: *TawamiWorld, about, task): i64 {
     var base = _tawami_spring_at(w, 0);
     var end = _tawami_group(w, _TAWAMI_SPRINGS, g.group + task + 1);
     for (var i = _tawami_group(w, _TAWAMI_SPRINGS, g.group + task); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
         var slot: *i64 = _tawami_i64s(t.slots + 24 * (load64(i) / sizeof(TawamiSpring)));
         var a: *TawamiFour = _tawami_row(_tawami_place(w), s.a);
@@ -149,6 +150,7 @@ fn _tawami_stiff_bends(w: *TawamiWorld, about, task): i64 {
     var base = _tawami_bend_at(w, 0);
     var end = _tawami_group(w, _TAWAMI_BENDS, g.group + task + 1);
     for (var i = _tawami_group(w, _TAWAMI_BENDS, g.group + task); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiBend = _tawami_as_bends(base + load64(i));
         var slot: *i64 = _tawami_i64s(slots + 48 * (load64(i) / sizeof(TawamiBend)));
         var a: *f64 = _tawami_row(_tawami_place(w), s.a);
@@ -210,6 +212,7 @@ fn _tawami_stiff_twists(w: *TawamiWorld, about, task): i64 {
     var base = _tawami_twist_at(w, 0);
     var end = _tawami_group(w, _TAWAMI_TWISTS, g.group + task + 1);
     for (var i = _tawami_group(w, _TAWAMI_TWISTS, g.group + task); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
         var slot: *i64 = _tawami_i64s(slots + 80 * (load64(i) / sizeof(TawamiTwist)));
         var a: *f64 = _tawami_row(_tawami_place(w), s.a);

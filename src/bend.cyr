@@ -112,17 +112,17 @@ fn _tawami_twist(w: *TawamiWorld, a, b, c, d, stiffness: f64): i64 {
     return id;
 }
 
-# Every bend of a group in turn moves its middle point towards the line, and the line towards it. The groups are as in
-# _tawami_pull_some.
-fn _tawami_straighten(w: *TawamiWorld, g): i64 {
+# The bends in a list from `from` to `end` in turn move their middle points towards the line, and the line towards
+# these.
+fn _tawami_straighten_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var at = place.ptr;
     var base = _tawami_bend_at(w, 0);
     var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    var end = _tawami_group(w, _TAWAMI_BENDS, g + 1);
-    for (var i = _tawami_group(w, _TAWAMI_BENDS, g); i < end; i = i + 8) {
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiBend = _tawami_as_bends(base + load64(i));
         var a: *TawamiFour = _tawami_fours(at + s.a * _TAWAMI_ROW);
         var b: *TawamiFour = _tawami_fours(at + s.b * _TAWAMI_ROW);
@@ -215,8 +215,8 @@ fn _tawami_pass(a: *TawamiFour, b: *TawamiFour, c: *TawamiFour, d: *TawamiFour, 
     return 1;
 }
 
-# Every mesh of a group in turn moves its diagonals towards each other. The groups are as in _tawami_pull_some.
-fn _tawami_flatten(w: *TawamiWorld, g): i64 {
+# The meshes in a list from `from` to `end` in turn move their diagonals towards each other.
+fn _tawami_flatten_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var at = place.ptr;
     var base = _tawami_twist_at(w, 0);
@@ -224,8 +224,8 @@ fn _tawami_flatten(w: *TawamiWorld, g): i64 {
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
     var o: TawamiPass;
-    var end = _tawami_group(w, _TAWAMI_TWISTS, g + 1);
-    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g); i < end; i = i + 8) {
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
         var a: *TawamiFour = _tawami_fours(at + s.a * _TAWAMI_ROW);
         var b: *TawamiFour = _tawami_fours(at + s.b * _TAWAMI_ROW);
@@ -267,8 +267,10 @@ fn _tawami_flatten(w: *TawamiWorld, g): i64 {
 
 # The bends of a group, and then its twists. A job.
 fn _tawami_bend_some(w: *TawamiWorld, about, k): i64 {
-    _tawami_straighten(w, about + k);
-    return _tawami_flatten(w, about + k);
+    _tawami_by_fours(w, _TAWAMI_BENDS, about + k, &_tawami_straighten_ones, &_tawami_straighten_fours,
+      _tawami_bend_at(w, 0), 0);
+    return _tawami_by_fours(w, _TAWAMI_TWISTS, about + k, &_tawami_flatten_ones, &_tawami_flatten_fours,
+      _tawami_twist_at(w, 0), 0);
 }
 
 # How far along the piece from a to c, 0 to 1, the place is that is nearest to b.
@@ -334,17 +336,17 @@ fn _tawami_bend_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
     return 0;
 }
 
-# What the bends of a group have learned gives their points a speed, in a small step. The force counts only as far as it
-# still points away from the line. This runs for all of them in every small step, so it is written out.
-fn _tawami_bend_remember(w: *TawamiWorld, g): i64 {
+# What the bends in a list from `from` to `end` have learned gives their points a speed, in a small step. The force
+# counts only as far as it still points away from the line.
+fn _tawami_bend_remember_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
     var at = place.ptr;
     var fast = speed.ptr;
     var h: f64 = w.small;
     var base = _tawami_bend_at(w, 0);
-    var end = _tawami_group(w, _TAWAMI_BENDS, g + 1);
-    for (var i = _tawami_group(w, _TAWAMI_BENDS, g); i < end; i = i + 8) {
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiBend = _tawami_as_bends(base + load64(i));
         var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
         var b: *TawamiFour = _tawami_fours(at + (s.b << 5));
@@ -390,8 +392,8 @@ fn _tawami_bend_remember(w: *TawamiWorld, g): i64 {
     return 0;
 }
 
-# The same for the twists of a group.
-fn _tawami_twist_remember(w: *TawamiWorld, g): i64 {
+# The same for twists.
+fn _tawami_twist_remember_ones(w: *TawamiWorld, from, end): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
     var at = place.ptr;
@@ -399,8 +401,8 @@ fn _tawami_twist_remember(w: *TawamiWorld, g): i64 {
     var h: f64 = w.small;
     var o: TawamiPass;
     var base = _tawami_twist_at(w, 0);
-    var end = _tawami_group(w, _TAWAMI_TWISTS, g + 1);
-    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g); i < end; i = i + 8) {
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
         var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
         var b: *TawamiFour = _tawami_fours(at + (s.b << 5));

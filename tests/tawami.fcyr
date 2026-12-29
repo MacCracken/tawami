@@ -15,7 +15,8 @@ fn lively(w: *TawamiWorld): f64 {
     return e;
 }
 
-# 600 random worlds, each moved twice from the same start, the second time by several threads. Returns how many flew
+# 600 random worlds, each moved twice from the same start, first without kernels and then with them and by several
+# threads. Returns how many flew
 # apart, with an error that says so.
 fn worlds(): i64 {
     var lost = 0;
@@ -28,7 +29,8 @@ fn worlds(): i64 {
             if (random_world(&w, turn % 2) != TAWAMI_ERR_NONE) { broken("a world was refused", turn); }
             # Some in still air, which gives nothing, and some in a wind.
             if (turn % 4 < 2) { random_air(&w, turn % 4); }
-            if (again == 1) { tawami_threads(&w, 2 + turn % 3); }              # which must make no difference
+            # Neither kernels nor threads may make a difference.
+            if (again == 1) { tawami_threads(&w, 2 + turn % 3); } else { w.fours = 0; }
             var most: f64 = tawami_energy(&w);
             for (var i = 0; i < 20; i = i + 1) {
                 tawami_frame(&w);

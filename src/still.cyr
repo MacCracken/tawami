@@ -365,6 +365,7 @@ fn _tawami_rise_rules(w: *TawamiWorld, about, k): i64 {
     var base = _tawami_spring_at(w, 0);
     var end = _tawami_group(w, _TAWAMI_SPRINGS, g.group + k + 1);
     for (var i = _tawami_group(w, _TAWAMI_SPRINGS, g.group + k); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
         var e: f64 = _tawami_stretched(now, s, t.hard);
         rise = rise + (e - _tawami_stretched(old, s, t.hard));
@@ -373,6 +374,7 @@ fn _tawami_rise_rules(w: *TawamiWorld, about, k): i64 {
     base = _tawami_bend_at(w, 0);
     end = _tawami_group(w, _TAWAMI_BENDS, g.group + k + 1);
     for (var i = _tawami_group(w, _TAWAMI_BENDS, g.group + k); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiBend = _tawami_as_bends(base + load64(i));
         var e: f64 = _tawami_bent(now, s);
         rise = rise + (e - _tawami_bent(old, s));
@@ -381,6 +383,7 @@ fn _tawami_rise_rules(w: *TawamiWorld, about, k): i64 {
     base = _tawami_twist_at(w, 0);
     end = _tawami_group(w, _TAWAMI_TWISTS, g.group + k + 1);
     for (var i = _tawami_group(w, _TAWAMI_TWISTS, g.group + k); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
         var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
         var e: f64 = _tawami_twisted(now, s);
         rise = rise + (e - _tawami_twisted(old, s));

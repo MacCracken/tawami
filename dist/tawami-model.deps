@@ -3,10 +3,10 @@
 thread
 freelist
 string
+simd
 syscalls
 atomic
 fnptr
 math
 ganita
-simd
 chrono

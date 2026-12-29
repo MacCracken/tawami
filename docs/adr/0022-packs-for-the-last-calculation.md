@@ -29,5 +29,5 @@
 ## Alternatives considered
 
 - **Leaving the rows and only sharing them out.** What a row needs is spread over all that came before it, and threads would wait for each other thousands of times.
-- **A loop of its own for the processor, in machine code.** Perhaps five times as fast again, but one for each processor, and each has to give the same bits. The verbs are the compiler's.
+- **A loop of its own for the processor, in machine code.** Perhaps five times as fast again, but one for each processor, and each has to give the same bits. The verbs are the compiler's. (For the small steps, where rows are short, it was done after all: [ADR 0026](0026-four-at-a-time-in-machine-code.md).)
 - **Columns side by side that fetch from all before them** (left-looking). It needs less memory, but then each column has to know its sources, and two threads can't work on two branches without asking each other.

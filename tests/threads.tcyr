@@ -75,25 +75,30 @@ fn test_every_task_once() {
 # ── what is done at once has nothing in common ──────────────────────────────────────────────────────────────────────
 
 # Goes through the plan of a world as whoever doubts it: marks each point with the group that reaches it, and each rule.
-# How many points two strips share, or two seams, or rules that are in no list or in two.
+# How many points two strips share, or two seams, or two rules of one four, or rules that are in no list or in two.
 fn doubts(w: *TawamiWorld): i64 {
     if (_tawami_lay_out(w) == 0) { return 1000000; }
     var points = tawami_points(w);
-    var mine = fl_alloc(8 * points);
+    var mine = fl_alloc(16 * points);                # for each point its group, and the four that had it last
     var wrong = 0;
     for (var seams = 0; seams < 2; seams = seams + 1) {
-        for (var i = 0; i < points; i = i + 1) { store64(mine + 8 * i, -1); }
+        for (var i = 0; i < 2 * points; i = i + 1) { store64(mine + 8 * i, -1); }
         var first = seams * w.strips;
         for (var g = first; g < first + w.strips - seams; g = g + 1) {
             for (var kind = 0; kind < 3; kind = kind + 1) {
                 var s: TawamiSort;
                 _tawami_sort_of(w, kind, &s);
-                for (var at = _tawami_group(w, kind, g); at < _tawami_group(w, kind, g + 1); at = at + 8) {
+                var start = _tawami_group(w, kind, g);
+                for (var at = start; at < _tawami_group(w, kind, g + 1); at = at + 8) {
+                    if ((load64(at) & _TAWAMI_AGAIN) != 0) { continue; }
+                    var four = 1000 * ((at - start) / 32) + 4 * g + kind;
                     for (var k = 0; k < s.points; k = k + 1) {
                         var id = load64(s.at + load64(at) + 8 * k);
-                        var who = load64(mine + 8 * id);
+                        var who = load64(mine + 16 * id);
                         if (who >= 0 && who != g) { wrong = wrong + 1; }
-                        store64(mine + 8 * id, g);
+                        if (load64(mine + 16 * id + 8) == four) { wrong = wrong + 1; }
+                        store64(mine + 16 * id, g);
+                        store64(mine + 16 * id + 8, four);
                     }
                 }
             }
@@ -107,6 +112,7 @@ fn doubts(w: *TawamiWorld): i64 {
         memset(seen, 0, 8 * s.count);
         for (var g = 0; g < 2 * w.strips - 1; g = g + 1) {
             for (var at = _tawami_group(w, kind, g); at < _tawami_group(w, kind, g + 1); at = at + 8) {
+                if ((load64(at) & _TAWAMI_AGAIN) != 0) { continue; }
                 var i = load64(at) / s.size;
                 store64(seen + 8 * i, load64(seen + 8 * i) + 1);
             }
@@ -127,7 +133,9 @@ fn at_best(w: *TawamiWorld): f64 {
         for (var kind = 0; kind < 3; kind = kind + 1) {
             var s: TawamiSort;
             _tawami_sort_of(w, kind, &s);
-            sum = sum + s.work * ((_tawami_group(w, kind, g + 1) - _tawami_group(w, kind, g)) / 8);
+            for (var at = _tawami_group(w, kind, g); at < _tawami_group(w, kind, g + 1); at = at + 8) {
+                if ((load64(at) & _TAWAMI_AGAIN) == 0) { sum = sum + s.work; }
+            }
         }
         all = all + sum;
         if (g < w.strips && sum > most) { most = sum; }
@@ -135,6 +143,15 @@ fn at_best(w: *TawamiWorld): f64 {
     }
     var x: f64 = f64_from(most + wide) / f64_from(all);
     return x;
+}
+
+# How many of the places in the fours of all lists have a rule of their own, as a part.
+fn filled(w: *TawamiWorld): f64 {
+    var all = 0;
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        all = all + (_tawami_group(w, kind, 2 * w.strips - 1) - _tawami_group(w, kind, 0)) / 8;
+    }
+    return f64_from(tawami_springs(w) + tawami_bends(w) + tawami_twists(w)) / f64_from(all);
 }
 
 # A net of side × side points whose numbers are scrambled, so that no neighbours have numbers near each other.
@@ -168,6 +185,7 @@ fn planned(what: cstring, w: *TawamiWorld, least, best: f64) {
     var wrong = doubts(w);
     told(what, f64_from(w.strips));
     if (w.strips > 1) { told("  the longest way, of all the work", at_best(w)); }
+    told("  its fours are filled to", filled(w));
     assert_eq(tawami_error(w), TAWAMI_ERR_NONE, "the world is well");
     assert_eq(wrong, 0, "strips share no point, nor do seams, and every rule has its place");
     assert(w.strips >= least, "there are enough strips");
@@ -212,7 +230,7 @@ fn test_plans() {
 }
 
 # How many contacts of one round have a point in common, or are in no round or in two.
-fn crossed(w: *TawamiWorld, r: *TawamiRounds, at, size, ids, points, count): i64 {
+fn crossed(w: *TawamiWorld, r: *TawamiRounds, at, ids, points, count): i64 {
     var wrong = 0;
     var last = fl_alloc(8 * tawami_points(w));
     for (var i = 0; i < tawami_points(w); i = i + 1) { store64(last + 8 * i, -1); }
@@ -221,8 +239,9 @@ fn crossed(w: *TawamiWorld, r: *TawamiRounds, at, size, ids, points, count): i64
     for (var k = 0; k < r.many; k = k + 1) {
         var to = load64(cuts.ptr + 8 * k + 8);
         for (var p = load64(cuts.ptr + 8 * k); p < to; p = p + 8) {
+            if ((load64(p) & _TAWAMI_AGAIN) != 0) { continue; }
             all = all + 1;
-            var mine = at + load64(p) * size;
+            var mine = at + load64(p);
             for (var l = 0; l < points; l = l + 1) {
                 var id = load64(mine + ids + 8 * l);
                 var own = 0;                         # a thread has one of its points twice
@@ -312,8 +331,8 @@ fn scene(w: *TawamiWorld, k) {
     return 0;
 }
 
-# The scenes with 1, 2, 4 and 8 threads, moving and settling, and once with another number in each frame. After each
-# frame of the first the rounds are gone through as well.
+# The scenes with 1, 2, 4 and 8 threads, moving and settling, once with another number in each frame, and once without
+# kernels. After each frame of the first the rounds are gone through as well.
 fn test_scenes() {
     test_group("the same world with any number of threads");
     for (var k = 0; k < 4; k = k + 1) {
@@ -321,10 +340,10 @@ fn test_scenes() {
         var other = 0;
         var wrong = 0;
         var rounds = 0;
-        for (var t = 0; t < 5; t = t + 1) {
+        for (var t = 0; t < 6; t = t + 1) {
             var w: TawamiWorld;
             scene(&w, k);
-            tawami_threads(&w, 1 << (t % 4));
+            if (t == 5) { w.fours = 0; } else { tawami_threads(&w, 1 << (t % 4)); }
             for (var i = 0; i < 6; i = i + 1) {
                 if (t == 4) { tawami_threads(&w, 1 + i % 5); }
                 tawami_frame(&w);
@@ -333,10 +352,10 @@ fn test_scenes() {
                 var c: *TawamiBuf = _tawami_closes(&w);
                 var b: *TawamiBuf = _tawami_busy(&w);
                 var r: *TawamiRounds = _tawami_hold_rounds(&w);
-                wrong = wrong + crossed(&w, r, h.ptr, sizeof(TawamiHold), offsetof(TawamiHold, a), 3, h.len);
+                wrong = wrong + crossed(&w, r, h.ptr, offsetof(TawamiHold, a), 3, h.len);
                 r = _tawami_close_rounds(&w);
                 if (w.anew == 1) { continue; }       # the last small step ended with a search: they are made anew
-                wrong = wrong + crossed(&w, r, c.ptr, sizeof(TawamiClose), offsetof(TawamiClose, a), 4, b.len);
+                wrong = wrong + crossed(&w, r, c.ptr, offsetof(TawamiClose, a), 4, b.len);
                 if (r.many > rounds) { rounds = r.many; }
             }
             tawami_settle(&w, 0.05);
@@ -353,7 +372,7 @@ fn test_scenes() {
             other = other + (sum != first) + (tawami_error(&w) != TAWAMI_ERR_NONE);
             tawami_drop(&w);
         }
-        assert_eq(other, 0, "every word of it is the same with 1, 2, 4 and 8 threads, and with changing ones");
+        assert_eq(other, 0, "every word is the same with 1, 2, 4 and 8 threads, with changing ones, without kernels");
         assert_eq(wrong, 0, "and no two contacts of a round share a point");
     }
     return 0;

@@ -77,7 +77,7 @@ fn crowd(w: *TawamiWorld): i64 {
 
 # Random worlds for a third of a second, each small step of which is looked at. How many of them had something that
 # touched. Those whose cloths go through each other to begin with are left out. Then each settles for a while, and
-# comes from the same start a second time, to the same bits.
+# comes from the same start a second time, now with kernels, to the same bits.
 fn thrown(worlds): i64 {
     var touched = 0;
     for (var turn = 0; turn < worlds; turn = turn + 1) {
@@ -88,6 +88,7 @@ fn thrown(worlds): i64 {
             tawami_drop(&w);
             continue;
         }
+        w.fours = 0;
         var most: f64 = tawami_energy(&w);
         var met = 0;
         for (var i = 0; i < 20 * w.steps; i = i + 1) {

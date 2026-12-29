@@ -12,10 +12,10 @@
 # - skin: how the air rubs along either side of a face, and around a rope: 0.001 to 0.01, or 0.
 struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64; skin: f64; }
 
-# Contacts in rounds (src/rounds.cyr). list: the numbers of the contacts, round by round, and in each as they came.
-# cuts: where in the list each round begins, as an address, and at the end where it ends. many: how many rounds there
-# are.
-struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; }
+# Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the list
+# each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how many
+# contacts.
+struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; }
 
 # What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
 # - place: x, y, z, and one over its mass, or 0 while it is held fast;
@@ -38,14 +38,16 @@ struct TawamiWorld {
     # that nothing passes had to be enforced.
     each; each_rub: f64;
     # src/tiles.cyr. tiles: these; tiled: in which each point is, and each patch; tiled_points: how many points there
-    # were when they were made. tile_lists: what is in each: patches, tile_patches of them in all, and then points.
+    # were when they were made. tile_lists: what is in each: patches, tile_patches of them in all, and then points; the
+    # most that one has of threads or faces: tile_most.
     # tile_nears: for each the tiles that have to be looked at for it; tile_pairs: those that aren't far from each
     # other; searched: where every point was at the last search; tile_far: how far it looked for tiles. room,
     # room_then: how far apart everything is at least that it hasn't found, now and after this small step; path: how
     # far all have gone since, on the average; tile_way: in which direction the tiles are in order. foreseen: 1 when
     # the latter comes from the speeds at the beginning of the step; sped: these, when contacts add to them. untiled:
     # 1 when no cloth counts as smooth, and a search lasts as long as the fastest says (for tests).
-    tiles: TawamiBuf; tiled: TawamiBuf; tiled_points; tile_lists: TawamiBuf; tile_patches; tile_nears: TawamiBuf;
+    tiles: TawamiBuf; tiled: TawamiBuf; tiled_points; tile_lists: TawamiBuf; tile_patches; tile_most;
+    tile_nears: TawamiBuf;
     tile_pairs: TawamiBuf; searched: TawamiBuf; tile_far: f64; room: f64; room_then: f64; foreseen;
     path_x: f64; path_y: f64; path_z: f64; tile_way; sped: TawamiBuf; untiled;
     closes: TawamiBuf; awake: TawamiBuf; starts: TawamiBuf; woven: TawamiBuf; owns: TawamiBuf;
@@ -68,6 +70,7 @@ struct TawamiWorld {
     # src/plan.cyr. plan: which rules are worked through together, in how many strips, and how many points and rules
     # there were when it was made.
     plan: TawamiBuf; strips; plan_points; plan_springs; plan_bends; plan_twists;
+    fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
     crew; notes;                                     # src/crew.cyr: the threads, and what each task has to say
     teach: f64; keep: f64;                           # what the small step going on teaches, and what drag leaves
     pressing;                                        # how many contacts press, in the pass over them that is going on
@@ -186,6 +189,7 @@ fn tawami_init(w: *TawamiWorld): i64 {
     w.frames = 60;
     w.steps = 20;
     w.small = 1.0 / 1200.0;
+    w.fours = simd_has_avx2();
     return 0;
 }
 

@@ -120,8 +120,8 @@ fn in_order(w: *TawamiWorld, were: *i64, turn) {
     return 0;
 }
 
-# `worlds` random rooms, each for eight seconds and twice, the second time by several threads. How many frames began
-# with somebody asleep, and with everybody.
+# `worlds` random rooms, each for eight seconds and twice, the second time with kernels and by several threads. How many
+# frames began with somebody asleep, and with everybody.
 fn rooms(worlds, some: *i64) {
     for (var turn = 0; turn < worlds; turn = turn + 1) {
         var from = seed;
@@ -130,7 +130,7 @@ fn rooms(worlds, some: *i64) {
             seed = from;
             var w: TawamiWorld;
             if (room(&w) != TAWAMI_ERR_NONE) { broken("a rope or a cloth was refused", turn); }
-            if (again == 1) { tawami_threads(&w, 2 + turn % 3); }
+            if (again == 1) { tawami_threads(&w, 2 + turn % 3); } else { w.fours = 0; }
             var were: *i64 = _tawami_i64s(fl_alloc(32 * tawami_points(&w)));
             var clean = crossings(&w) == 0;
             for (var i = 0; i < 480; i = i + 1) {

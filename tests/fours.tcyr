@@ -1,0 +1,307 @@
+# fours.tcyr — the kernels in machine code (src/fours.cyr) against the loops in Cyrius that they stand for: the same
+# random things go through both, and every word of what comes out is the same. Where there is no AVX2, both are the
+# same loop. Here are the kernels for contacts and for searches, which have the most branches; whole worlds go both ways
+# in tests/threads.tcyr and in the fuzzers.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+var LUCK = 12345;
+
+# The next whole number from 0 to n - 1.
+fn luck(n): i64 {
+    LUCK = (LUCK * 6364136223846793005 + 1442695040888963407);
+    return ((LUCK >> 33) & 0x7FFFFFFF) % n;
+}
+
+# The next number from a to b.
+fn any(a: f64, b: f64): f64 { return a + (b - a) * (f64_from(luck(1000001)) / 1000000.0); }
+
+# Sets three f64s from address `at` on: 0 now and then, and else within `far`.
+fn three(at, far: f64): i64 {
+    var v: *f64 = _tawami_f64s(at);
+    var none = luck(3) == 0;
+    for (var k = 0; k < 3; k = k + 1) {
+        v[k] = any(-far, far);
+        if (none == 1) { v[k] = 0.0; }
+    }
+    return 0;
+}
+
+# The first word in which two buffers differ, or -1.
+fn differ(a, b, bytes): i64 {
+    for (var i = 0; i < bytes; i = i + 8) { if (load64(a + i) != load64(b + i)) { return i / 8; } }
+    return -1;
+}
+
+# Four contacts of one kind (0 or 1) between 16 points of their own, in all states that they can be in: near and
+# apart, pressing or not, with points that are held, and with parts that lie in a row or in one place.
+fn some_closes(w: *TawamiWorld, kind): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var starts: *TawamiBuf = _tawami_starts(w);
+    for (var i = 0; i < 16; i = i + 1) {
+        var p: *f64 = _tawami_row(place, i);
+        var q: *f64 = _tawami_row(was, i);
+        for (var k = 0; k < 3; k = k + 1) {
+            q[k] = any(-0.01, 0.01);
+            if (luck(12) == 0) { q[k] = 0.0; }
+            p[k] = q[k] + any(-0.0005, 0.0005);
+        }
+        p[3] = any(500.0, 5000.0);
+        if (luck(6) == 0) { p[3] = 0.0; }
+        q[3] = 0.0005;
+    }
+    if (luck(8) == 0) {                              # two points in one place
+        memcpy(_tawami_row(was, 1), _tawami_row(was, 0), 24);
+        memcpy(_tawami_row(place, 1), _tawami_row(place, 0), 24);
+    }
+    memcpy(_tawami_row(starts, 0), _tawami_row(was, 0), 16 * 32);
+    for (var i = 0; i < 4; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, i);
+        var at = r;
+        memset(at, 0, sizeof(TawamiClose));
+        r.kind = kind;
+        r.first = i;
+        r.second = i;
+        r.a = 4 * i;
+        r.b = 4 * i + 1;
+        r.c = 4 * i + 2;
+        r.d = 4 * i + 3;
+        r.owns = luck(64);
+        r.thick = any(0.0005, 0.02);
+        _tawami_look_at(r, starts);
+        r.inner = luck(4) > 0;
+        r.awake = 1;
+        r.busy = 1;
+        three(at + offsetof(TawamiClose, knows), 0.01);
+        three(at + offsetof(TawamiClose, force), 0.01);
+        three(at + offsetof(TawamiClose, slip), 0.00001);
+        r.slides = luck(2);
+    }
+    return 0;
+}
+
+# _tawami_part_some for each kind, before and after the other rules, with all that it changes, 40,000 times.
+fn test_part() {
+    test_group("contacts between threads and faces");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    for (var i = 0; i < 16; i = i + 1) { tawami_point(&w, 0.0, 0.0, 0.0, 1.0); }
+    tawami_each_other(&w, 0.4);
+    var starts: *TawamiBuf = _tawami_starts(&w);
+    var closes: *TawamiBuf = _tawami_closes(&w);
+    assert(_tawami_buf_add(starts, 16, 32) != 0 && _tawami_buf_add(closes, 4, sizeof(TawamiClose)) != 0, "room");
+    var has = w.fours;
+    var list: i64[4];
+    var cut: i64[2];
+    cut[0] = &list;
+    cut[1] = &list + 32;
+    var before = fl_alloc(4 * 512 + 1024);
+    var after = fl_alloc(4 * 512 + 1024);
+    var wrong = 0;
+    var pressed = 0;
+    for (var turn = 0; turn < 40000; turn = turn + 1) {
+        some_closes(&w, turn & 1);
+        w.teach = any(0.0, 0.01) * f64_from(luck(2));
+        for (var i = 0; i < 4; i = i + 1) { list[i] = i * sizeof(TawamiClose); }
+        for (var i = 1 + luck(4); i < 4; i = i + 1) { list[i] = _TAWAMI_AGAIN; }
+        memcpy(before, _tawami_row(_tawami_place(&w), 0), 512);
+        memcpy(before + 512, _tawami_row(_tawami_was(&w), 0), 512);
+        memcpy(before + 1024, _tawami_row(_tawami_load(&w), 0), 512);
+        memcpy(before + 1536, closes.ptr, 1024);
+        var count = 0;
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            memcpy(_tawami_row(_tawami_place(&w), 0), before, 512);
+            memcpy(_tawami_row(_tawami_was(&w), 0), before + 512, 512);
+            memcpy(_tawami_row(_tawami_load(&w), 0), before + 1024, 512);
+            memcpy(closes.ptr, before + 1536, 1024);
+            w.pressing = 0;
+            _tawami_part_some(&w, &cut + ((turn >> 1) & 1), 0);
+            if (way == 0) {
+                memcpy(after, _tawami_row(_tawami_place(&w), 0), 512);
+                memcpy(after + 512, _tawami_row(_tawami_was(&w), 0), 512);
+                memcpy(after + 1024, _tawami_row(_tawami_load(&w), 0), 512);
+                memcpy(after + 1536, closes.ptr, 1024);
+                count = w.pressing;
+                pressed = pressed + count;
+            }
+        }
+        var x = differ(_tawami_row(_tawami_place(&w), 0), after, 512);
+        if (x < 0) { x = 100 * (differ(_tawami_row(_tawami_was(&w), 0), after + 512, 512) >= 0) - 1; }
+        if (x < 0) { x = 200 * (differ(_tawami_row(_tawami_load(&w), 0), after + 1024, 512) >= 0) - 1; }
+        if (x < 0) {
+            x = differ(closes.ptr, after + 1536, 1024);
+            if (x >= 0) { x = x + 1000; }
+        }
+        if (x < 0 && count != w.pressing) { x = 9999; }
+        if (x >= 0) {
+            if (wrong < 8) {
+                told("a difference in turn", f64_from(turn));
+                told("  in word", f64_from(x));
+            }
+            wrong = wrong + 1;
+        }
+    }
+    told("contacts that pressed", f64_from(pressed));
+    assert_eq(wrong, 0, "every word is the same");
+    assert(pressed > 10000, "and many of them press");
+    w.fours = has;
+    fl_free(before);
+    fl_free(after);
+    tawami_drop(&w);
+    return 0;
+}
+
+# _tawami_look_at for each kind, as often.
+fn test_look() {
+    test_group("looks at pairs");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    for (var i = 0; i < 16; i = i + 1) { tawami_point(&w, 0.0, 0.0, 0.0, 1.0); }
+    tawami_each_other(&w, 0.4);
+    var closes: *TawamiBuf = _tawami_closes(&w);
+    assert(_tawami_buf_add(_tawami_starts(&w), 16, 32) != 0, "room");
+    assert(_tawami_buf_add(closes, 4, sizeof(TawamiClose)) != 0, "and room");
+    var has = w.fours;
+    var before = fl_alloc(2048);
+    var ids: i64[4];
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_close_desk(&w, &room);
+    var wrong = 0;
+    var counted = 0;
+    for (var turn = 0; turn < 40000; turn = turn + 1) {
+        some_closes(&w, turn & 1);
+        var many = 1 + luck(4);
+        for (var i = 0; i < 4; i = i + 1) {
+            var r: *TawamiClose = _tawami_close_at(&w, i);
+            ids[i] = i;
+            r.a = 4 * i + luck(2);                   # also from a corner, and with another order of the numbers
+            r.b = 4 * i + 1;
+            if (luck(2) == 0) {
+                r.b = 4 * i + 3;
+                r.d = 4 * i + 1;
+            }
+            if (luck(9) == 0) { r.a = 4 * i + 3; }
+        }
+        memcpy(before, closes.ptr, 1024);
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            memcpy(closes.ptr, before, 1024);
+            _tawami_look_all(&w, &ids, many, desk);
+            if (way == 0) { memcpy(before + 1024, closes.ptr, 1024); }
+        }
+        var x = differ(closes.ptr, before + 1024, 1024);
+        if (x >= 0) {
+            if (wrong < 8) {
+                told("a difference in turn", f64_from(turn));
+                told("  in word", f64_from(x % 32));
+            }
+            wrong = wrong + 1;
+        }
+        for (var i = 0; i < many; i = i + 1) {
+            var r: *TawamiClose = _tawami_close_at(&w, i);
+            counted = counted + r.inner;
+        }
+    }
+    told("pairs that count", f64_from(counted));
+    assert_eq(wrong, 0, "every word is the same");
+    w.fours = has;
+    fl_free(before);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Whole searches in crumpled cloths, one of them with a rope: both ways find the same pairs, as far apart.
+fn test_search() {
+    test_group("searches");
+    var f: TawamiFabric;
+    f.mass = 0.15;
+    f.along = 1000.0;
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;
+    f.bend_across = 0.000005;
+    var pairs = 0;
+    var wrong = 0;
+    for (var turn = 0; turn < 60; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            c[k] = 0.0;
+            s[k] = 0.0;
+            d[k] = 0.0;
+        }
+        s[0] = 0.2;
+        d[2] = 0.2;
+        tawami_cloth(&w, &c, &s, &d, 9, 8, &f);
+        c[1] = 0.02;
+        d[1] = 0.02;
+        if (turn % 3 == 0) { tawami_rope(&w, &c, &d, 12, 0.01, 1000.0); }
+        tawami_each_other(&w, 0.4);
+        tawami_thick(&w, 0, tawami_points(&w), 0.0005);
+        var flat: f64 = any(0.0, 1.0);
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            tawami_move(&w, i, p[0] + any(-0.02, 0.02) * flat, p[1] + any(-0.05, 0.05) * flat, p[2] * any(0.3, 1.0));
+        }
+        var points = tawami_points(&w);
+        assert(_tawami_buf_add(_tawami_starts(&w), points, 32) != 0, "room");
+        memcpy(_tawami_row(_tawami_starts(&w), 0), _tawami_row(_tawami_place(&w), 0), 32 * points);
+        var has = w.fours;
+        var far: f64 = any(0.0005, 0.02);
+        var many = 0;
+        var before = 0;
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            assert_eq(_tawami_search(&w, _tawami_place(&w), far, 0.00002, 0), 1, "a search");
+            var closes: *TawamiBuf = _tawami_closes(&w);
+            if (way == 0) {
+                many = closes.len;
+                before = fl_alloc(8 + many * sizeof(TawamiClose));
+                memcpy(before, closes.ptr, many * sizeof(TawamiClose));
+                pairs = pairs + many;
+                continue;
+            }
+            if (closes.len != many) {
+                wrong = wrong + 1;
+                told("other pairs, in turn", f64_from(turn));
+                told("  before", f64_from(many));
+                told("  now", f64_from(closes.len));
+                continue;
+            }
+            for (var i = 0; i < many; i = i + 1) {
+                var a: *TawamiClose = _tawami_close_at(&w, i);
+                var b: *TawamiClose = _tawami_as_closes(before + i * sizeof(TawamiClose));
+                if (a.kind != b.kind || a.first != b.first || a.second != b.second || a.free != b.free
+                  || a.thick != b.thick) {
+                    if (wrong < 8) { told("a difference in pair", f64_from(i)); }
+                    wrong = wrong + 1;
+                }
+            }
+        }
+        fl_free(before);
+        w.fours = has;
+        assert_eq(tawami_error(&w), 0, "no error");
+        tawami_drop(&w);
+    }
+    told("pairs", f64_from(pairs));
+    assert_eq(wrong, 0, "the same pairs, and as far apart");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_part();
+    test_look();
+    test_search();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -25,8 +25,8 @@ const _TAWAMI_THREADS = 1;
 #   patch.
 # - owns: which sides and corners of the face are its own, in the bits of _tawami_over.
 # - thick: how far apart they stay, in metres.
-# - free: how far apart they were when they were last looked at, plus 2·w.gone. Less 2·w.gone it is what they still
-#   are at least.
+# - free: how far apart they were when they were last looked at or found, plus 2·w.gone. Less 2·w.gone it is what they
+#   still are at least. What is found when a pair is looked at, from wa to inner, is 0 until that happens.
 # - awake: 1 when they are near enough to be looked at in this small step. busy: 1 when they are worked on, as well.
 #   hue: the round in which that is done (src/rounds.cyr), or -1.
 # - wa to inner: what a look at them at the beginning of the small step has found, in the same order as in TawamiLook.
@@ -369,6 +369,55 @@ const _TAWAMI_SOME = 64;
 #inline
 fn _tawami_never(): f64 { return 1000000000000.0; }
 
+# How many slacks are gone through at a time.
+const _TAWAMI_AT_ONCE = 512;
+
+# Looks at those pairs, `many` of them, whose numbers are in the list at `ids`, in their order, where their points were
+# at the beginning of the small step.
+fn _tawami_look_all(w: *TawamiWorld, ids: *i64, many, desk: *i64): i64 {
+    var starts: *TawamiBuf = _tawami_starts(w);
+    if (w.fours == 0) {
+        for (var i = 0; i < many; i = i + 1) { _tawami_look_at(_tawami_close_at(w, ids[i]), starts); }
+        return 0;
+    }
+    # In fours, first points and faces, and then threads.
+    var list: i64[_TAWAMI_AT_ONCE + 8];
+    var n = 0;
+    var kind = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, ids[i]);
+        while (r.kind != kind && (n & 3) != 0) {
+            list[n] = list[n & (0 - 4)] | _TAWAMI_AGAIN;
+            n = n + 1;
+        }
+        kind = r.kind;
+        list[n] = ids[i] * sizeof(TawamiClose);
+        n = n + 1;
+    }
+    while ((n & 3) != 0) {
+        list[n] = list[n & (0 - 4)] | _TAWAMI_AGAIN;
+        n = n + 1;
+    }
+    var from = &list;
+    var end = from + 8 * n;
+    desk[80] = end;
+    while (from < end) {
+        var r: *TawamiClose = _tawami_as_closes(desk[81] + load64(from));
+        var at = from;
+        if (r.kind == _TAWAMI_THREADS) { at = _tawami_look_threads_fours(from, starts.ptr, desk); }
+        else { at = _tawami_look_point_fours(from, starts.ptr, desk); }
+        if (at == from) {                            # not one for the kernel
+            for (var k = 0; k < 4; k = k + 1) {
+                var id = load64(from + 8 * k);
+                if ((id & _TAWAMI_AGAIN) == 0) { _tawami_look_at(_tawami_as_closes(desk[81] + id), starts); }
+            }
+            at = from + 32;
+        }
+        from = at;
+    }
+    return 0;
+}
+
 # Wakes those of some pairs that may be within their thickness and w.near of each other, looks at them where they were
 # at the beginning of the small step, and notes their numbers, times 2. With `begin` = 1 this is the first time in a
 # small step: then each begins with the force it has learned, and 1 is added for those that are worked on. Those of
@@ -376,7 +425,6 @@ fn _tawami_never(): f64 { return 1000000000000.0; }
 fn _tawami_wake_some(w: *TawamiWorld, begin, k): i64 {
     var b: *TawamiBuf = _tawami_closes(w);
     var slacks: *TawamiBuf = _tawami_slacks(w);
-    var starts: *TawamiBuf = _tawami_starts(w);
     var note: *TawamiNote = _tawami_note(w, k);
     var list: *TawamiBuf = _tawami_note_list(note);
     var tasks = _tawami_tasks(b.len, _TAWAMI_MANY);
@@ -384,40 +432,77 @@ fn _tawami_wake_some(w: *TawamiWorld, begin, k): i64 {
     var far: f64 = w.near;
     var gone: f64 = 2.0 * w.gone;
     var most: f64 = far + gone + 0.000000001;        # a little more: what counts is asked below
-    var at = slacks.ptr + 8 * _tawami_part_of(b.len, tasks, k);
-    for (var i = _tawami_part_of(b.len, tasks, k); i < to; i = i + 1) {
-        var slack: f64 = load64(at);
-        at = at + 8;
-        if (slack > most) { continue; }
-        var r: *TawamiClose = _tawami_close_at(w, i);
-        if (!(r.free - gone <= r.thick + far)) { continue; }
-        _tawami_look_at(r, starts);
-        r.free = r.dist + gone;
-        if (!(r.dist <= r.thick + far)) {
-            store64(at - 8, r.free - r.thick);
-            continue;
+    var ids: i64[_TAWAMI_AT_ONCE];
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = 0;
+    for (var i = _tawami_part_of(b.len, tasks, k); i < to; i = i + _TAWAMI_AT_ONCE) {
+        var end = i + _TAWAMI_AT_ONCE;
+        if (end > to) { end = to; }
+        var some = _tawami_scan(w, slacks.ptr, i, end, most, &ids);
+        var many = 0;
+        for (var n = 0; n < some; n = n + 1) {
+            var r: *TawamiClose = _tawami_close_at(w, ids[n]);
+            if (!(r.free - gone <= r.thick + far)) { continue; }
+            ids[many] = ids[n];
+            many = many + 1;
         }
-        store64(at - 8, _tawami_never());
-        r.awake = 1;
-        var id = 2 * i;
-        if (begin == 1) {
-            r.force = r.knows;
-            r.force_y = r.knows_y;
-            r.force_z = r.knows_z;
-            if (r.inner == 1 || _tawami_idle(r) == 0) {
-                r.busy = 1;
-                id = id + 1;
-                note.count = note.count + (r.hue < 0);
-            }
-        }
-        var next = _tawami_buf_add(list, 1, 8);
-        if (next == 0) {
+        if (many == 0) { continue; }
+        if (desk == 0) { desk = _tawami_close_desk(w, &room); }
+        _tawami_look_all(w, &ids, many, desk);
+        if (_tawami_buf_room(list, list.len + many, 8) == 0) {
             note.bad = 1;
             return 0;
         }
-        store64(next, id);
+        for (var n = 0; n < many; n = n + 1) {
+            var r: *TawamiClose = _tawami_close_at(w, ids[n]);
+            var at = slacks.ptr + 8 * ids[n];
+            r.free = r.dist + gone;
+            if (!(r.dist <= r.thick + far)) {
+                store64(at, r.free - r.thick);
+                continue;
+            }
+            store64(at, _tawami_never());
+            r.awake = 1;
+            var id = 2 * ids[n];
+            if (begin == 1) {
+                r.force = r.knows;
+                r.force_y = r.knows_y;
+                r.force_z = r.knows_z;
+                if (r.inner == 1 || _tawami_idle(r) == 0) {
+                    r.busy = 1;
+                    id = id + 1;
+                    note.count = note.count + (r.hue < 0);
+                }
+            }
+            store64(list.ptr + 8 * list.len, id);
+            list.len = list.len + 1;
+        }
     }
     return 0;
+}
+
+# Notes at `ids` which of the slacks with the numbers `from` to `end` are not above `most`: how many.
+fn _tawami_scan(w: *TawamiWorld, slacks, from, end, most: f64, ids: *i64): i64 {
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *f64 = _tawami_f64s((&room + 63) & (0 - 64));
+        for (var k = 0; k < 4; k = k + 1) { desk[k] = most; }
+        var words: *i64 = _tawami_i64s(desk + 0);
+        var first: i64 = ids;
+        words[4] = slacks + 8 * end;
+        words[5] = first;
+        words[6] = from;
+        _tawami_scan_fours(slacks + 8 * from, desk);
+        return (words[5] - first) / 8;
+    }
+    var many = 0;
+    for (var i = from; i < end; i = i + 1) {
+        var slack: f64 = load64(slacks + 8 * i);
+        if (slack > most) { continue; }
+        ids[many] = i;
+        many = many + 1;
+    }
+    return many;
 }
 
 # Wakes the pairs that may be within their thickness and `far` of each other. With `begin` = 1 as above, and then how
@@ -498,7 +583,26 @@ fn _tawami_stirred_all(w: *TawamiWorld, about, k): i64 {
     var x: f64 = 0.0;
     var y: f64 = 0.0;
     var z: f64 = 0.0;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        var found: *f64 = _tawami_f64s(desk + 0);
+        _tawami_put_three(desk, 0, 0.0, 0.0, 0.0);
+        var at: i64 = p;
+        desk[4] = at + n * _TAWAMI_ROW;
+        desk[5] = q;
+        desk[5] = desk[5] - at;
+        var did = (_tawami_stirred_all_fours(at, desk) - at) / _TAWAMI_ROW;
+        x = found[0];
+        y = found[1];
+        z = found[2];
+        p = p + did;
+        q = q + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         x = x + (p.x - q.x);
         y = y + (p.y - q.y);
         z = z + (p.z - q.z);
@@ -521,7 +625,25 @@ fn _tawami_stirred_most(w: *TawamiWorld, about, k): i64 {
     var mx: f64 = w.mean_x;
     var my: f64 = w.mean_y;
     var mz: f64 = w.mean_z;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        var found: *f64 = _tawami_f64s(desk + 0);
+        _tawami_put_four(desk, 0, 0.0);
+        _tawami_put_three(desk, 1, mx, my, mz);
+        var at: i64 = p;
+        desk[8] = at + n * _TAWAMI_ROW;
+        desk[9] = q;
+        desk[9] = desk[9] - at;
+        var did = (_tawami_stirred_most_fours(at, desk) - at) / _TAWAMI_ROW;
+        for (var i = 0; i < 4; i = i + 1) { most = _tawami_more(most, found[i]); }
+        p = p + did;
+        q = q + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         var x: f64 = p.x - q.x - mx;
         var y: f64 = p.y - q.y - my;
         var z: f64 = p.z - q.z - mz;
@@ -552,7 +674,29 @@ fn _tawami_start_some(w: *TawamiWorld, about, k): i64 {
     var x: f64 = 0.0;
     var y: f64 = 0.0;
     var z: f64 = 0.0;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        var found: *f64 = _tawami_f64s(desk + 0);
+        _tawami_put_three(desk, 0, 0.0, 0.0, 0.0);
+        var at: i64 = p;
+        desk[4] = at + n * _TAWAMI_ROW;
+        desk[5] = q;
+        desk[5] = desk[5] - at;
+        desk[6] = v;
+        desk[6] = desk[6] - at;
+        var did = (_tawami_start_fours(at, desk) - at) / _TAWAMI_ROW;
+        x = found[0];
+        y = found[1];
+        z = found[2];
+        p = p + did;
+        q = q + did;
+        v = v + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         q.x = p.x;
         q.y = p.y;
         q.z = p.z;
@@ -579,7 +723,22 @@ fn _tawami_rush_most(w: *TawamiWorld, about, k): i64 {
     var mx: f64 = w.mean_x;
     var my: f64 = w.mean_y;
     var mz: f64 = w.mean_z;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        var found: *f64 = _tawami_f64s(desk + 0);
+        _tawami_put_four(desk, 0, 0.0);
+        _tawami_put_three(desk, 1, mx, my, mz);
+        var at: i64 = v;
+        desk[8] = at + n * _TAWAMI_ROW;
+        var did = (_tawami_rush_fours(at, desk) - at) / _TAWAMI_ROW;
+        for (var i = 0; i < 4; i = i + 1) { most = _tawami_more(most, found[i]); }
+        v = v + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         var x: f64 = v.x - mx;
         var y: f64 = v.y - my;
         var z: f64 = v.z - mz;
@@ -631,8 +790,10 @@ fn _tawami_forget_some(w: *TawamiWorld, about, k): i64 {
 fn _tawami_close_push(w: *TawamiWorld, about, k): i64 {
     var speed: *TawamiBuf = _tawami_speed(w);
     var end = _tawami_turn_from(about, k + 1);
+    var base = _tawami_close_at(w, 0);
     for (var at = _tawami_turn_from(about, k); at < end; at = at + 8) {
-        var r: *TawamiClose = _tawami_close_at(w, load64(at));
+        if ((load64(at) & _TAWAMI_AGAIN) != 0) { continue; }
+        var r: *TawamiClose = _tawami_as_closes(base + load64(at));
         if (_tawami_idle(r) == 1) { continue; }
         var f: TawamiFour;
         f.x = r.knows;
@@ -695,12 +856,13 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
         c.ids = offsetof(TawamiClose, a);
         c.points = 4;
         c.hue = offsetof(TawamiClose, hue);
+        c.kind = offsetof(TawamiClose, kind);
         c.picks = busy.ptr;
         c.count = busy.len;
         if (_tawami_sort_out(w, &c, _tawami_close_rounds(w)) == 0) { return 0; }
     }
     if (w.knows == 1) {
-        _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0);
+        _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0, 1);
     }
     return 1;
 }
@@ -732,7 +894,28 @@ fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
     if (w.knows == 1) { v = _tawami_row(_tawami_sped(w), from); }              # what contacts know came later
     var h: f64 = w.small;
     var most: f64 = 0.0;
-    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+    var n = _tawami_first_of(w, k + 1) - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        var found: *f64 = _tawami_f64s(desk + 0);
+        _tawami_put_four(desk, 0, 0.0);
+        _tawami_put_four(desk, 1, h);
+        var at: i64 = p;
+        desk[8] = at + n * _TAWAMI_ROW;
+        desk[9] = q;
+        desk[9] = desk[9] - at;
+        desk[10] = v;
+        desk[10] = desk[10] - at;
+        var did = (_tawami_surprise_fours(at, desk) - at) / _TAWAMI_ROW;
+        for (var i = 0; i < 4; i = i + 1) { most = _tawami_more(most, found[i]); }
+        p = p + did;
+        q = q + did;
+        v = v + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
         var x: f64 = p.x - q.x - h * v.x;
         var y: f64 = p.y - q.y - h * v.y;
         var z: f64 = p.z - q.z - h * v.z;
@@ -887,19 +1070,19 @@ fn _tawami_ease(w: *TawamiWorld, r: *TawamiClose, out: f64): i64 {
     return 0;
 }
 
-# Pairs that are near stop each other's points. A job, by rounds, with `last` as in _tawami_part, in the lowest bit of
-# `about`. As in _tawami_skin_some each pair is looked at twice, where it was and where it is.
-fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
-    var last = about & 1;
+# The pairs in a round's list from `from` to `end`, which are near, stop each other's points: how many press. `last` as
+# in _tawami_part. As in _tawami_skin_some each pair is looked at twice, where it was and where it is.
+fn _tawami_part_ones(w: *TawamiWorld, from, end, last): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var loads: *TawamiBuf = _tawami_load(w);
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
     var learn: f64 = w.teach;
     var pressing = 0;
-    var end = _tawami_turn_from(about, k + 1);
-    for (var at = _tawami_turn_from(about, k); at < end; at = at + 8) {
-        var r: *TawamiClose = _tawami_close_at(w, load64(at));
+    var base = _tawami_close_at(w, 0);
+    for (var at = from; at < end; at = at + 8) {
+        if ((load64(at) & _TAWAMI_AGAIN) != 0) { continue; }
+        var r: *TawamiClose = _tawami_as_closes(base + load64(at));
         if (r.inner == 0 && _tawami_idle(r) == 1) { continue; }
         var low: f64 = _tawami_stop_two(w, r, _tawami_look_of(r), r.dist - r.thick, hh, 0);
         var presses = r.force != 0.0 || r.force_y != 0.0 || r.force_z != 0.0;
@@ -926,11 +1109,7 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
             _tawami_mark(loads, r.d);
         }
         if (last == 1) {
-            if (low < 0.0 && r.inner == 1) {         # too near from the beginning: apart, without a speed
-                var out: f64 = _tawami_creep() * h;
-                if (out > -low) { out = -low; }
-                _tawami_ease(w, r, out);
-            }
+            if (low < 0.0 && r.inner == 1) { _tawami_part_ease(w, r, low); }
             if (presses == 0) {
                 r.knows = 0.0;
                 r.knows_y = 0.0;
@@ -941,6 +1120,89 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
             r.knows_z = r.knows_z + learn * (r.force_z - r.knows_z);
         }
     }
+    return pressing;
+}
+
+# A pair that was too near by -low from the beginning of the small step moves apart, without a speed.
+fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
+    var out: f64 = _tawami_creep() * w.small;
+    if (out > -low) { out = -low; }
+    return _tawami_ease(w, r, out);
+}
+
+# Prepares the desk of the kernels for contacts in the room at `room`.
+fn _tawami_close_desk(w: *TawamiWorld, room): *i64 {
+    var words: *i64 = _tawami_desk_at(room);
+    var h: f64 = w.small;
+    var hh: f64 = 1.0 / (h * h);
+    var rub: f64 = w.each_rub;
+    var x: f64[20];
+    x[0] = 0.0;
+    x[1] = 1.0;
+    x[2] = -0.0;
+    x[3] = 0.5;
+    x[5] = 0.000000000001;
+    x[6] = 0.09;
+    x[7] = 0.0001;
+    x[8] = hh;
+    x[9] = 1.0 / hh;
+    x[10] = w.teach;
+    x[11] = _tawami_hair();
+    x[12] = rub;
+    x[13] = 0.9999 * rub * rub;
+    # Whole numbers: 1, and what _tawami_over says: the sides b-c, c-d and d-b, and the corners.
+    var ids: *i64 = _tawami_i64s(&x);
+    ids[4] = 1;
+    for (var k = 0; k < 6; k = k + 1) { ids[14 + k] = 1 << k; }
+    _tawami_put_all(words, 0, &x, 20);
+    var was: *TawamiBuf = _tawami_was(w);
+    var loads: *TawamiBuf = _tawami_load(w);
+    words[81] = _tawami_close_at(w, 0);
+    words[82] = was.ptr;
+    words[83] = loads.ptr;
+    words[84] = 0;
+    return words;
+}
+
+# The same for a task of a round. A job, with `last` in the lowest bit of `about`.
+fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
+    var last = about & 1;
+    var from = _tawami_turn_from(about, k);
+    var end = _tawami_turn_from(about, k + 1);
+    var pressing = 0;
+    if (w.fours == 0) {
+        pressing = _tawami_part_ones(w, from, end, last);
+    } else {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_close_desk(w, &room);
+        var lows: *f64 = _tawami_f64s(desk + 88);
+        var place: *TawamiBuf = _tawami_place(w);
+        var base = desk[81];
+        desk[80] = end;
+        while (from < end) {
+            var r: *TawamiClose = _tawami_as_closes(base + load64(from));
+            desk[86] = 0;
+            var at = from;
+            if (r.kind == _TAWAMI_THREADS) {
+                if (last == 1) { at = _tawami_part_threads_last(from, place.ptr, desk); }
+                else { at = _tawami_part_threads_first(from, place.ptr, desk); }
+            } else {
+                if (last == 1) { at = _tawami_part_point_last(from, place.ptr, desk); }
+                else { at = _tawami_part_point_first(from, place.ptr, desk); }
+            }
+            if (desk[86] != 0) {
+                for (var i = 0; i < 4; i = i + 1) {
+                    if (((desk[86] >> i) & 1) == 0) { continue; }
+                    _tawami_part_ease(w, _tawami_as_closes(base + load64(at - 32 + 8 * i)), lows[i]);
+                }
+            } elif (at == from) {                    # not one for the kernel
+                pressing = pressing + _tawami_part_ones(w, from, from + 32, last);
+                at = at + 32;
+            }
+            from = at;
+        }
+        pressing = pressing + desk[84];
+    }
     if (pressing > 0) { atomic_fetch_add(_tawami_pressing_at(w), pressing); }
     return 0;
 }
@@ -949,7 +1211,7 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
 # back the way it came (note 009).
 fn _tawami_part(w: *TawamiWorld, last): i64 {
     w.pressing = 0;
-    _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_part_some, last, last);
+    _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_part_some, last, last, 1);
     return w.pressing;
 }
 
@@ -1046,16 +1308,43 @@ fn _tawami_broken_some(w: *TawamiWorld, about, k): i64 {
     var list: *TawamiBuf = _tawami_awake(w);
     var note: *TawamiNote = _tawami_note(w, k);
     note.count = -1;
-    var most: f64 = 2.0 * w.quick;
     var tasks = _tawami_tasks(list.len, _TAWAMI_SOME);
     var to = _tawami_part_of(list.len, tasks, k + 1);
-    for (var i = _tawami_part_of(list.len, tasks, k); i < to; i = i + 1) {
-        var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
-        if (r.dist - most >= _tawami_apart_at_least(r) || _tawami_hold_apart(w, r, 0) == 0) { continue; }
-        note.count = i;
-        return 0;
-    }
+    var i = _tawami_next_broken(w, _tawami_part_of(list.len, tasks, k), to);
+    if (i < to) { note.count = i; }
     return 0;
+}
+
+# The first of the pairs that are awake, from place `from` in their list on, that breaks that rule, before place `to`;
+# or `to`. No point has moved further than w.quick.
+fn _tawami_next_broken(w: *TawamiWorld, from, to): i64 {
+    var list: *TawamiBuf = _tawami_awake(w);
+    var most: f64 = 2.0 * w.quick;
+    var end = to;
+    if (w.fours == 1 && to - from >= 4) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *f64 = _tawami_f64s((&room + 63) & (0 - 64));
+        var words: *i64 = _tawami_i64s(desk + 0);
+        for (var k = 0; k < 4; k = k + 1) {
+            desk[k] = 0.0;
+            desk[4 + k] = 0.5;
+            words[8 + k] = 1;
+            desk[12 + k] = 0.01;
+            desk[16 + k] = 0.000000000001;
+            desk[20 + k] = most;
+        }
+        var place: *TawamiBuf = _tawami_place(w);
+        var first = list.ptr;
+        words[24] = first + 8 * (from + (to - from) / 4 * 4);
+        words[25] = _tawami_close_at(w, 0);
+        from = (_tawami_broken_fours(first + 8 * from, place.ptr, desk) - first) / 8;
+        if (first + 8 * from < words[24]) { end = from + 4; }                 # it is one of these
+    }
+    for (var i = from; i < end; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
+        if (r.dist - most < _tawami_apart_at_least(r) && _tawami_hold_apart(w, r, 0) == 1) { return i; }
+    }
+    return to;
 }
 
 # How many pairs break the rule that keeps things from passing through each other, when no point has moved further
@@ -1075,9 +1364,11 @@ fn _tawami_broken(w: *TawamiWorld, most: f64, push): i64 {
         if (note.count >= 0) { first = note.count; }
     }
     for (var i = first; i < list.len; i = i + 1) {
+        i = _tawami_next_broken(w, i, list.len);
+        if (i == list.len) { break; }
         var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
-        if (r.dist - 2.0 * most >= _tawami_apart_at_least(r) || _tawami_hold_apart(w, r, push) == 0) { continue; }
         if (push == 1) {
+            _tawami_hold_apart(w, r, 1);
             found = found + 1;
             continue;
         }

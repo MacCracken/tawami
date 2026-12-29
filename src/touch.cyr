@@ -81,7 +81,24 @@ fn _tawami_touch_remember(w: *TawamiWorld, about, k): i64 {
         var t: *TawamiTouch = _tawami_touches_of(w, i) + from;
         var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
-        for (var n = many; n > 0; n = n - 1) {
+        var n = many;
+        if (w.fours == 1) {
+            var room: i64[_TAWAMI_DESK + 8];
+            var desk: *i64 = _tawami_desk_at(&room);
+            _tawami_put_four(desk, 0, h);
+            var at: i64 = v;
+            desk[4] = at + n * _TAWAMI_ROW;
+            desk[5] = p;
+            desk[5] = desk[5] - at;
+            desk[6] = t;
+            var did = (_tawami_touch_again_fours(at, desk) - at) / _TAWAMI_ROW;
+            p = p + did;
+            v = v + did;
+            t = t + did;
+            n = n - did;
+        }
+        while (n > 0) {
+            n = n - 1;
             var f: f64 = h * p.w;
             v.x = v.x + f * t.knows;
             v.y = v.y + f * t.knows_y;
@@ -201,7 +218,39 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
         var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
         var n: *TawamiFour = _tawami_felt(w, i, from);
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        if (w.fours == 1) {
+            _tawami_put_four(desk, 0, 0.0);
+            _tawami_put_four(desk, 1, -0.0);
+            _tawami_put_four(desk, 2, hh);
+        }
         for (var left = many; left > 0; left = left - 1) {
+            if (w.fours == 1 && ((many - left) & 3) == 0) {                  # go past those that are free
+                var at: i64 = p;
+                desk[12] = at + left * _TAWAMI_ROW;
+                desk[13] = q;
+                desk[13] = desk[13] - at;
+                desk[14] = v;
+                desk[14] = desk[14] - at;
+                desk[15] = n;
+                desk[15] = desk[15] - at;
+                desk[16] = t;
+                desk[17] = 0;
+                if (i == 0) {
+                    desk[17] = l;
+                    desk[17] = desk[17] - at;
+                }
+                var did = (_tawami_touch_free_fours(at, desk) - at) / _TAWAMI_ROW;
+                left = left - did;
+                if (left == 0) { break; }
+                p = p + did;
+                q = q + did;
+                v = v + did;
+                l = l + did;
+                n = n + did;
+                t = t + did;
+            }
             # What the contact has learned is already in the place (_tawami_touch_remember).
             t.force = t.knows;
             t.force_y = t.knows_y;
@@ -233,7 +282,20 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
     }
     for (var i = 0; i < bodies; i = i + 1) {
         var t: *TawamiTouch = _tawami_touches_of(w, i) + from;
-        for (var n = many; n > 0; n = n - 1) {
+        var n = many;
+        if (w.fours == 1) {
+            var room: i64[_TAWAMI_DESK + 8];
+            var desk: *i64 = _tawami_desk_at(&room);
+            _tawami_put_four(desk, 0, 0.0);
+            _tawami_put_four(desk, 1, learn);
+            var at: i64 = t;
+            desk[8] = at + n * sizeof(TawamiTouch);
+            var did = (_tawami_touch_learn_fours(at, desk) - at) / sizeof(TawamiTouch);
+            t = t + did;
+            n = n - did;
+        }
+        while (n > 0) {
+            n = n - 1;
             if (t.force == 0.0 && t.force_y == 0.0 && t.force_z == 0.0) {
                 t.knows = 0.0;
                 t.knows_y = 0.0;
