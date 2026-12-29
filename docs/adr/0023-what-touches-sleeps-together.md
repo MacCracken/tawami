@@ -21,7 +21,7 @@ Most cloth in a game lies or hangs still most of the time, and it costs as much 
 
 ## Consequences
 
-- **Positive** — A world of 1,024 points that lie on a floor takes 12.3 ms for a frame awake, and 0.003 asleep. A sleeper beside a cloth that swings costs nothing that could be measured, touching each other included: 19.3 against 19.0 ms without it, in the middle of noise.
+- **Positive** — A world of 1,024 points that lie on a floor takes 12.3 ms for a frame awake (2.9 since [ADR 0026](0026-four-at-a-time-in-machine-code.md)), and 0.003 asleep. A sleeper beside a cloth that swings costs nothing that could be measured, touching each other included: 19.3 against 19.0 ms without it, in the middle of noise.
 - **Positive** — One that is awake moves with the same bits, whether somebody else sleeps or not, as long as they don't meet.
 - **Positive** — `tawami_unrest`, `tawami_pressure` and `tawami_energy` say the same of a sleeper as before it fell asleep.
 - **Negative** — A cloth that hangs over something and trembles by more than `far` doesn't sleep. With 20 small steps some wrinkled cloths go on by centimetres ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)). More small steps help, `tawami_rest`, or a larger `far`.

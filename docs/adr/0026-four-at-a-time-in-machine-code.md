@@ -23,13 +23,13 @@ The work itself is slow. The compiler keeps every number in memory between two o
 
 ## Consequences
 
-- **Positive** — A frame takes a fifth to a third of the instructions that it took, and with one thread a third of the time ([speed](../development/state.md#speed)). It counts most where a game has only one or two cores for cloth.
-- **Positive** — The bits are those of the loops in Cyrius: in 80,000 fours of random contacts, 60 searches, and 1,230 random worlds that the fuzzers move both ways. A processor without AVX2 comes to the same as well: the gate has one in qemu, and a Celeron with Windows was tried. In one strip, without rounds, ten scenes still have the bits of 0.1.0.
+- **Positive** — A frame takes a fifth to a third of the instructions that it took. With one thread it takes a fifth to a quarter of the time, and with eight 3.2 to 3.7 ms where cloth touches cloth, in place of 9 ([speed](../development/state.md#speed)). It counts most where a game has only one or two cores for cloth.
+- **Positive** — The bits are those of the loops in Cyrius: in 80,000 fours of random contacts, 60 searches, and 1,230 random worlds that the fuzzers move both ways, every second body in them upright ([note 016](../architecture/016-what-a-kernel-counts-on.md) says why). A processor without AVX2 comes to the same as well: the gate has one in qemu, and a Celeron with Windows was tried. In one strip, without rounds, ten scenes still have the bits of 0.1.0.
 - **Negative** — `src/fours.cyr` is 1.1 MB of numbers for 73 kernels, 160 KB of machine code, by which a program with tawami grows. A kernel can't be debugged in Cyrius.
 - **Negative** — A kernel knows where the fields of a record are. Whoever changes `TawamiSpring`, `TawamiBend`, `TawamiTwist`, `TawamiPatch`, `TawamiPair`, `TawamiHold`, `TawamiClose`, `TawamiLow` or `TawamiTile` changes `scripts/fours.py` as well ([note 016](../architecture/016-what-a-kernel-counts-on.md)).
 - **Negative** — aarch64 gains nothing yet. The same script could write NEON for it, two numbers at a time.
 - **Negative** — The rules of a seam stand in another order, and that costs a little: a cloth of 32 × 32 points that hangs by its edge is 1.70 mm from its exact place while it hasn't learned, and was 1.59. How much too long its threads are is the same, 17.0 parts in a thousand and 17.1. In wrinkles there is no difference to be seen.
-- **Neutral** — For that reason, and because holds on bodies are sorted by bodies, worlds of more than one strip end at other last digits than before. Of 368 random scenes with contact 350 come to rest, and 355 did: as much as earlier orders differed among each other.
+- **Neutral** — For that reason, and because holds on bodies are sorted by bodies, worlds of more than one strip end at other last digits than before. Of 368 random scenes with contact 355 come to rest, as many as before.
 
 ## Alternatives considered
 

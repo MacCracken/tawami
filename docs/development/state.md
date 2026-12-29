@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.2.0**, 2026-12-29: M3, real fabrics in real time, but for the time where cloth touches cloth ([roadmap](roadmap.md)). Before it, on the same day, 0.1.0 with M1 and M2.
+**0.2.0**, 2026-12-29: M3, real fabrics in real time ([roadmap](roadmap.md)). Before it, on the same day, 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -29,12 +29,12 @@
 - **The hottest loops are in machine code** for x86-64 with AVX2, written by a script, with the same bits as the loops in Cyrius ([ADR 0026](../adr/0026-four-at-a-time-in-machine-code.md)).
 - **Known limits**: a cloth that hangs out from between two bodies with 0.1 mm of play or less doesn't come to rest ([note 015](../architecture/015-how-far-a-drape-can-be-foretold.md)). With too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
   In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
-  With contact, `tawami_rest` doesn't always get there: of 368 random scenes 350 did (352 in 0.1.0), and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes most of a minute for the stool's cloth of 45 × 45 points. When the world moves on
+  With contact, `tawami_rest` doesn't always get there: of 368 random scenes 355 did (352 in 0.1.0), and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes most of a minute for the stool's cloth of 45 × 45 points. When the world moves on
   after it, a cloth on a body creeps by some thousandths of a millimetre in half a second. Light, tight strings need more small steps than others once they have learned, and stiff, fine strips many more ([note 011](../architecture/011-a-known-force-can-build-up.md)). What moves more than 3 cm in a small step may dip into a body for a moment. So may the middle of a long thread that moves half a centimetre in a small step, over an edge or between two bodies: in 5 of 623 random worlds by 0.1 to 1.8 mm, for some frames; its points stay outside. Of 23 cloths on a body with 40 small steps in a frame, one still trembles by 16 thousandths of a millimetre in a second; 18 don't move at all
   ([note 010](../architecture/010-rubbing-needs-a-memory.md)). In a heap or a stack of many layers a few millinewtons are left, and it creeps by up to a tenth of a millimetre in a second; with 80 it is a few thousandths. Cloths that are sewn together by springs without a length push each other apart at the seam. A knot that is pulled very tight may stay pressed flat ([note 013](../architecture/013-one-knot-says-nothing.md)). No part of a cloth shelters another from the wind, the air has no mass, and how often a flag flaps hasn't been compared with a real one ([ADR 0021](../adr/0021-the-air-meets-plates.md)). In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
 - **Next is 0.3.0**, soft solids. Its first phase is 4.1, and it waits for the maintainer's word.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
-- **Open, for the maintainer**: whether the time where cloth touches cloth, 9 to 11 ms in place of 4, is worth another phase, and when ([speed](#speed)); whether grains for games become points of this library
+- **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -44,7 +44,7 @@
 
 ## Tests
 
-- 31 suites with 915 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 535 numbers, is the same on all of them to
+- 32 suites with 1,165 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 548 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -56,43 +56,45 @@
 - the search: a block of tiles never claims more than is true in 600 shapes, and in 400 small steps nothing is nearer than the last search says, with all pairs asked (`tests/tiles.tcyr`)
 - sleeping: a pendulum falls asleep between two times that a formula gives, what wakes whom, and a pile presses on the floor with its weight while it sleeps (`tests/nap.tcyr`)
 - the fabrics: their numbers against the paper's tables, worked out by another program, and a cloth of each in the cantilever test, a pull and a shear (`tests/fabric.tcyr`); a round piece in a drape tester, against the formula of a plate and a real one (`tests/drape-tester.tcyr`)
-- several threads (`tests/threads.tcyr`): every task is done once, what is done at once has no point in common, and four scenes agree in every word with 1, 2, 4, 8 and changing threads
-- eight fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, the second time by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
+- several threads (`tests/threads.tcyr`): every task is done once, what is done at once has no point in common, and five scenes agree in every word with 1, 2, 4, 8 and changing threads, and without kernels
+- the kernels (`tests/fours.tcyr`): contacts, looks and searches with random numbers, with them and without, to the last bit
+- eight fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, of which 2 are not reached, and more would be an error
 - the eighth: 30 random rooms in which cloths and ropes fall asleep, are touched and pushed, and wake (`tests/nap.fcyr`): who hangs together sleeps together, a sleeper doesn't move by a bit, nothing passes through anything, and several threads give the same bits
 - eight examples with the output they must print
-- `bash scripts/gates.sh` runs all of it in about two minutes
+- four examples on an emulated processor without AVX2 (qemu)
+- `bash scripts/gates.sh` runs all of it in some three minutes
 
 ## Speed
 
-The middle frame of a run, on a Ryzen 7 5800H with eight cores, measured on 2026-12-29 in moments when at most 1.6 of its 16 hardware threads had other work:
+The middle frame of a run, on a Ryzen 7 5800H with eight cores, measured on 2026-12-29 in moments when one of its 16 hardware threads had other work, and never more than 2.5:
 
 | A frame of 20 small steps, ms | 0.1.0 | 1 thread | 2 | 4 | 8 |
 |---|---|---|---|---|---|
-| a cloth of 32 × 32 points in the air | 9.0 | 7.2 | 3.9 | 2.0 | 1.1 |
-| the same, once it has learned | 17.6 | 12.2 | 6.6 | 3.5 | 1.9 |
-| one of 64 × 64 in the air | 36.7 | 30.2 | 15.9 | 8.3 | 4.3 |
-| 32 × 32, falling over a round table | 23.2 | 17.1 | 9.7 | 5.9 | 4.8 |
-| 32 × 32 on that table, still swinging, learned | 30.0 | 20.8 | 11.6 | 6.7 | 4.3 |
-| the same, and it touches itself | 85.7 | 33.3 | 18.2 | 10.5 | 8.8 |
-| 32 × 32, falling over the table and touching itself | 121.2 | 34.9 | 19.1 | 11.5 | 9.2 |
-| two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 44.6 | 25.0 | 14.8 | 11.3 |
-| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 95.8 | 54.3 | 32.2 | 25.3 |
+| a cloth of 32 × 32 points in the air | 9.0 | 1.5 | 0.8 | 0.5 | 0.4 |
+| the same, once it has learned | 17.6 | 2.4 | 1.3 | 0.8 | 0.6 |
+| one of 64 × 64 in the air | 36.7 | 5.8 | 3.1 | 1.7 | 1.2 |
+| 32 × 32, falling over a round table | 23.2 | 4.2 | 2.8 | 2.0 | 1.9 |
+| 32 × 32 on that table, still swinging, learned | 30.0 | 4.6 | 3.0 | 2.1 | 1.9 |
+| the same, and it touches itself | 85.7 | 8.7 | 5.3 | 3.7 | 3.2 |
+| 32 × 32, falling over the table and touching itself | 121.2 | 9.6 | 5.6 | 4.2 | 3.7 |
+| two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 9.7 | 6.7 | 4.9 | 5.1 |
+| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 23.2 | 13.4 | 9.2 | 7.7 |
 
-The three rows in which a cloth touches itself were measured again in the evening, after the tiles ([ADR 0024](../adr/0024-tiles-say-who-is-near.md)). The machine was less quiet then: a program of the morning took up to half as long again with eight threads as it had.
+The goal of 0.2.0 was 4 ms for 1,024 points with eight threads, contact included. **It is met**: 0.4 to 0.6 ms in the air, 1.9 on a body, and 3.2 to 3.7 where the cloth touches itself as well. Before the kernels ([ADR 0026](../adr/0026-four-at-a-time-in-machine-code.md)) it was 9 ms there. Without AVX2, and on aarch64, one thread takes some four to five times as long as here.
 
-The goal of 0.2.0 is 4 ms for 1,024 points with eight threads, contact included. **In the air it is met, with bodies nearly, at 4.3 to 4.8 ms, and where cloth touches cloth it is not**, at 9 to 11 ms. With one thread the search was more than half of the time there and is about a third now. With eight, a fifth of the time is work that only one thread does, and much of the rest is waiting between some 2,000 jobs in a frame.
+It isn't met by every scene. Where two cloths lie flat on each other, each point has some four contacts, and 512 points take 5 ms. More than four threads bring nothing there: a round of contacts is too short to share. Where a cloth falls and touches itself, eight threads are 2.6 times as fast as one, as a quarter of the time is work for one thread only.
 What could still help:
-- **Fewer rounds of contacts**: 26 to 44, each with a wait of 0.6 µs or more, twice in a small step.
-- **Larger tasks where cloths lie on each other**: there nothing is smooth, and the contacts themselves are the work.
+- **Rounds of contacts that are longer, or fewer**: there are 26 to 44, twice in a small step.
+- **NEON for aarch64**, which the same script could write.
 - **Fewer small steps where little happens.** It would change what comes out, and needs a rule with a stated mistake.
 
 A world of 1,024 points that sleep takes 3 µs for a frame.
 
 Wind adds some 5 ms to a frame of 32 × 32 points for one thread, and 0.8 for eight, measured with a load of 7.
 
-A cloth of 32 × 32 points has 3,906 springs, 1,920 bends and 961 twists. A rope of 1,000 links takes 1.0 ms, with any number of threads, as it is one strip. `cyrius bench tests` has most of these scenes. **More threads than there are free cores make it slower**: with a load of 20 the cloth on the table took 29 ms with one thread
+A cloth of 32 × 32 points has 3,906 springs, 1,920 bends and 961 twists. A rope of 1,000 links takes 0.7 ms, with any number of threads, as it is one strip. `cyrius bench tests` has most of these scenes. **More threads than there are free cores make it slower**: before the kernels, with a load of 20, the cloth on the table took 29 ms with one thread
 and 97 with eight.
 
 In a turn of `tawami_rest` the stiffness is added up and decomposed at least once. In ms, with 4 to 10 of the 16 hardware threads busy with other work:

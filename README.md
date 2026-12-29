@@ -4,7 +4,7 @@
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
 > **Status: 0.2.0, real fabrics.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. A
-> cloth of 1,024 points takes 1 to 5 ms for a frame with eight threads, and 9 to 11 where cloth touches cloth ([speed](docs/development/state.md#speed)). Soft solids come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Soft solids come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 

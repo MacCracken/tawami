@@ -6,7 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.2.0] - 2026-12-29
 
-Real fabrics, wind, several threads, and sleep. Of the goal for this release, 4 ms for a frame of 1,024 points with eight threads, one part is missing: it holds in the air and nearly on a body, at 4.3 to 4.8 ms, but where cloth touches cloth it takes 9 to 11.
+Real fabrics, wind, several threads, and sleep. The goal for this release was a frame of 1,024 points in 4 ms with eight threads, contact included. It takes 0.4 to 0.6 ms in the air, 1.9 on a body, and 3.2 to 3.7 where the cloth touches itself as well.
 
 ### Added
 - **Measured fabrics** (`tawami_fabric`, `tawami_fabric_thick`, `tawami_fabric_text`, `tawami_fabrics`): nine woven ones, from a polyester of 84 g/m² to one of 367, with mass, stretch along both threads, shear, bending and thickness ([guide](docs/guides/fabrics.md)). All are from one paper under CC BY 4.0, Petrak and others,
@@ -14,7 +14,7 @@ Real fabrics, wind, several threads, and sleep. Of the goal for this release, 4 
 - **The first comparison with real cloth**: all nine in a drape tester (`programs/drape.cyr`), beside the coefficients that the paper measured. They are off by 0.05 in the mean, where the fabrics reach from 0.22 to 0.65, and by 0.16 at worst ([note 015](docs/architecture/015-how-far-a-drape-can-be-foretold.md)).
 - **Kernels**: the hottest loops do four things at a time, in machine code for x86-64 with AVX2, and give the same bits as the loops in Cyrius, which run everywhere else ([ADR 0026](docs/adr/0026-four-at-a-time-in-machine-code.md)). `scripts/fours.py` writes them from a form that can be read. See *Performance*.
 - **What doesn't move costs nothing** (`tawami_sleep`, `tawami_asleep`): what has stayed within a millimetre, or as much as you say, for a second falls asleep with all that hangs on it and touches it. It wakes when something touches it, or something is done to it or to the world ([ADR 0023](docs/adr/0023-what-touches-sleeps-together.md)). A frame of 1,024 points on a floor takes
-  12.3 ms awake and 0.003 asleep. Nothing sleeps unless you ask for it.
+  2.9 ms awake and 0.003 asleep. Nothing sleeps unless you ask for it.
 - **`tawami_rest` works on several threads**, and faster on one ([ADR 0022](docs/adr/0022-packs-for-the-last-calculation.md)). Its decomposition goes in packs along a tree, four numbers at a time where the processor has AVX2. See *Performance*.
 - **Wind, and air** (`tawami_air`, `tawami_wind`, `tawami_wind_at`, `tawami_still_air`): the air presses on every face as on a flat plate at that angle, by Hoerner's law, and on every rope as on a cylinder, and rubs along both ([ADR 0021](docs/adr/0021-the-air-meets-plates.md)). Still air slows what falls. The wind may be another one at each height, and
   [pavan](https://github.com/MacCracken/pavan) has it over grass, towns and the sea ([guide](docs/guides/wind.md)). `tawami_unrest` counts the wind, and `tawami_rest` finds the resting place in it. Without `tawami_air` there is none, and nothing changes.
@@ -34,19 +34,19 @@ Real fabrics, wind, several threads, and sleep. Of the goal for this release, 4 
 - The knot in `tests/knot.tcyr` that has to keep its 3 mm is pulled a little less tight. As it was, 0.1.0 leaves 6 of 24 such knots pressed flat, and the new order 5 ([note 013](docs/architecture/013-one-knot-says-nothing.md)). None goes through itself.
 
 ### Performance
-The middle frame of a run, on a quiet machine with a Ryzen 7 5800H, which has eight cores. What one thread gains comes from tighter loops and the new search. It was held against 0.1.0 bit by bit, before the order changed ([note 013](docs/architecture/013-one-knot-says-nothing.md)).
+The middle frame of a run, on a quiet machine with a Ryzen 7 5800H, which has eight cores and AVX2. What one thread gains comes from kernels, tighter loops and the new search. Without AVX2, and on aarch64, one thread takes some four to five times as long as here.
 
 | A frame of 20 small steps, ms | 0.1.0 | 1 thread | 2 | 4 | 8 |
 |---|---|---|---|---|---|
-| a cloth of 32 × 32 points in the air | 9.0 | 7.2 | 3.9 | 2.0 | 1.1 |
-| the same, once it has learned | 17.6 | 12.2 | 6.6 | 3.5 | 1.9 |
-| one of 64 × 64 in the air | 36.7 | 30.2 | 15.9 | 8.3 | 4.3 |
-| 32 × 32, falling over a round table | 23.2 | 17.1 | 9.7 | 5.9 | 4.8 |
-| 32 × 32 on that table, still swinging, learned | 30.0 | 20.8 | 11.6 | 6.7 | 4.3 |
-| the same, and it touches itself | 85.7 | 33.3 | 18.2 | 10.5 | 8.8 |
-| 32 × 32, falling over the table and touching itself | 121.2 | 34.9 | 19.1 | 11.5 | 9.2 |
-| two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 44.6 | 25.0 | 14.8 | 11.3 |
-| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 95.8 | 54.3 | 32.2 | 25.3 |
+| a cloth of 32 × 32 points in the air | 9.0 | 1.5 | 0.8 | 0.5 | 0.4 |
+| the same, once it has learned | 17.6 | 2.4 | 1.3 | 0.8 | 0.6 |
+| one of 64 × 64 in the air | 36.7 | 5.8 | 3.1 | 1.7 | 1.2 |
+| 32 × 32, falling over a round table | 23.2 | 4.2 | 2.8 | 2.0 | 1.9 |
+| 32 × 32 on that table, still swinging, learned | 30.0 | 4.6 | 3.0 | 2.1 | 1.9 |
+| the same, and it touches itself | 85.7 | 8.7 | 5.3 | 3.7 | 3.2 |
+| 32 × 32, falling over the table and touching itself | 121.2 | 9.6 | 5.6 | 4.2 | 3.7 |
+| two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 9.7 | 6.7 | 4.9 | 5.1 |
+| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 23.2 | 13.4 | 9.2 | 7.7 |
 
 `tawami_rest`, with 4 to 10 of the 16 hardware threads busy with other work:
 
