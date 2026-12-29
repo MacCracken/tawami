@@ -533,6 +533,64 @@ and that turned round, four times each, `to`, the bytes of the row of each body 
     return k.finish()
 
 
+def dip():
+    k = Loop('_tawami_dip_fours', """
+_tawami_next_dip_ones, for four pairs with a body at a time, from `from` on: where the first four begin of which one may
+have dipped in, or `to`, where they end. desk: how far something has to move to be asked, what counts as flat, that turned
+round, minus how deep one may be, and -0, four times each; then `to`, the bytes of the row of each body in `felts`, these,
+and a bit for each of the four that may.""",
+             ('from', 'place', 'was', 'desk'), ('still', 'flat', 'up', 'deep', 'sign'), ('wide', 'felts', 'which'), 4 * 56)
+    alike = None                                   # where all points of all four have the same way out
+    for i, r in enumerate(RECORDS):
+        k.raw(f'mov {r}, [rsi+{56 * i + 8}]')
+        k.raw(f'imul {r}, {k.word("wide")}')
+        k.raw(f'add {r}, {k.word("felts")}')
+        k.raw(f'mov rax, [rsi+{56 * i + 16}]')
+        k.raw('shl rax, 5')
+        first = k.load(f'[{r}+rax]')
+        for field in (24, 32):
+            k.raw(f'mov rax, [rsi+{56 * i + field}]')
+            k.raw('shl rax, 5')
+            same = k.node(f'vcmppd {{0}}, {{1}}, [{r}+rax], 0', [first], True)
+            alike = same if alike is None else alike & same
+    k.node('vmovmskpd eax, {1}', [alike])
+    k.raw('and eax, 7')
+    k.raw('cmp eax, 7')
+    k.raw('je 8f')
+    p, f, steps = [], [], []
+    for field in (16, 24, 32):
+        now, then, felt = [], [], []
+        for i, r in enumerate(RECORDS):
+            k.raw(f'mov rax, [rsi+{56 * i + field}]')
+            k.raw('shl rax, 5')
+            now.append(k.load('[rdi+rax]'))
+            then.append(k.load('[rcx+rax]'))
+            felt.append(k.load(f'[{r}+rax]'))
+        a, q = k.turn(*now, want=3), k.turn(*then)
+        n = k.turn(*felt)
+        far = [k.without(a[i] - q[i], k.sign) for i in range(3)]
+        steps.append(far[0] + far[1] + far[2])
+        p.append(a + [q[3]])
+        f.append(n[:3] + [n[3] - q[3]])
+    (a, b, c), (fa, fb, fc) = p, f
+    x = [b[i] - a[i] for i in range(4)]
+    u = [c[i] - a[i] for i in range(4)]
+    v = [u[i] - x[i] for i in range(4)]
+    # As in `sag`. How thick it is counts along the way as well.
+    ab, ac, bc = k.dot(fa, x) - x[3], k.dot(fa, u) - u[3], k.dot(fb, v) - v[3]
+    ba, ca, cb = k.dot(fb, x) - x[3], k.dot(fc, u) - u[3], k.dot(fc, v) - v[3]
+    near = (fa[3] <= k.deep) | (fa[3] + ab <= k.deep) | (fa[3] + ac <= k.deep)
+    near = near & ((fb[3] <= k.deep) | (fb[3] - ba <= k.deep) | (fb[3] + bc <= k.deep))
+    near = near & ((fc[3] <= k.deep) | (fc[3] - ca <= k.deep) | (fc[3] - cb <= k.deep))
+    falls = ((ab < k.flat) | (ac < k.flat)) & ((ba > k.up) | (bc < k.flat)) & ((ca > k.up) | (cb > k.up))
+    moves = k.more(k.more(steps[0], steps[1]), steps[2]) > k.still
+    k.node('vmovmskpd eax, {1}', [moves & near & falls])
+    k.raw(f'mov {k.word("which")}, rax')
+    k.raw('test eax, eax')
+    k.raw('jnz 9f')
+    return k.finish()
+
+
 def tile(name, about, numbers, words, does):
     """A loop over tiles of 3 x 3 points of cloth, one after the other. It stops at another one."""
     k = Loop(name, about, ('from', 'row', 'searched', 'desk'), ('zero', 'ninth', 'sixth', 'one') + numbers, words, 352)
@@ -1160,11 +1218,12 @@ class Lows(Closes):
         return [k.middle[q] + x * k.a[q] + y * k.b[q] + z * k.c[q] for q in range(3)]
 
 
-def lie(shape, faces, now):
+def lie(shape, faces, now, soon=False):
+    """soon: the search ends as soon as it is certain that no place is as near as `far`."""
     kind = 'faces' if faces else 'threads'
-    name = f'_tawami_lie_{kind}_{shape}' + ('_now' if now else '')
+    name = f'_tawami_lie_{kind}_{shape}' + ('_soon' if soon else '_now' if now else '')
     k = Lows(name, f"""
-_tawami_lie for fours of {kind} near a {'ball or a capsule' if shape == 'round' else shape}{', where the points are now, whatever they felt before' if now else ''}.""", shape)
+_tawami_lie for fours of {kind} near a {'ball or a capsule' if shape == 'round' else shape}{', where the points are now, whatever they felt before' if now else ''}{', and only if it is as near as `far` has it' if soon else ''}.""", shape)
     ends = range(3 if faces else 2)
     *ids, far = k.fields(0)
     p = [k.rows(8 * i, want=3) for i in ends]
@@ -1198,6 +1257,7 @@ _tawami_lie for fours of {kind} near a {'ball or a capsule' if shape == 'round' 
         start, to = k.slot(k.zero), k.slot(k.one)
         once, twice = k.slot(k.zero), k.slot(k.zero)     # which end has moved last
         good, live = k.slot(good), k.slot(good)
+        if soon: first, last = k.slot(f[0][3] - ka), k.slot(f[1][3] - keep[1])        # how far both ends are
         k.raw('xor r8d, r8d')
         k.raw('xor r9d, r9d')
         k.label('20')
@@ -1211,7 +1271,7 @@ _tawami_lie for fours of {kind} near a {'ball or a capsule' if shape == 'round' 
         x = start - wl * (to - start) / (wh - wl)
         fine = k.without((x > start) & (x < to), k.same_word(third, k.two))
         x = k.pick(fine, x, k.half * (start + to))
-        g, _ = k.gap([a[i] + x * e[i] for i in range(3)])
+        g, away = k.gap([a[i] + x * e[i] for i in range(3)])
         slope = k.dot(g, e) - more
         falls = moves & (slope < k.zero)
         rises = k.without(moves, falls)
@@ -1221,6 +1281,16 @@ _tawami_lie for fours of {kind} near a {'ball or a capsule' if shape == 'round' 
                (once, k.pick(moves, falls, once)), (twice, k.pick(moves, rises, twice)),
                (live, k.without(moves, k.size(slope) <= k.twelve * long))]
         new += [(m[i], k.pick(falls, g[i], m[i])) for i in range(3)] + [(n[i], k.pick(rises, g[i], n[i])) for i in range(3)]
+        if soon:
+            # Where the straight lines that touch the distance at both ends of what is left cross, it is nearest at most.
+            away = away - ka - x * more
+            ends = k.pick(falls, x, start), k.pick(rises, x, to)
+            begins, stops = k.pick(falls, away, first), k.pick(rises, away, last)
+            down, up = k.pick(falls, slope, low), k.pick(rises, slope, high)
+            cross = (stops - begins - up * (ends[1] - ends[0])) / (down - up)
+            never = moves & (begins + down * cross > far)
+            new = [(at, k.without(v, never) if at is live else v) for at, v in new]
+            new += [(first, begins), (last, stops), (good, k.without(good, never))]
         for at, v in new: k.store(at.at, v)
         k.raw('inc r8d')
         k.raw('inc r9d')
@@ -1998,11 +2068,12 @@ one at `from`. desk: most, four times, `to`, `out`, and that number.""",
         mov [rdx+40], r9""", 64)
 
 
-KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag,
+KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag, dip,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
            lambda: look(0), lambda: look(1), lambda: near(0), lambda: near(1), ask, short, spread, copy, tile_near, scan, broken) + tuple(
     (lambda s=s, f=f, n=n: lie(s, f, n)) for s in ('disc', 'round', 'box') for f in (0, 1) for n in (0, 1)) + tuple(
+    (lambda s=s: lie(s, 0, 1, True)) for s in ('disc', 'round', 'box')) + tuple(
     (lambda s=s, n=n: hold(s, n)) for s in ('disc', 'round', 'box') for n in (0, 1)) + tuple(
     (lambda s=s: hold_again(s)) for s in ('disc', 'round', 'box')) + tuple(
     (lambda s=s: feel(s)) for s in ('floor', 'disc', 'round', 'box')) + (

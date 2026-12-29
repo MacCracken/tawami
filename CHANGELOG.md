@@ -4,6 +4,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Threads and faces get no deeper than 0.01 mm into a body, at any speed** ([ADR 0027](docs/adr/0027-nothing-dips-in.md)). In 14 of 1,706 random worlds the middle of a fast thread, or of a face, was 0.1 to 2.5 mm deep, over an edge or between two bodies, for two frames on the average. In 0.1.0 as well. Now everybody is looked at again at the end of a small step, and what has dipped in comes out before the next one.
+
+### Changed
+- Worlds in which that happens move by other digits than in 0.2.0. All others keep their bits.
+- A frame takes 9 to 20 % more instructions where cloth lies on something, for that look at the end of each small step. In the air it takes as many as before.
+
+### Added
+- `tests/dips.tcyr`: threads and faces that are flung at a box, a ball, a disc and into a gap, and how deep they get, by plain formulas.
+
 ## [0.2.0] - 2026-12-29
 
 Real fabrics, wind, several threads, and sleep. The goal for this release was a frame of 1,024 points in 4 ms with eight threads, contact included. It takes 0.4 to 0.6 ms in the air, 1.9 on a body, and 3.2 to 3.7 where the cloth touches itself as well.

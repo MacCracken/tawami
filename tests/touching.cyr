@@ -1,5 +1,5 @@
 # touching.cyr — random worlds with bodies, for the fuzzers touch and crowd: what is outside stays outside, points at
-# any speed, threads and faces nearly always (see `touching`), and no body gives energy.
+# any speed, threads and faces but for a hundredth of a millimetre, and no body gives energy.
 
 include "src/lib.cyr"
 include "tests/random.cyr"
@@ -16,25 +16,12 @@ fn lively(w: *TawamiWorld): f64 {
     return e;
 }
 
-# How fast the fastest point is, in m/s.
-fn fastest(w: *TawamiWorld): f64 {
-    var most: f64 = 0.0;
-    for (var i = 0; i < tawami_points(w); i = i + 1) {
-        var v: *f64 = _tawami_row(_tawami_speed(w), i);
-        most = _tawami_more(most, f64_sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
-    }
-    return most;
-}
-
 # Random worlds of ropes, cloths and bodies; each: 1 when they touch each other as well (src/close.cyr). Those that
 # begin outside of all bodies are moved for a second, twice from the same start, first without kernels and then with
-# them and by several threads, and stay outside: points always; threads and faces but for a tenth of a millimetre,
-# unless something moved more than 3 cm in a small step, or in one world of 100. There a long thread that is fast, over
-# an edge or between two bodies, dips in between its ends for some frames, but never by 3 mm. They win no energy. Of the
-# others, one in eight is moved, too. Returns how many began outside.
+# them and by several threads, and stay outside: points always, threads and faces but for a hundredth of a millimetre
+# (src/dips.cyr). They win no energy. Of the others, one in eight is moved, too. Returns how many began outside.
 fn touching(worlds, each): i64 {
     var outside = 0;
-    var dipped = 0;
     for (var turn = 0; turn < worlds; turn = turn + 1) {
         var w: TawamiWorld;
         var from = seed;
@@ -52,19 +39,14 @@ fn touching(worlds, each): i64 {
                 continue;
             }
             var most: f64 = tawami_energy(&w);
-            var slow = clear;
-            var dips = 0;
             for (var i = 0; i < 60; i = i + 1) {
                 tawami_frame(&w);
                 if (clear == 1 && lively(&w) > most + 0.000001 * (1.0 + f64_abs(most))) {
                     broken("energy from a body", turn);
                 }
                 if (clear == 1 && deepest(&w) > 0.000001) { broken("a point got into a body", turn); }
-                if (fastest(&w) * w.small > 0.03) { slow = 0; }
-                if (slow == 1 && again == 0 && i % 3 == 0) {
-                    var deep: f64 = deepest_patch(&w, 8);
-                    if (deep > 0.0001) { dips = 1; }
-                    if (deep > 0.003) { broken("a thread or a face got into a body", turn); }
+                if (clear == 1 && again == 0 && i % 3 == 0 && deepest_patch(&w, 8) > 0.0000101) {
+                    broken("a thread or a face got into a body", turn);
                 }
             }
             if (turn % 3 == 0) {
@@ -74,11 +56,7 @@ fn touching(worlds, each): i64 {
             if (tawami_error(&w) == TAWAMI_ERR_NONE && f64_is_finite(tawami_unrest(&w)) == 0) {
                 broken("unrest is no number", turn);
             }
-            if (again == 0) {
-                outside = outside + clear;
-                dipped = dipped + dips;
-                if (100 * dipped > worlds) { broken("threads or faces got into a body too often", turn); }
-            }
+            if (again == 0) { outside = outside + clear; }
             if (again == 1 && digest(&w) != sum) { broken("the same world moved in another way", turn); }
             sum = digest(&w);
             tawami_drop(&w);

@@ -47,3 +47,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0024](0024-tiles-say-who-is-near.md) | Tiles say who is near whom, and for how long | — |
 | [0025](0025-each-number-from-the-right-instrument.md) | Nine fabrics from one paper, each number from the instrument that measures what it means | D7 |
 | [0026](0026-four-at-a-time-in-machine-code.md) | The hottest loops do four things at a time, in machine code | D8 |
+| [0027](0027-nothing-dips-in.md) | At the end of a small step nothing is deeper in a body than it was | — |

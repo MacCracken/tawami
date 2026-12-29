@@ -215,6 +215,7 @@ const _TAWAMI_AHEAD_UNMARKED = 1;
 const _TAWAMI_AHEAD_STARTED = 2;
 const _TAWAMI_AHEAD_STIRRED = 4;
 const _TAWAMI_AHEAD_FELT = 8;
+const _TAWAMI_AHEAD_NEXT = 16;
 
 fn _tawami_fall_unmark(w: *TawamiWorld, about, k): i64 {
     _tawami_fall(w, about, k);
@@ -224,8 +225,12 @@ fn _tawami_remember_start(w: *TawamiWorld, about, k): i64 {
     _tawami_touch_remember(w, about, k);
     return _tawami_start_some(w, about, k);
 }
-fn _tawami_touch_stir(w: *TawamiWorld, about, k): i64 {
+fn _tawami_touch_feel(w: *TawamiWorld, about, k): i64 {
     _tawami_touch(w, about, k);
+    return _tawami_feel_some(w, 1, k);
+}
+fn _tawami_touch_stir(w: *TawamiWorld, about, k): i64 {
+    _tawami_touch_feel(w, about, k);
     return _tawami_stirred_all(w, about, k);
 }
 fn _tawami_speed_feel(w: *TawamiWorld, about, k): i64 {
@@ -294,6 +299,27 @@ fn _tawami_all_there(w: *TawamiWorld): i64 {
     return 1;
 }
 
+# At the end of a small step: nothing is deeper in a body than it was, and nothing has passed through anything. What
+# puts the one right may break the other, so they take turns, and the second has the last word. touch: 1 when there
+# are bodies. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
+    if (touch == 1 && _tawami_out_again(w) < 0) { return 0; }
+    if (w.each == 0) { return 1; }
+    var moved = 1;
+    for (var turn = 0; turn < 5 && moved > 0; turn = turn + 1) {
+        moved = _tawami_apart_again(w);
+        if (moved < 0) { return 0; }
+        if (moved == 0) { break; }
+        _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
+        if (touch == 0 || turn == 4) { break; }
+        moved = _tawami_out_again(w);
+        if (moved < 0) { return 0; }
+    }
+    _tawami_close_end(w);
+    return 1;
+}
+
 # `count` small steps with a drag, and a rate of learning for each second. An error code.
 fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (tawami_points(w) == 0) { w.done = w.done + count; return TAWAMI_ERR_NONE; }
@@ -356,10 +382,22 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (w.each == 1) { _tawami_part(w, 1); }
         if (touch == 1) {
             if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-            _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, _TAWAMI_AHEAD_STIRRED, w.each);
+            if (w.each == 1) {
+                var both = _TAWAMI_AHEAD_STIRRED | _TAWAMI_AHEAD_NEXT;
+                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, both, 1);
+            } else {
+                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_feel, _TAWAMI_AHEAD_NEXT, 1);
+            }
         }
-        if (w.each == 1 && _tawami_apart_again(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_for_two(w, &_tawami_speed_up, &_tawami_speed_feel, _TAWAMI_AHEAD_FELT, touch == 1 && i + 1 < count);
+        if (_tawami_put_right(w, touch) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        if (touch == 1 && w.nappers == 0 && _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT) == 1) {
+            _tawami_for_points(w, &_tawami_speed_up, 0);
+            _tawami_buf_swap(_tawami_felts(w), _tawami_nexts(w));            # that is what they feel now
+            w.ahead = w.ahead | _TAWAMI_AHEAD_FELT;
+        } else {
+            _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
+            _tawami_for_two(w, &_tawami_speed_up, &_tawami_speed_feel, _TAWAMI_AHEAD_FELT, touch == 1 && i + 1 < count);
+        }
     }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }

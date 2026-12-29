@@ -1,0 +1,357 @@
+# dips.cyr — at the end of a small step nothing is deeper in a body than at its beginning.
+#
+# Threads and faces meet the bodies before the springs and after them (src/skin.cyr), and the points come last. That
+# is enough for nearly all of them, but not for a long thread that is fast. It may turn so far that another place on it
+# gets into the body. A point that is put out of a body leaves the place beside it in there. And between two bodies,
+# what one of them does the other undoes. So at the end somebody looks. What has dipped in is stopped once more, and
+# its points after it, until nothing is left to be done. What several turns can't put right stops on its way.
+
+# How deep a thread or a face may be in a body at the end of a small step, if it wasn't at the beginning, in metres.
+#inline
+fn _tawami_dip(): f64 { return 0.00001; }
+
+# How far a point of it has to have moved for that to be asked, in metres. What is slower is held where it was.
+#inline
+fn _tawami_still(): f64 { return 0.000001; }
+
+# How many turns there are before something has to stop on its way.
+const _TAWAMI_DIP_TURNS = 12;
+
+# The first pair from `r` on, of `left` pairs, whose patch may have dipped into its body: how many are left from there
+# on. As in _tawami_next_sag_ones: the straight line that touches the distance at a point is never above it, so it has
+# to come deep enough, from each of the points, and to fall. What they feel where they are now is in `nexts`.
+fn _tawami_next_dip_ones(w: *TawamiWorld, r: *TawamiPair, left): i64 {
+    var flat: f64 = -0.00000001;
+    var deep: f64 = -_tawami_dip();
+    var place = _tawami_row(_tawami_place(w), 0) + 0;
+    var was = _tawami_row(_tawami_was(w), 0) + 0;
+    var nexts: *TawamiBuf = _tawami_nexts(w);
+    while (left > 0) {
+        if (_tawami_come_of(w, r) > _tawami_still()) {
+            var feel = nexts.ptr + r.body * w.wide * _TAWAMI_ROW;
+            var a: *TawamiFour = _tawami_fours(place + (r.a << 5));
+            var b: *TawamiFour = _tawami_fours(place + (r.b << 5));
+            var c: *TawamiFour = _tawami_fours(place + (r.c << 5));
+            var qa: *TawamiFour = _tawami_fours(was + (r.a << 5));
+            var qb: *TawamiFour = _tawami_fours(was + (r.b << 5));
+            var qc: *TawamiFour = _tawami_fours(was + (r.c << 5));
+            var f: *TawamiFour = _tawami_fours(feel + (r.a << 5));
+            var g: *TawamiFour = _tawami_fours(feel + (r.b << 5));
+            var h: *TawamiFour = _tawami_fours(feel + (r.c << 5));
+            var x: f64 = b.x - a.x;
+            var y: f64 = b.y - a.y;
+            var z: f64 = b.z - a.z;
+            var more: f64 = qb.w - qa.w;             # how much thicker it becomes on the way
+            var u: f64 = c.x - a.x;
+            var v: f64 = c.y - a.y;
+            var t: f64 = c.z - a.z;
+            var most: f64 = qc.w - qa.w;
+            var ab: f64 = f.x * x + f.y * y + f.z * z - more;
+            var ba: f64 = more - (g.x * x + g.y * y + g.z * z);
+            var ac: f64 = f.x * u + f.y * v + f.z * t - most;
+            var ca: f64 = most - (h.x * u + h.y * v + h.z * t);
+            u = u - x;
+            v = v - y;
+            t = t - z;
+            most = most - more;
+            var bc: f64 = g.x * u + g.y * v + g.z * t - most;
+            var cb: f64 = most - (h.x * u + h.y * v + h.z * t);
+            var fa: f64 = f.w - qa.w;
+            var fb: f64 = g.w - qb.w;
+            var fc: f64 = h.w - qc.w;
+            var falls = (ab < flat || ac < flat) && (ba < flat || bc < flat) && (ca < flat || cb < flat);
+            var near = fa <= deep || fa + ab <= deep || fa + ac <= deep;
+            near = near && (fb <= deep || fb + ba <= deep || fb + bc <= deep);
+            near = near && (fc <= deep || fc + ca <= deep || fc + cb <= deep);
+            if (near == 1 && falls == 1) { return left; }
+        }
+        r = r + 1;
+        left = left - 1;
+    }
+    return 0;
+}
+
+# How far the point of a patch that has moved furthest has come in this small step.
+fn _tawami_come_of(w: *TawamiWorld, r: *TawamiPair): f64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var step: f64 = _tawami_step_of(_tawami_row(place, r.a), _tawami_row(was, r.a));
+    step = _tawami_more(step, _tawami_step_of(_tawami_row(place, r.b), _tawami_row(was, r.b)));
+    return _tawami_more(step, _tawami_step_of(_tawami_row(place, r.c), _tawami_row(was, r.c)));
+}
+
+# How far the place `low` of a patch is from its body when its points are where `row` has them, less what it keeps
+# away. For a thread at a sharp edge that is less than low.gap says, which is measured along the way out between both
+# sides. For a face low.gap is how far it has to go until it is free, and no place on it is deeper than that.
+fn _tawami_true_gap(w: *TawamiWorld, row: *TawamiBuf, low: *TawamiHold): f64 {
+    if (low.c != low.a) { return low.gap; }
+    var a: *TawamiFour = _tawami_row(row, low.a);
+    var b: *TawamiFour = _tawami_row(row, low.b);
+    var c: *TawamiFour = _tawami_row(row, low.c);
+    var p: f64[3];
+    var n: f64[3];
+    p[0] = low.wa * a.x + low.wb * b.x + low.wc * c.x;
+    p[1] = low.wa * a.y + low.wb * b.y + low.wc * c.y;
+    p[2] = low.wa * a.z + low.wb * b.z + low.wc * c.z;
+    var was: *TawamiBuf = _tawami_was(w);
+    a = _tawami_row(was, low.a);
+    b = _tawami_row(was, low.b);
+    c = _tawami_row(was, low.c);
+    var gap: f64 = _tawami_gap(_tawami_body_at(w, low.body), &p, &n);
+    return gap - low.wa * a.w - low.wb * b.w - low.wc * c.w;
+}
+
+# 1 when the patch of pair `r` has moved, and has dipped into its body. Its lowest place is in `low` then.
+fn _tawami_dipped(w: *TawamiWorld, r: *TawamiPair, low: *TawamiHold): i64 {
+    if (!(_tawami_come_of(w, r) > _tawami_still())) { return 0; }
+    memset(low, 0, sizeof(TawamiHold));
+    low.patch = r.patch;
+    low.body = r.body;
+    low.a = r.a;
+    low.b = r.b;
+    low.c = r.c;
+    if (_tawami_lie_now(w, low) == 0) { return 0; }
+    if (!(low.gap < -_tawami_dip())) { return 0; }
+    var gap: f64 = _tawami_true_gap(w, _tawami_place(w), low);
+    if (!(gap < -_tawami_dip())) { return 0; }
+    # Was it as deep at the beginning?
+    var old: TawamiHold;
+    memcpy(&old, low, sizeof(TawamiHold));
+    if (_tawami_lie_in(w, _tawami_was(w), &old, 0.0) == 0) { return 1; }
+    var then: f64 = _tawami_true_gap(w, _tawami_was(w), &old);
+    return gap < then - 0.000000001;                 # but for rounding, or it would creep in
+}
+
+# Notes pair i, whose patch has dipped in: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_note_dip(note: *TawamiNote, i): i64 {
+    var to = _tawami_buf_add(_tawami_note_list(note), 1, 8);
+    if (to == 0) {
+        note.bad = 1;
+        return 0;
+    }
+    store64(to, i);
+    return 1;
+}
+
+# Notes the pairs, of some, whose patch has dipped in. A job.
+fn _tawami_dip_some(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_pairs(w);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_PAIRS);
+    var from = _tawami_part_of(b.len, tasks, k);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    if (w.fours == 1) { return _tawami_dip_by_fours(w, note, from, end); }
+    var left = _tawami_next_dip_ones(w, _tawami_pair_at(w, from), end - from);
+    while (left > 0) {
+        var r: *TawamiPair = _tawami_pair_at(w, end - left);
+        var low: TawamiHold;
+        if (_tawami_dipped(w, r, &low) == 1 && _tawami_note_dip(note, end - left) == 0) { return 0; }
+        left = _tawami_next_dip_ones(w, r + 1, left - 1);
+    }
+    return 0;
+}
+
+# The same with kernels, for the pairs from number `from` to `end`.
+fn _tawami_dip_by_fours(w: *TawamiWorld, note: *TawamiNote, from, end): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var nexts: *TawamiBuf = _tawami_nexts(w);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    _tawami_put_four(desk, 0, _tawami_still());
+    _tawami_put_four(desk, 1, -0.00000001);
+    _tawami_put_four(desk, 2, 0.00000001);
+    _tawami_put_four(desk, 3, -_tawami_dip());
+    _tawami_put_four(desk, 4, -0.0);
+    desk[21] = w.wide * _TAWAMI_ROW;
+    desk[22] = nexts.ptr;
+    var lows: i64[16 * _TAWAMI_LOWS];                # the lowest places of those that may have dipped in
+    var many = 0;
+    while (from < end) {
+        var at: i64 = _tawami_pair_at(w, from);
+        if (end - from >= 4) {
+            var stop = at + (end - from) / 4 * 4 * sizeof(TawamiPair);
+            desk[20] = stop;
+            var there = _tawami_dip_fours(at, place.ptr, was.ptr, desk);
+            from = from + (there - at) / sizeof(TawamiPair);
+            if (there == stop) { continue; }
+            for (var k = 0; k < 4; k = k + 1) {
+                if (((desk[23] >> k) & 1) == 1) { many = _tawami_dip_ask(w, from + k, &lows, many); }
+            }
+            from = from + 4;
+        } else {                                     # the last ones
+            var left = _tawami_next_dip_ones(w, at, end - from);
+            if (left == 0) { break; }
+            many = _tawami_dip_ask(w, end - left, &lows, many);
+            from = end - left + 1;
+        }
+        if (many + 4 > _TAWAMI_LOWS) {
+            if (_tawami_dip_found(w, note, &lows, many) == 0) { return 0; }
+            many = 0;
+        }
+    }
+    return _tawami_dip_found(w, note, &lows, many);
+}
+
+# Prepares the question where pair i is lowest, as number `many` of those at `lows`: how many there are then.
+fn _tawami_dip_ask(w: *TawamiWorld, i, lows, many): i64 {
+    var r: *TawamiPair = _tawami_pair_at(w, i);
+    var l: *TawamiLow = _tawami_as_lows(lows) + many;
+    l.a = r.a;
+    l.b = r.b;
+    l.c = r.c;
+    l.far = -0.9 * _tawami_dip();                    # a little less, for rounding
+    l.of = i;
+    l.body = r.body;
+    l.face = r.c != r.a;
+    return many + 1;
+}
+
+# Finds these places, and notes the pairs that have dipped in. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_dip_found(w: *TawamiWorld, note: *TawamiNote, lows, many): i64 {
+    if (many == 0) { return 1; }
+    var room: i64[_TAWAMI_DESK + 8];
+    var l: *TawamiLow = _tawami_as_lows(lows);
+    _tawami_lie_all(w, l, many, _tawami_place(w), 2, _tawami_lie_desk(w, &room));
+    for (var i = 0; i < many; i = i + 1) {
+        if (l.there == 1 && l.gap < -_tawami_dip()) {
+            var low: TawamiHold;
+            var sunk = _tawami_dipped(w, _tawami_pair_at(w, l.of), &low);
+            if (sunk == 1 && _tawami_note_dip(note, l.of) == 0) { return 0; }
+        }
+        l = l + 1;
+    }
+    return 1;
+}
+
+# The body of pair i stops its patch at its lowest place, and then the bodies stop its points. 1, or 0 when memory is
+# refused.
+#must_use
+fn _tawami_undip(w: *TawamiWorld, i, hh: f64): i64 {
+    var r: *TawamiPair = _tawami_pair_at(w, i);
+    var low: TawamiHold;
+    if (_tawami_dipped(w, r, &low) == 0) { return 1; }             # another one has helped
+    if (_tawami_new_hold(w, i, &low) == 0) { return 0; }
+    var at = r.hold;
+    var h: *TawamiHold = _tawami_hold_at(w, at);
+    while (_tawami_same_place(h, &low) == 0) { h = _tawami_hold_at(w, h.next); }
+    _tawami_follow(w, _tawami_place(w), h, &low, 1);
+    _tawami_stop_patch(w, h, hh, 1);
+    h.near = h.force != 0.0 || h.force_y != 0.0 || h.force_z != 0.0;
+    _tawami_between(w, r.a, hh, 1);
+    _tawami_between(w, r.b, hh, 1);
+    if (r.c != r.a) { _tawami_between(w, r.c, hh, 1); }
+    return 1;
+}
+
+# The points of pair i stop on their way, as late as they can: where its patch hasn't dipped in.
+fn _tawami_dip_stop(w: *TawamiWorld, i): i64 {
+    var r: *TawamiPair = _tawami_pair_at(w, i);
+    var ids: i64[3];
+    ids[0] = r.a;
+    ids[1] = r.b;
+    ids[2] = r.c;
+    var ones = 2 + (r.c != r.a);
+    var low: TawamiHold;
+    for (var turn = 0; turn < 4 && _tawami_dipped(w, r, &low) == 1; turn = turn + 1) {
+        var part: f64 = 0.5;
+        if (turn == 3) { part = 0.0; }
+        for (var k = 0; k < ones; k = k + 1) {
+            var p: *TawamiFour = _tawami_row(_tawami_place(w), ids[k]);
+            var q: *TawamiFour = _tawami_row(_tawami_was(w), ids[k]);
+            p.x = q.x + part * (p.x - q.x);
+            p.y = q.y + part * (p.y - q.y);
+            p.z = q.z + part * (p.z - q.z);
+        }
+    }
+    return 0;
+}
+
+# Notes that the points of pair i have moved, and what they feel now.
+fn _tawami_dip_moved(w: *TawamiWorld, i): i64 {
+    var r: *TawamiPair = _tawami_pair_at(w, i);
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    marks[r.a] = w.dip_turns;
+    marks[r.b] = w.dip_turns;
+    marks[r.c] = w.dip_turns;
+    b = _tawami_nexts(w);
+    for (var j = 0; j < tawami_bodies(w); j = j + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, j);
+        var row: *TawamiFour = _tawami_fours(b.ptr + j * w.wide * _TAWAMI_ROW);
+        var f: *TawamiFour = row + r.a;
+        f.w = _tawami_gap(s, _tawami_row(_tawami_place(w), r.a), f);
+        f = row + r.b;
+        f.w = _tawami_gap(s, _tawami_row(_tawami_place(w), r.b), f);
+        f = row + r.c;
+        f.w = _tawami_gap(s, _tawami_row(_tawami_place(w), r.c), f);
+    }
+    return 0;
+}
+
+# Finds the pairs that have dipped in and have a point that has moved in this turn, in their order, into `sunk`. Of
+# all others it is known that they haven't. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_sunk_again(w: *TawamiWorld): i64 {
+    var pairs: *TawamiBuf = _tawami_pairs(w);
+    var sunk: *TawamiBuf = _tawami_sunk(w);
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    var now = w.dip_turns;
+    var r: *TawamiPair = _tawami_pair_at(w, 0);
+    sunk.len = 0;
+    for (var i = 0; i < pairs.len; i = i + 1) {
+        if (marks[r.a] == now || marks[r.b] == now || marks[r.c] == now) {
+            var low: TawamiHold;
+            if (_tawami_dipped(w, r, &low) == 1) {
+                var to = _tawami_buf_add(sunk, 1, 8);
+                if (to == 0) { return 0; }
+                store64(to, i);
+            }
+        }
+        r = r + 1;
+    }
+    return 1;
+}
+
+# At the end of a small step: whatever has dipped into a body comes out again. 1 when something had, 0, or -1 when
+# memory is refused. What the points feel then is in `nexts`.
+#must_use
+fn _tawami_out_again(w: *TawamiWorld): i64 {
+    if (_tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT) == 0) { _tawami_for_awake(w, &_tawami_feel_some, 1); }
+    w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT;
+    var b: *TawamiBuf = _tawami_pairs(w);
+    if (b.len == 0) { return 0; }
+    var tasks = _tawami_tasks(b.len, _TAWAMI_PAIRS);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_dip_some, 0, tasks);
+    var sunk: *TawamiBuf = _tawami_sunk(w);
+    sunk.len = 0;
+    if (_tawami_gather_lists(w, tasks, sunk, 8) == 0) { return -1; }
+    if (sunk.len == 0) { return 0; }
+    var moved: *TawamiBuf = _tawami_moved(w);
+    if (moved.len < tawami_points(w)) {
+        if (_tawami_buf_add(moved, tawami_points(w) - moved.len, 8) == 0) { return -1; }
+    }
+    var hh: f64 = 1.0 / (w.small * w.small);
+    for (var turn = 0; sunk.len > 0; turn = turn + 1) {
+        w.dip_turns = w.dip_turns + 1;
+        for (var j = 0; j < sunk.len; j = j + 1) {
+            var i = load64(sunk.ptr + 8 * j);
+            if (turn >= _TAWAMI_DIP_TURNS) {
+                w.dip_stops = w.dip_stops + 1;
+                _tawami_dip_stop(w, i);
+            } elif (_tawami_undip(w, i, hh) == 0) {
+                return -1;
+            }
+            _tawami_dip_moved(w, i);
+        }
+        if (_tawami_sunk_again(w) == 0) { return -1; }
+    }
+    w.dips = w.dips + 1;
+    _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);     # they have moved since
+    if (_tawami_link_holds(w, 0) == 0) { return -1; }
+    return 1;
+}

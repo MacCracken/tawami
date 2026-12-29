@@ -55,6 +55,7 @@ fn _tawami_touch_ready(w: *TawamiWorld): i64 {
     var need = tawami_bodies(w) * points;
     if (b.len == need && w.wide == points) { return 1; }
     if (_tawami_buf_room(_tawami_felts(w), need, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_nexts(w), need, _TAWAMI_ROW) == 0) { return 0; }
     var fresh: TawamiBuf;
     _tawami_buf_init(&fresh);
     if (_tawami_buf_add(&fresh, need, sizeof(TawamiTouch)) == 0) { return 0; }
@@ -164,10 +165,10 @@ fn _tawami_clear(w: *TawamiWorld, p: *TawamiFour, q: *TawamiFour): f64 {
     return part;
 }
 
-# Point j touches a body, and there are others. What one body does changes what another has to do, and it may even
-# have pushed the point into it. So those within reach take turns until nothing changes. In a wedge that is so narrow
-# that this doesn't end, the point stops on its way.
-fn _tawami_between(w: *TawamiWorld, j, hh: f64): i64 {
+# Point j touches a body, and there are others within its reach, `least` in all or more. What one body does changes
+# what another has to do, and it may even have pushed the point into it. So those within reach take turns until nothing
+# changes. In a wedge that is so narrow that this doesn't end, the point stops on its way.
+fn _tawami_between(w: *TawamiWorld, j, hh: f64, least): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), j);
     var q: *f64 = _tawami_row(_tawami_was(w), j);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), j);
@@ -183,7 +184,7 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64): i64 {
             many = many + 1;
         }
     }
-    if (many < 2) { return 0; }
+    if (many < least) { return 0; }
     for (var turn = 0; turn < 40; turn = turn + 1) {
         var x: f64 = p[0];
         var y: f64 = p[1];
@@ -277,7 +278,7 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
     }
     var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
     for (var j = 0; bodies > 1 && j < many; j = j + 1) {
-        if (l.w > 0.0) { _tawami_between(w, from + j, hh); }
+        if (l.w > 0.0) { _tawami_between(w, from + j, hh, 2); }
         l = l + 1;
     }
     for (var i = 0; i < bodies; i = i + 1) {

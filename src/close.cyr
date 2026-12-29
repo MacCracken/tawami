@@ -1549,28 +1549,35 @@ fn _tawami_note_slips(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
-# At the end of a small step: makes sure that nothing has passed through anything. 1, or 0 when memory is refused.
+# At the end of a small step: makes sure that nothing has passed through anything. 1 when something had to be pushed for
+# that, 0, or -1 when memory is refused.
 #must_use
 fn _tawami_apart_again(w: *TawamiWorld): i64 {
     var found = 1;
-    for (var turn = 0; turn < 20 && found > 0; turn = turn + 1) {
+    var turn = 0;
+    while (turn < 20 && found > 0) {
         # What was pushed has gone further than before, and may have met others.
         var most: f64 = _tawami_gather(w);
-        if (most < 0.0) { return 0; }
+        if (most < 0.0) { return -1; }
         found = _tawami_broken(w, most, 1);
         if (found > 0) { w.turns = w.turns + 1; }
+        turn = turn + 1;
     }
-    if (found > 0 && _tawami_stop_all(w) == 0) { return 0; }
+    if (found > 0 && _tawami_stop_all(w) == 0) { return -1; }
+    return turn > 1;
+}
+
+# Notes how far everything has slipped and gone in a small step, once nobody moves any more.
+fn _tawami_close_end(w: *TawamiWorld): i64 {
     var list: *TawamiBuf = _tawami_awake(w);
     _tawami_do(w, &_tawami_note_slips, 0, _tawami_tasks(list.len, _TAWAMI_SOME));
-    # Nobody has moved since that was asked last.
-    var most: f64 = w.quick;
+    var most: f64 = w.quick;                         # as that was asked last
     w.gone = w.gone + most;
     w.room = w.room - 2.0 * most;
     w.path_x = w.path_x + w.mean_x;
     w.path_y = w.path_y + w.mean_y;
     w.path_z = w.path_z + w.mean_z;
-    return 1;
+    return 0;
 }
 
 # Adds to the forces in `rows` what threads and faces did to each other in the last small step.

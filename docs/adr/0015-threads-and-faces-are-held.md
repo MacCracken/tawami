@@ -26,7 +26,7 @@ reaches furthest towards it. If it is one of the points, the point's own contact
 - **Positive** — What lies flat on a table costs next to nothing, as its lowest places are points.
 - **Negative** — It took much care until things came to rest, and with 40 small steps in a frame or fewer, some cloths go on trembling by a tenth of a millimetre or two ([note 009](../architecture/009-what-makes-contact-tremble.md)).
 - **Negative** — A frame takes 1.5 to 1.8 times as long for a cloth that lies on something.
-- **Negative** — What moves more than about 3 cm in a small step may dip deeper into a body for a moment. Later counts found it at less speed as well: in 5 of 623 random worlds the middle of a thread of 5 to 9 cm, which moved some 5 mm in a small step over an edge or between two bodies, was 0.1 to 1.8 mm deep for some frames. Points never are.
+- **Negative** — What was fast could dip deeper into a body for a moment, and in one of some 120 random worlds a long thread did so by 0.1 to 2.5 mm. Since [ADR 0027](0027-nothing-dips-in.md) nothing gets deeper than 0.01 mm.
 - **Neutral** — Where a cloth lies over a ball, its faces touch and its points stand off a little, as with any body made of flat pieces.
 
 ## Alternatives considered

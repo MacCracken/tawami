@@ -108,13 +108,16 @@ fn _tawami_felt(w: *TawamiWorld, i, id): *TawamiFour {
     return _tawami_fours(b.ptr + (i * w.wide + id) * _TAWAMI_ROW);
 }
 
-# Finds out how far some points are from every body where they are now. A job.
+# Finds out how far some points are from every body where they are now. A job. about = 1: that is where they are at the
+# end of a small step, which goes to `nexts`, as the others are still needed.
 fn _tawami_feel_some(w: *TawamiWorld, about, k): i64 {
+    var into: *TawamiBuf = _tawami_felts(w);
+    if (about == 1) { into = _tawami_nexts(w); }
     var from = _tawami_first_of(w, k);
     var many = _tawami_first_of(w, k + 1) - from;
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
         var s: *TawamiBody = _tawami_body_at(w, i);
-        var f: *TawamiFour = _tawami_felt(w, i, from);
+        var f: *TawamiFour = _tawami_fours(into.ptr + (i * w.wide + from) * _TAWAMI_ROW);
         var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
         var n = many;
         if (w.fours == 1) {
@@ -637,7 +640,8 @@ fn _tawami_lie_body(w: *TawamiWorld, i, desk: *i64): i64 {
 }
 
 # Finds the lowest place for each of `many` patches at `lows`, at most _TAWAMI_LOWS, whose points are in `row`. now = 0:
-# there _tawami_feel has found out what they feel. now = 1: that is found out here. What the scalar
+# there _tawami_feel has found out what they feel. now = 1: that is found out here. now = 2: that too, but
+# only for those that are as near as `far` says; the others are given up as soon as that is certain. What the scalar
 # _tawami_lie_in and _tawami_lie_now do one by one.
 fn _tawami_lie_all(w: *TawamiWorld, lows: *TawamiLow, many, row: *TawamiBuf, now, desk: *i64): i64 {
     var base: i64 = lows;
@@ -673,6 +677,12 @@ fn _tawami_lie_all(w: *TawamiWorld, lows: *TawamiLow, many, row: *TawamiBuf, now
 
 # Which kernel that is.
 fn _tawami_lie_kernel(kind, face, now): i64 {
+    if (now == 2) {
+        if (face == 1) { return _tawami_lie_kernel(kind, face, 1); }
+        if (kind == _TAWAMI_DISC) { return &_tawami_lie_threads_disc_soon; }
+        if (kind == _TAWAMI_BOX) { return &_tawami_lie_threads_box_soon; }
+        return &_tawami_lie_threads_round_soon;
+    }
     var which = 2 * face + now;
     if (kind == _TAWAMI_DISC) {
         if (which == 0) { return &_tawami_lie_threads_disc; }

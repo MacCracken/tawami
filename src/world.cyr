@@ -30,6 +30,10 @@ struct TawamiWorld {
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
+    # src/dips.cyr. nexts: how far each point is from each body at the end of the small step. sunk: the pairs that have
+    # dipped in; moved: for each point the last turn in which it was put right, and dip_turns: which turn that is. dips,
+    # dip_stops: how often something was put right, and how often it had to stop on its way.
+    nexts: TawamiBuf; sunk: TawamiBuf; moved: TawamiBuf; dip_turns; dips; dip_stops;
     reach: f64;                                      # how far a point may go before the next search
     # src/close.cyr. each: 1 when threads and faces touch each other, and how they rub. closes: the pairs; awake: the
     # numbers of those that are near; starts: where every point was at the beginning of the small step; woven: where
@@ -131,6 +135,12 @@ fn _tawami_pairs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 fn _tawami_holds(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, holds); }
 #inline
 fn _tawami_felts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, felts); }
+#inline
+fn _tawami_nexts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, nexts); }
+#inline
+fn _tawami_sunk(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, sunk); }
+#inline
+fn _tawami_moved(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, moved); }
 #inline
 fn _tawami_marks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, marks); }
 #inline
@@ -246,6 +256,9 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_pairs(w));
     _tawami_buf_drop(_tawami_holds(w));
     _tawami_buf_drop(_tawami_felts(w));
+    _tawami_buf_drop(_tawami_nexts(w));
+    _tawami_buf_drop(_tawami_sunk(w));
+    _tawami_buf_drop(_tawami_moved(w));
     _tawami_buf_drop(_tawami_marks(w));
     _tawami_buf_drop(_tawami_closes(w));
     _tawami_buf_drop(_tawami_awake(w));

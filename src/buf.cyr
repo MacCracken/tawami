@@ -51,6 +51,15 @@ fn _tawami_buf_add(b: *TawamiBuf, n, size): i64 {
     return p;
 }
 
+# What is in `a` is in `b` afterwards, and the other way round.
+fn _tawami_buf_swap(a: *TawamiBuf, b: *TawamiBuf): i64 {
+    var other: TawamiBuf;
+    other = *a;
+    *a = *b;
+    *b = other;
+    return 0;
+}
+
 # The address `p` as a pointer to f64s, or to words.
 #inline
 fn _tawami_f64s(p): *f64 { return p; }

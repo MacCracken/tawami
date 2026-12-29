@@ -1,0 +1,210 @@
+# dips.tcyr — nothing gets deeper than a hundredth of a millimetre into a body, however fast it turns (src/dips.cyr):
+# threads and faces that are flung at edges, over balls and into gaps. How deep they are is measured here by plain
+# formulas for a box, a ball and a disc, at many places, in every small step.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# From a to b.
+fn any(a: f64, b: f64): f64 { return 0.5 * (a + b + (b - a) * part()); }
+
+# How deep p is in an upright box around (x, 0, 0) that is 6 cm wide, 6 cm high and 20 cm deep, or 0.0.
+fn in_box(p: *f64, x: f64): f64 {
+    var deep: f64 = _tawami_less(0.03 - f64_abs(p[0] - x), 0.03 - f64_abs(p[1]));
+    return _tawami_more(_tawami_less(deep, 0.1 - f64_abs(p[2])), 0.0);
+}
+
+# How deep p is in the bodies of scene k: a box; a ball of 3 cm; a disc of 4 cm, 1 cm thick; two boxes, 5 mm apart.
+fn depth(k, p: *f64): f64 {
+    if (k == 0) { return in_box(p, 0.0); }
+    if (k == 1) { return _tawami_more(0.03 - f64_sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]), 0.0); }
+    if (k == 2) {
+        var side: f64 = 0.04 - f64_sqrt(p[0] * p[0] + p[2] * p[2]);
+        return _tawami_more(_tawami_less(side, 0.005 - f64_abs(p[1])), 0.0);
+    }
+    return _tawami_more(in_box(p, -0.0325), in_box(p, 0.0325));
+}
+
+# These bodies.
+fn bodies(w: *TawamiWorld, k, rub: f64) {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.03, 0.0, 0.0);
+    set(&c, 0.0, 0.03, 0.0);
+    if (k == 0) { tawami_box(w, &a, &b, &c, 0.1, rub); }
+    if (k == 1) { tawami_ball(w, &a, 0.03, rub); }
+    if (k == 2) {
+        set(&a, 0.0, -0.005, 0.0);
+        set(&b, 0.0, 0.005, 0.0);
+        tawami_disc(w, &a, &b, 0.04, rub);
+    }
+    if (k == 3) {
+        set(&a, -0.0325, 0.0, 0.0);
+        tawami_box(w, &a, &b, &c, 0.1, rub);
+        set(&a, 0.0325, 0.0, 0.0);
+        tawami_box(w, &a, &b, &c, 0.1, rub);
+    }
+    return 0;
+}
+
+# The deepest of many places on what the three points of a world span: a face, or two threads.
+fn deepest_now(w: *TawamiWorld, k, face): f64 {
+    var most: f64 = 0.0;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var p: f64[3];
+    tawami_where(w, 0, &a);
+    tawami_where(w, 1, &b);
+    tawami_where(w, 2, &c);
+    for (var i = 0; i <= 40; i = i + 1) {
+        for (var j = 0; j <= 40 - i; j = j + 1) {
+            if (face == 0 && i > 0 && j > 0) { break; }
+            var x: f64 = f64_from(i) / 40.0;
+            var y: f64 = f64_from(j) / 40.0;
+            for (var l = 0; l < 3; l = l + 1) { p[l] = b[l] + x * (a[l] - b[l]) + y * (c[l] - b[l]); }
+            most = _tawami_more(most, depth(k, &p));
+        }
+    }
+    return most;
+}
+
+# The energy of motion and height.
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < 3; i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 9.81 * p[1]);
+    }
+    return e;
+}
+
+# Three points that hang together, as a face or as two threads, of 2 to 9 cm, some 5 cm beside the bodies of scene k.
+# They fly at them with up to 6 m/s, and turn. 1 when they are outside.
+fn flung(w: *TawamiWorld, k, face): i64 {
+    tawami_init(w);
+    tawami_rate(w, 1000, 1);
+    bodies(w, k, 0.25 * f64_from(below(3)));
+    var from: f64[3];
+    set(&from, any(-0.07, 0.07), any(0.0, 0.08), any(-0.05, 0.05));
+    var speed: f64 = -any(5.0, 60.0);
+    for (var i = 0; i < 3; i = i + 1) {
+        tawami_point(w, from[0] + any(-0.045, 0.045), from[1] + any(-0.02, 0.02), from[2] + any(-0.045, 0.045), 0.001);
+        tawami_push(w, i, speed * from[0] + any(-2.0, 2.0), speed * from[1] + any(-2.0, 2.0), any(-2.0, 2.0));
+    }
+    for (var i = 0; i < 2 + face; i = i + 1) {
+        var a: f64[3];
+        var b: f64[3];
+        var j = (i + 1) % 3;
+        tawami_where(w, i, &a);
+        tawami_where(w, j, &b);
+        for (var l = 0; l < 3; l = l + 1) { a[l] = a[l] - b[l]; }
+        tawami_spring(w, i, j, f64_sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), 1000.0);
+        tawami_thread(w, i, j);
+    }
+    if (face == 1) { tawami_face(w, 0, 1, 2); }
+    return deepest_now(w, k, face) == 0.0;
+}
+
+# Many of these, each once with kernels and once without.
+fn test_flung() {
+    test_group("threads and faces that are flung at bodies");
+    for (var k = 0; k < 4; k = k + 1) {
+        var most: f64 = 0.0;
+        var won: f64 = 0.0;
+        var tried = 0;
+        var dips = 0;
+        var other = 0;
+        for (var turn = 0; turn < 600; turn = turn + 1) {
+            var face = turn % 2;
+            var before = seed;
+            var w: TawamiWorld;
+            var o: TawamiWorld;
+            var outside = flung(&w, k, face);
+            seed = before;
+            flung(&o, k, face);
+            o.fours = 0;
+            if (outside == 1) {
+                tried = tried + 1;
+                var least: f64 = lively(&w);
+                for (var i = 0; i < 40; i = i + 1) {
+                    tawami_frame(&w);
+                    tawami_frame(&o);
+                    most = _tawami_more(most, deepest_now(&w, k, face));
+                    won = _tawami_more(won, (lively(&w) - least) / least);
+                }
+                dips = dips + w.dips;
+                other = other + (digest(&w) != digest(&o)) + (tawami_error(&w) != TAWAMI_ERR_NONE);
+            }
+            tawami_drop(&w);
+            tawami_drop(&o);
+        }
+        if (k == 0) { println("  a box"); }
+        if (k == 1) { println("  a ball"); }
+        if (k == 2) { println("  a disc"); }
+        if (k == 3) { println("  a gap between two boxes"); }
+        told("  how many began outside", f64_from(tried));
+        told("  small steps in which something had to come out again", f64_from(dips));
+        told("  the deepest, m", most);
+        told("  the energy that one of them won, as a part of what it had", won);
+        assert(tried > 200, "enough of them begin outside");
+        assert(dips > 20, "and the rule was needed");
+        assert(most < 0.0000101, "nothing gets deeper than a hundredth of a millimetre");
+        assert(won < 0.001, "and it wins no energy, but for the mistake of a step in which it turns by a tenth");
+        assert_eq(other, 0, "the same without kernels");
+    }
+    return 0;
+}
+
+# What lies over an edge and is at rest is left alone.
+fn test_rest() {
+    test_group("a cloth at rest over an edge");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var f: TawamiFabric;
+    tawami_fabric(TAWAMI_COTTON_TWILL_253, &f);
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    bodies(&w, 0, 0.5);
+    set(&a, -0.05, 0.0305, -0.04);
+    set(&b, 0.1, 0.0, 0.0);
+    set(&c, 0.0, 0.0, 0.08);
+    tawami_cloth(&w, &a, &b, &c, 5, 4, &f);
+    tawami_thick(&w, 0, tawami_points(&w), 0.0003);
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+    var falling = w.dips;
+    tawami_settle(&w, 4.0);
+    var settled = w.dips;
+    tawami_settle(&w, 1.0);
+    told("small steps with dips while it fell", f64_from(falling));
+    told("while it came to rest", f64_from(settled - falling));
+    assert_eq(w.dips - settled, 0, "none once it is at rest");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_flung();
+    test_rest();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

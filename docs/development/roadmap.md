@@ -70,6 +70,7 @@ source.
 
 *Done when* a rubber block that is pressed and one that hangs agree with their formulas, and the shape's surface follows.
 
+- [x] **4.0 Nothing dips in** (2026-12-29), added by the maintainer after 0.2.0: threads and faces get no deeper than 0.01 mm into a body, at any speed ([ADR 0027](../adr/0027-nothing-dips-in.md)). In 14 of 1,706 random worlds they were 0.1 to 2.5 mm deep.
 - [ ] **4.1 A lattice of tetrahedra** in any closed shape, and the surface carried along.
 - [ ] **4.2 Rubber's law**, with dravya's numbers.
 - [ ] **4.3 Solids in contact** with bodies, cloth and each other.
