@@ -1,0 +1,67 @@
+# surface.cyr — how deep the surface of a cloth is in the bodies of a world, found by looking at many places on it. It
+# knows nothing of how the library finds its contacts.
+
+# How far a place is nearer to body k than `keep`, or 0.0.
+fn inside(w: *TawamiWorld, k, p: *f64, keep: f64): f64 {
+    var n: f64[3];
+    return _tawami_more(keep - _tawami_gap(_tawami_body_at(w, k), p, &n), 0.0);
+}
+
+# The deepest of the places on the triangle a, b, c when each side is cut in `cuts` pieces, in any body, or how far it
+# is nearer than `keep`.
+fn deepest_in(w: *TawamiWorld, a: *f64, b: *f64, c: *f64, cuts, keep: f64): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i <= cuts; i = i + 1) {
+        for (var j = 0; j <= cuts - i; j = j + 1) {
+            var x: f64 = f64_from(i) / f64_from(cuts);
+            var y: f64 = f64_from(j) / f64_from(cuts);
+            var p: f64[3];
+            for (var k = 0; k < 3; k = k + 1) { p[k] = a[k] + x * (b[k] - a[k]) + y * (c[k] - a[k]); }
+            for (var k = 0; k < tawami_bodies(w); k = k + 1) { most = _tawami_more(most, inside(w, k, &p, keep)); }
+        }
+    }
+    return most;
+}
+
+# The deepest place of a cloth of m × n meshes whose first point is `first`. The diagonals of the triangles go one way
+# in one mesh and the other way in the next.
+fn deepest_cloth(w: *TawamiWorld, first, m, n, cuts, keep: f64): f64 {
+    var most: f64 = 0.0;
+    var row = m + 1;
+    for (var j = 0; j < n; j = j + 1) {
+        for (var i = 0; i < m; i = i + 1) {
+            var p = first + j * row + i;
+            var b: *TawamiBuf = _tawami_place(w);
+            var a: *f64 = _tawami_row(b, p);
+            var c: *f64 = _tawami_row(b, p + 1);
+            var d: *f64 = _tawami_row(b, p + row);
+            var e: *f64 = _tawami_row(b, p + row + 1);
+            if ((i + j) % 2 == 0) {
+                most = _tawami_more(most, deepest_in(w, a, c, e, cuts, keep));
+                most = _tawami_more(most, deepest_in(w, a, e, d, cuts, keep));
+            } else {
+                most = _tawami_more(most, deepest_in(w, a, c, d, cuts, keep));
+                most = _tawami_more(most, deepest_in(w, c, e, d, cuts, keep));
+            }
+        }
+    }
+    return most;
+}
+
+# The deepest place of all threads and faces of a world, each as far as its thickest point keeps away.
+fn deepest_patch(w: *TawamiWorld, cuts): f64 {
+    var most: f64 = 0.0;
+    var b: *TawamiBuf = _tawami_patches(w);
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c = e.c;
+        if (c < 0) { c = e.b; }
+        var q: *f64 = _tawami_row(_tawami_was(w), e.a);
+        var row: *TawamiBuf = _tawami_place(w);
+        var pa: *f64 = _tawami_row(row, e.a);
+        var pb: *f64 = _tawami_row(row, e.b);
+        most = _tawami_more(most, deepest_in(w, pa, pb, _tawami_row(row, c), cuts, q[3]));
+        e = e + 1;
+    }
+    return most;
+}

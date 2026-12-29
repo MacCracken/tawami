@@ -70,7 +70,8 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
     if (_tawami_room(w, row * (n + 1)) == 0
       || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + 4 * row * (n + 1), sizeof(TawamiSpring)) == 0
       || _tawami_buf_room(_tawami_bends(w), tawami_bends(w) + 2 * row * (n + 1), sizeof(TawamiBend)) == 0
-      || _tawami_buf_room(_tawami_twists(w), tawami_twists(w) + m * n, sizeof(TawamiTwist)) == 0) {
+      || _tawami_buf_room(_tawami_twists(w), tawami_twists(w) + m * n, sizeof(TawamiTwist)) == 0
+      || _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + 5 * row * (n + 1), sizeof(TawamiPatch)) == 0) {
         _tawami_fail(w, TAWAMI_ERR_MEMORY);
         return -1;
     }
@@ -119,6 +120,21 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
             if (i > 0 && i < m) { tawami_bend(w, p - 1, p, p + 1, f.bend_along * high); }
             if (j > 0 && j < n) { tawami_bend(w, p - row, p, p + row, f.bend_across * wide); }
             if (i < m && j < n) { _tawami_twist(w, p, p + 1, p + row, p + row + 1, twist); }
+            # Its surface: the threads, and two triangles in each mesh, cut one way in one and the other way in the
+            # next.
+            if (i < m) { _tawami_patch(w, p, p + 1, -1); }
+            if (j < n) { _tawami_patch(w, p, p + row, -1); }
+            if (i < m && j < n) {
+                if ((i + j) % 2 == 0) {
+                    _tawami_patch(w, p, p + row + 1, -1);
+                    _tawami_patch(w, p, p + 1, p + row + 1);
+                    _tawami_patch(w, p, p + row + 1, p + row);
+                } else {
+                    _tawami_patch(w, p + 1, p + row, -1);
+                    _tawami_patch(w, p, p + 1, p + row);
+                    _tawami_patch(w, p + 1, p + row + 1, p + row);
+                }
+            }
         }
     }
     if (w.error != TAWAMI_ERR_NONE) { return -1; }

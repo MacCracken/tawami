@@ -80,7 +80,8 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
     if (!(length > 0.0) || !(stiff >= 0.000000000001)) { _tawami_fail(w, TAWAMI_ERR_SPRING); return -1; }
     # Room for all of it first, so that a refusal leaves nothing half made.
     if (_tawami_room(w, links + 1) == 0
-      || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + links, sizeof(TawamiSpring)) == 0) {
+      || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + links, sizeof(TawamiSpring)) == 0
+      || _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + links, sizeof(TawamiPatch)) == 0) {
         _tawami_fail(w, TAWAMI_ERR_MEMORY);
         return -1;
     }
@@ -90,7 +91,10 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
         var m: f64 = each;
         if (i == 0 || i == links) { m = each * 0.5; }
         tawami_point(w, from[0] + part * x, from[1] + part * y, from[2] + part * z, m);
-        if (i > 0) { tawami_spring(w, first + i - 1, first + i, length, stiff); }
+        if (i > 0) {
+            tawami_spring(w, first + i - 1, first + i, length, stiff);
+            _tawami_patch(w, first + i - 1, first + i, -1);
+        }
     }
     return first;
 }

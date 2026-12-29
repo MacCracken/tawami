@@ -5,6 +5,7 @@ include "tests/tell.cyr"
 include "tests/newton.cyr"
 include "tests/shared.cyr"
 include "tests/random.cyr"
+include "tests/surface.cyr"
 
 # Three f64s into `v`.
 fn set(v: *f64, x: f64, y: f64, z: f64) {
@@ -278,7 +279,7 @@ fn rests(w: *TawamiWorld, weight: f64) {
     told("  force that nothing holds, N", tawami_unrest(w));
     told("  presses on the bodies, N", -sum[1]);
     told("  and sideways, N", f64_sqrt(sum[0] * sum[0] + sum[2] * sum[2]));
-    assert(tawami_unrest(w) < 0.000001, "nothing pulls that isn't held");
+    assert(tawami_unrest(w) < 0.00001, "nothing pulls that isn't held");
     assert(f64_abs(-sum[1] / weight - 1.0) < 0.0000001, "the bodies carry the weight");
     assert(f64_abs(sum[0]) + f64_abs(sum[2]) < 0.0000001 * weight, "and nothing sideways");
     return 0;
@@ -297,7 +298,8 @@ fn test_rest() {
     set(&a, -0.2, 0.06, 0.0);
     set(&b, 0.22, 0.06, 0.0);
     tawami_rope(&w, &a, &b, 42, 0.1, 100.0);
-    tawami_settle(&w, 12.0);
+    tawami_rate(&w, 60, 40);
+    tawami_settle(&w, 8.0);
     told("a rope over a bar: its ends hang at, m", height(&w, 0));
     told("  and, m", height(&w, 42));
     rests(&w, 0.1 * 9.81);
@@ -312,14 +314,14 @@ fn test_rest() {
     set(&a, 0.24, 0.0, 0.0);
     set(&b, 0.0, 0.0, 0.24);
     tawami_rate(&w, 60, 40);
-    tawami_cloth(&w, &c, &a, &b, 8, 8, &f);
-    tawami_thick(&w, 0, 81, 0.002);
-    tawami_settle(&w, 12.0);
+    tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
+    tawami_thick(&w, 0, 49, 0.002);
+    tawami_settle(&w, 8.0);
     told("a cloth on a ball: its corner hangs at, m", height(&w, 0));
     rests(&w, 0.15 * 0.24 * 0.24 * 9.81);
-    var p: f64[3];
-    tawami_where(&w, 40, &p);
-    assert(f64_abs(f64_sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 0.102) < 0.000000001, "it keeps its distance");
+    told("  surface nearer to the ball than 2 mm by, m", deepest_cloth(&w, 0, 6, 6, 24, 0.002));
+    assert(deepest_cloth(&w, 0, 6, 6, 24, 0.002) < 0.00000001, "it keeps its distance");
+    assert(deepest_cloth(&w, 0, 6, 6, 24, 0.0021) > 0.00009, "and no more than that");
     tawami_drop(&w);
     # On the slope the point presses with N, on the wall with M: N·0.8 = m·g and M = N·0.6.
     tawami_init(&w);

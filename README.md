@@ -8,7 +8,7 @@ stretch, dent and tear: cloth and rope first, then rubber and other soft solids,
 
 ![A red cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
-*A cloth of 90 cm and 162 g that fell on a stool. The seat carries 1.58922 N, which is its weight. Only its points are stopped so far, so the edge of the seat shows between them: that is the next phase.*
+*A cloth of 90 cm and 162 g that fell on a stool. The seat carries 1.58922 N, which is its weight, and nothing of the seat pokes through, though the cloth has a point only every 2 cm.*
 
 ![A blue cloth that hangs from two corners, from six sides](docs/images/hung-cloth.png)
 

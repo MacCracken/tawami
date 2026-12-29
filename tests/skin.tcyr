@@ -1,0 +1,196 @@
+# skin.tcyr — threads and faces that touch bodies between their points.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/random.cyr"
+include "tests/surface.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A bar of two points, 1 kg and `heavy` kg, 1 m long, lies level across a thin round rail, 0.4 m from the first point.
+fn bar(w: *TawamiWorld, heavy: f64) {
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, -0.001, -1.0);
+    set(&b, 0.0, -0.001, 1.0);
+    tawami_init(w);
+    tawami_capsule(w, &a, &b, 0.001, 0.5);
+    tawami_point(w, -0.4, 0.0, 0.0, 1.0);
+    tawami_point(w, 0.6, 0.0, 0.0, heavy);
+    tawami_spring(w, 0, 1, 1.0, 0x7FF0000000000000);
+    tawami_thread(w, 0, 1);
+    return 0;
+}
+
+# The law of the lever. With arms a and b and masses m and n the rail carries g·m·n·(a + b)²/(m·a² + n·b²) while the
+# bar begins to turn, with g·(m·a - n·b)/(m·a² + n·b²). When m·a = n·b it carries both, and the bar stays.
+fn test_lever() {
+    test_group("a bar on a rail");
+    for (var k = 0; k < 3; k = k + 1) {
+        var heavy: f64 = 2.0;
+        if (k == 1) { heavy = 0.25; }
+        if (k == 2) { heavy = 2.0 / 3.0; }
+        var w: TawamiWorld;
+        var f: f64[3];
+        var v: f64[3];
+        bar(&w, heavy);
+        _tawami_steps(&w, 1, 0.0, 0.0);
+        tawami_pressure(&w, 0, &f);
+        tawami_how_fast(&w, 1, &v);
+        var stiff: f64 = 0.16 + heavy * 0.36;
+        told("second mass, kg", heavy);
+        told("  the rail carries, N", -f[1]);
+        told("  the bar turns with, rad/s²", v[1] / 0.6 * 1200.0);
+        assert(f64_abs(-f[1] / (9.81 * heavy / stiff) - 1.0) < 0.00000001, "as the law of the lever says");
+        var turn: f64 = 9.81 * (0.4 - 0.6 * heavy) / stiff;
+        assert(f64_abs(v[1] / 0.6 * 1200.0 - turn) < 0.0000005, "and it begins to turn as fast");
+        if (k == 2) {
+            for (var i = 0; i < 120; i = i + 1) { tawami_frame(&w); }
+            tawami_pressure(&w, 0, &f);
+            told("  after 2 s it is off level by, m", height(&w, 0) - height(&w, 1));
+            assert(f64_abs(height(&w, 0) - height(&w, 1)) < 0.000000001, "in balance, it stays");
+            assert(f64_abs(-f[1] / (9.81 * (1.0 + heavy)) - 1.0) < 0.0000001, "and the rail carries all of it");
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# The place that is found for a thread or a face, against many places on it: 60 of each kind around each body.
+fn test_lowest() {
+    test_group("the lowest place");
+    var w: TawamiWorld;
+    var o: f64[3];
+    var u: f64[3];
+    var v: f64[3];
+    set(&o, 0.0, 0.0, 0.0);
+    tawami_init(&w);
+    tawami_ball(&w, &o, 0.4, 0.0);
+    set(&u, 0.24, 0.3, 0.32);
+    tawami_capsule(&w, &o, &u, 0.2, 0.0);
+    tawami_disc(&w, &o, &u, 0.4, 0.0);
+    set(&v, 0.24, 0.0, -0.18);
+    tawami_box(&w, &o, &u, &v, 0.35, 0.0);
+    for (var i = 0; i < 3; i = i + 1) { tawami_point(&w, 0.0, 0.0, 0.0, 1.0); }
+    tawami_thick(&w, 0, 3, 0.01);
+    assert_eq(_tawami_touch_ready(&w), 1, "there is room");
+    for (var body = 0; body < 4; body = body + 1) {
+        for (var kind = 2; kind <= 3; kind = kind + 1) {
+            var found = 0;
+            var wrong = 0;
+            var off: f64 = 0.0;
+            for (var i = 0; i < 60; i = i + 1) {
+                for (var k = 0; k < 3; k = k + 1) { tawami_move(&w, k, part(), part(), part()); }
+                _tawami_feel(&w);
+                var r: TawamiHold;
+                memset(&r, 0, sizeof(TawamiHold));
+                r.body = body;
+                r.b = 1;
+                r.c = 2 * (kind - 2);
+                var a: *f64 = _tawami_row(_tawami_place(&w), 0);
+                var b: *f64 = _tawami_row(_tawami_place(&w), 1);
+                var c: *f64 = _tawami_row(_tawami_place(&w), r.c);
+                if (_tawami_lie_in(&w, _tawami_place(&w), &r, 9.0) == 1) {
+                    found = found + 1;
+                    # Moved out by a hair more than its gap, no place on it is inside. A tenth of a millimetre less,
+                    # and the lowest place is, by just that. That is asked only of what was outside: for a thread that
+                    # runs right through a box, the way out is reckoned a little too long.
+                    var p: f64[9];
+                    var by: f64 = -r.gap + 0.000001;
+                    var low: f64[3];
+                    for (var k = 0; k < 3; k = k + 1) {
+                        var n: f64 = r.nx;
+                        if (k == 1) { n = r.ny; }
+                        if (k == 2) { n = r.nz; }
+                        p[k] = a[k] + by * n;
+                        p[3 + k] = b[k] + by * n;
+                        p[6 + k] = c[k] + by * n;
+                        low[k] = r.wa * p[k] + r.wb * p[3 + k] + r.wc * p[6 + k] - 0.000101 * n;
+                    }
+                    if (r.gap > 0.0) { off = _tawami_more(off, 0.0001 - inside(&w, body, &low, 0.01)); }
+                    var deep: f64 = 0.0;
+                    var cuts = 24;
+                    if (kind == 2) { cuts = 200; }
+                    for (var x = 0; x <= cuts; x = x + 1) {
+                        for (var y = 0; y <= (cuts - x) * (kind - 2); y = y + 1) {
+                            var q: f64[3];
+                            for (var k = 0; k < 3; k = k + 1) {
+                                q[k] = p[k] + f64_from(x) / f64_from(cuts) * (p[3 + k] - p[k]);
+                                q[k] = q[k] + f64_from(y) / f64_from(cuts) * (p[6 + k] - p[k]);
+                            }
+                            deep = _tawami_more(deep, inside(&w, body, &q, 0.01));
+                        }
+                    }
+                    if (deep > 0.0) { wrong = wrong + 1; }
+                }
+            }
+            told("corners", f64_from(kind));
+            told("  lowest between the points, of 60", f64_from(found));
+            told("  a tenth of a millimetre less, and it is inside by less than that by, m", off);
+            assert_eq(wrong, 0, "no other place is lower");
+            assert(off < 0.00000000001, "and it is as low as that");
+            assert(found > 5, "there were some");
+        }
+    }
+    tawami_drop(&w);
+    return 0;
+}
+
+# A rope with links of 10 cm is thrown at a bar of 2 mm, so that the bar meets the middle of a link, at 100 m/s. It
+# doesn't go through.
+fn test_fast() {
+    test_group("a rope thrown at a bar");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, -1.0);
+    set(&b, 0.0, 0.0, 1.0);
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_capsule(&w, &a, &b, 0.001, 0.3);
+    set(&a, -0.25, 1.0, 0.0);
+    set(&b, 0.25, 1.0, 0.0);
+    tawami_rope(&w, &a, &b, 5, 0.05, 1000.0);
+    for (var i = 0; i < 6; i = i + 1) { tawami_push(&w, i, 0.0, -100.0, 0.0); }
+    var deep: f64 = 0.0;
+    var start: f64 = tawami_energy(&w);
+    var most: f64 = 0.0;
+    for (var i = 0; i < 40; i = i + 1) {
+        _tawami_steps(&w, 1, 0.0, 0.0);
+        deep = _tawami_more(deep, deepest_patch(&w, 200));
+        var e: f64 = 0.0;
+        for (var j = 0; j < 6; j = j + 1) {
+            var v: *f64 = _tawami_row(_tawami_speed(&w), j);
+            e = e + 0.5 * v[3] * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        }
+        most = _tawami_more(most, e);
+    }
+    told("its middle link has stopped at, m", 0.5 * (height(&w, 2) + height(&w, 3)));
+    told("  deepest in the bar, m", deep);
+    told("  most energy of motion, over that of the throw", most / start);
+    assert(height(&w, 2) + height(&w, 3) > 0.0, "it is still above the bar");
+    assert(deep < 0.001, "and never as deep in it as to its middle");
+    assert(most <= start * 1.000000000001, "nothing is won");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_lever();
+    test_lowest();
+    test_fast();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

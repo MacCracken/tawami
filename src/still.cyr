@@ -842,8 +842,8 @@ fn _tawami_stop(w: *TawamiWorld): i64 {
 #
 # Returns the largest force that is left on a point, in newtons, as tawami_unrest does: about 1e-12 for a cloth. -1.0
 # when the world has an error. Much more than that means that there is no such place, as when nothing holds a point,
-# or that it has not been reached; calling it again goes on from there. A world with bodies in it is left as it is (that
-# is phase 2.2).
+# or that it has not been reached; calling it again goes on from there. A world with bodies in it is left as it is
+# (that is phase 2.2).
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }

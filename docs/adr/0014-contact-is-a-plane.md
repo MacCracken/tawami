@@ -29,7 +29,7 @@ the nearest side. That fails for whatever is fast or thin. A point that goes 2 c
 - **Positive** — The laws of sliding hold as they stand in books: slopes and grooves to ten digits, a rope around a bar to 3e-5, and what is held doesn't creep.
 - **Positive** — It adds no energy, with rubbing or without.
 - **Negative** — A fast point that would just miss an edge may be stopped by the plane for one small step. The mistake is about as large as its way in that step.
-- **Negative** — Only points are stopped. An edge between two points goes through a corner of a body: that is phase 1.5.
+- **Negative** — Only points are stopped by it. For what lies between them there is [ADR 0015](0015-threads-and-faces-are-held.md), since phase 1.5.
 - **Negative** — Every point is compared with every body. For many bodies a search will be needed (M3).
 - **Neutral** — Bodies stand still. Bodies that move and are pushed back belong to M7.
 

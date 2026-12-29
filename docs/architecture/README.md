@@ -16,3 +16,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [006](006-too-few-steps-slow-a-bend.md) | Too few small steps make a bend swing slowly | every number of steps, for what moves |
 | [007](007-wrinkles-need-short-steps-to-rest.md) | Wrinkles come to rest only when the small steps are short enough | settling a cloth |
 | [008](008-between-two-bodies.md) | Between two bodies | contact with more than one body, and later of a cloth with itself |
+| [009](009-what-makes-contact-tremble.md) | What makes contact tremble | the order of a small step, and every contact |

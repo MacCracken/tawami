@@ -92,6 +92,7 @@ fn _tawami_add_up(w: *TawamiWorld): i64 {
         }
     }
     _tawami_bend_forces(w, rows, 1.0, 0, 1);
+    _tawami_skin_forces(w, rows);
     return 0;
 }
 

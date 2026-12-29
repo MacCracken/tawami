@@ -55,7 +55,7 @@ fn refused(w: *TawamiWorld, code, what: cstring) {
     var v: f64[3];
     tawami_where(w, 1, &p);
     tawami_how_fast(w, 1, &v);
-    var bare = tawami_bends(w) + tawami_twists(w) + tawami_bodies(w) == 0;
+    var bare = tawami_bends(w) + tawami_twists(w) + tawami_bodies(w) + tawami_patches(w) == 0;
     var same = bare && tawami_points(w) == 2 && tawami_springs(w) == 1 && p[0] == 1.0 && p[1] == 1.0 && v[1] == 0.0;
     assert_eq(same, 1, "... and nothing changed");
     var again = tawami_point(w, 0.0, 0.0, 0.0, 1.0);
@@ -183,6 +183,10 @@ fn test_refusals() {
     refused(&w, TAWAMI_ERR_PLACE, "a ball nowhere");
     tawami_thick(&w, 1, 2, 0.1);
     refused(&w, TAWAMI_ERR_POINT, "a thickness for a point that isn't there");
+    tawami_thread(&w, 0, 0);
+    refused(&w, TAWAMI_ERR_POINT, "a thread from a point to itself");
+    tawami_face(&w, 0, 1, 2);
+    refused(&w, TAWAMI_ERR_POINT, "a face with a point that isn't there");
     tawami_thick(&w, 0, 1, -0.1);
     refused(&w, TAWAMI_ERR_VALUE, "a thickness below 0");
     for (var c = 0; c <= TAWAMI_ERR_BODY; c = c + 1) {

@@ -1,0 +1,74 @@
+# drape.tcyr — cloths that fall on bodies: their surface stays outside, and they come to rest.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/surface.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A cloth on a round table, on a box with its corners and on a ball, with meshes of 3 cm, not much smaller than they
+# are: no place on its surface is nearer than its thickness, neither while it falls nor at rest.
+fn test_surface() {
+    test_group("the surface of a cloth");
+    for (var k = 0; k < 3; k = k + 1) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        var f: TawamiFabric;
+        cotton(&f);
+        tawami_init(&w);
+        tawami_rate(&w, 60, 40);
+        set(&a, 0.0, -0.03, 0.0);
+        set(&b, 0.0, 0.0, 0.0);
+        if (k == 0) { tawami_disc(&w, &a, &b, 0.05, 0.4); }
+        set(&a, 0.0, -0.06, 0.0);
+        set(&b, 0.06, 0.0, 0.3 * 0.06);
+        set(&c, 0.0, 0.06, 0.0);
+        if (k == 1) { tawami_box(&w, &a, &b, &c, 0.06, 0.4); }
+        set(&a, 0.0, -0.07, 0.0);
+        if (k == 2) { tawami_ball(&w, &a, 0.07, 0.4); }
+        set(&c, -0.1, 0.01, -0.09);
+        set(&a, 0.18, 0.0, 0.0);
+        set(&b, 0.0, 0.0, 0.18);
+        tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
+        tawami_thick(&w, 0, 49, 0.001);
+        var most: f64 = 0.0;
+        for (var i = 0; i < 60; i = i + 1) {
+            tawami_frame(&w);
+            most = _tawami_more(most, deepest_cloth(&w, 0, 6, 6, 6, 0.001));
+        }
+        tawami_settle(&w, 6.0);
+        var deep: f64 = deepest_cloth(&w, 0, 6, 6, 24, 0.001);
+        var p: f64[3];
+        tawami_pressure(&w, 0, &p);
+        told("while it falls, too near by at most, m", most);
+        told("  at rest, m", deep);
+        told("  force that nothing holds, N", tawami_unrest(&w));
+        told("  carried, over its weight", -p[1] / (0.15 * 0.18 * 0.18 * 9.81));
+        assert(most < 0.0001, "never by a tenth of a millimetre");
+        assert(deep < 0.000001, "at rest by less than a thousandth of one");
+        assert(tawami_unrest(&w) < 0.0001, "and it rests");
+        assert(f64_abs(-p[1] / (0.15 * 0.18 * 0.18 * 9.81) - 1.0) < 0.00001, "with all of its weight");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_surface();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

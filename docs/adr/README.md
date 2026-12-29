@@ -35,3 +35,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0012](0012-bending-is-a-distance.md) | Bending is a distance | — |
 | [0013](0013-a-solver-of-its-own.md) | The last calculation has a solver of its own | — |
 | [0014](0014-contact-is-a-plane.md) | A body stops a point at the plane between them | — |
+| [0015](0015-threads-and-faces-are-held.md) | Threads and faces are held where they come nearest | — |

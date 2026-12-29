@@ -1,0 +1,90 @@
+# touch.fcyr — random worlds with bodies: what is outside stays outside, points at any speed, threads and faces up to
+# 3 cm in a small step, and no body gives energy.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/surface.cyr"
+
+# The energy of motion and height (tests/motion.tcyr says why the springs' is left out).
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 9.81 * p[1]);
+    }
+    return e;
+}
+
+# How fast the fastest point is, in m/s.
+fn fastest(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        most = _tawami_more(most, f64_sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+    }
+    return most;
+}
+
+# 600 random worlds of ropes, cloths and bodies. Those that begin outside of all bodies are moved for a second, twice
+# from the same start, and stay outside: points always, threads and faces but for a tenth of a millimetre, unless
+# something moved more than 3 cm in a small step. They win no energy. Of the others, one in eight is moved, too.
+# Returns how many began outside.
+fn touching(): i64 {
+    var outside = 0;
+    for (var turn = 0; turn < 600; turn = turn + 1) {
+        var w: TawamiWorld;
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            if (random_things(&w) != TAWAMI_ERR_NONE) { broken("a rope or a cloth was refused", turn); }
+            if (random_bodies(&w) != TAWAMI_ERR_NONE) { broken("a body was refused", turn); }
+            var clear = deepest(&w) == 0.0 && deepest_patch(&w, 8) == 0.0;
+            if (clear == 0 && turn % 8 != 0) {
+                tawami_drop(&w);
+                continue;
+            }
+            var most: f64 = tawami_energy(&w);
+            var slow = clear;
+            for (var i = 0; i < 60; i = i + 1) {
+                tawami_frame(&w);
+                if (clear == 1 && lively(&w) > most + 0.000001 * (1.0 + f64_abs(most))) {
+                    broken("energy from a body", turn);
+                }
+                if (clear == 1 && deepest(&w) > 0.000001) { broken("a point got into a body", turn); }
+                if (fastest(&w) * w.small > 0.03) { slow = 0; }
+                if (slow == 1 && again == 0 && i % 3 == 0 && deepest_patch(&w, 8) > 0.0001) {
+                    broken("a thread or a face got into a body", turn);
+                }
+            }
+            if (turn % 3 == 0) {
+                tawami_settle(&w, 0.5);
+                tawami_frame(&w);
+            }
+            if (tawami_error(&w) == TAWAMI_ERR_NONE && f64_is_finite(tawami_unrest(&w)) == 0) {
+                broken("unrest is no number", turn);
+            }
+            if (again == 0) { outside = outside + clear; }
+            if (again == 1 && digest(&w) != sum) { broken("the same world moved in another way", turn); }
+            sum = digest(&w);
+            tawami_drop(&w);
+        }
+    }
+    return outside;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var outside = touching();
+    var what = "fuzz: 600 random worlds of ropes, cloths and bodies; outside from the beginning to the end: ";
+    var t: u8[32];
+    fmt_int_buf(outside, &t);
+    print(what, strlen(what));
+    println(&t);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

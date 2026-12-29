@@ -189,3 +189,51 @@ fn broken(what: cstring, turn) {
     sys_exit_group(1);
     return 0;
 }
+
+# A world of one to three ropes and cloths of their right lengths, anywhere within a metre or two, thrown at up to 5
+# m/s. Some hang on a point.
+fn random_things(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 10 + below(40));
+    tawami_drag(w, part() + 1.0);
+    for (var i = 1 + below(3); i > 0; i = i - 1) {
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 1.5 * part();
+            b[k] = part();
+            c[k] = 0.0;
+        }
+        var first = 0;
+        var many = 0;
+        if (below(2) == 0) {
+            many = 2 + below(12);
+            for (var k = 0; k < 3; k = k + 1) { b[k] = a[k] + b[k]; }
+            var stretch: f64 = 10.0;
+            for (var k = below(5); k > 0; k = k - 1) { stretch = stretch * 10.0; }
+            if (stretch > 50000.0) { stretch = 0x7FF0000000000000; }
+            first = tawami_rope(w, &a, &b, many - 1, 0.02 * f64_from(many), stretch);
+            if (below(2) == 0) { tawami_stiffen(w, first, many - 1, 0.000001 * f64_from(1 + below(1000))); }
+        } else {
+            var f: TawamiFabric;
+            random_fabric(&f);
+            var m = 1 + below(6);
+            var n = 1 + below(6);
+            # Two directions at right angles, one of them level.
+            var long: f64 = f64_sqrt(b[0] * b[0] + b[2] * b[2]) + 0.001;
+            var wide: f64 = 0.05 * f64_from(n) / long;
+            c[0] = -b[2] * wide;
+            c[2] = b[0] * wide;
+            long = 0.05 * f64_from(m) / f64_sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+            for (var k = 0; k < 3; k = k + 1) { b[k] = b[k] * long; }
+            many = (m + 1) * (n + 1);
+            first = tawami_cloth(w, &a, &b, &c, m, n, &f);
+        }
+        if (first < 0) { return tawami_error(w); }
+        for (var k = 0; k < 3; k = k + 1) { c[k] = 2.8 * part(); }
+        for (var k = 0; k < many; k = k + 1) { tawami_push(w, first + k, c[0], c[1], c[2]); }
+        if (below(3) == 0) { tawami_hold(w, first + below(many)); }
+    }
+    return tawami_error(w);
+}

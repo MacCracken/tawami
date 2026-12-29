@@ -154,6 +154,48 @@ fn tawami_box(w: *TawamiWorld, middle: *f64, right: *f64, up: *f64, deep: f64, r
     return id;
 }
 
+# The place of a body that is furthest in the direction n (three f64s of length 1), into `out`. Of a whole line or
+# side that is as far, its middle. A floor has none, and isn't asked.
+fn _tawami_furthest(s: *TawamiBody, n: *f64, out: *f64): i64 {
+    var i: f64 = n[0] * s.ax + n[1] * s.ay + n[2] * s.az;
+    var j: f64 = n[0] * s.bx + n[1] * s.by + n[2] * s.bz;
+    var k: f64 = n[0] * s.cx + n[1] * s.cy + n[2] * s.cz;
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    if (s.kind == _TAWAMI_BOX || s.kind == _TAWAMI_DISC) {
+        if (i > 0.0) { x = s.long; }
+        if (i < 0.0) { x = -s.long; }
+    }
+    if (s.kind == _TAWAMI_BOX) {
+        if (j > 0.0) { y = s.wide; }
+        if (j < 0.0) { y = -s.wide; }
+        if (k > 0.0) { z = s.deep; }
+        if (k < 0.0) { z = -s.deep; }
+    }
+    if (s.kind == _TAWAMI_DISC) {
+        var side: f64 = f64_sqrt(j * j + k * k);
+        if (side > 0.0) {
+            y = s.round * j / side;
+            z = s.round * k / side;
+        }
+    }
+    if (s.kind == _TAWAMI_CAPSULE) {
+        x = 0.5 * s.long;
+        if (i > 0.0) { x = s.long; }
+        if (i < 0.0) { x = 0.0; }
+    }
+    if (s.kind == _TAWAMI_CAPSULE || s.kind == _TAWAMI_BALL) {
+        x = x + s.round * i;
+        y = s.round * j;
+        z = s.round * k;
+    }
+    out[0] = s.x + x * s.ax + y * s.bx + z * s.cx;
+    out[1] = s.y + x * s.ay + y * s.by + z * s.cy;
+    out[2] = s.z + x * s.az + y * s.bz + z * s.cz;
+    return 0;
+}
+
 # The larger of a and b.
 fn _tawami_more(a: f64, b: f64): f64 {
     if (a > b) { return a; }

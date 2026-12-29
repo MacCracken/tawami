@@ -12,6 +12,9 @@ struct TawamiWorld {
     place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
     bends: TawamiBuf; twists: TawamiBuf;
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
+    patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
+    felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
+    reach: f64;                                      # how far a point may go before the next search
     gx: f64; gy: f64; gz: f64;                       # gravity, in m/s²
     drag: f64;                                       # how fast speed is lost, for each second
     frames; steps;                                   # frames in a second, and small steps in a frame
@@ -37,6 +40,11 @@ fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
 fn _tawami_bodies(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bodies); }
 fn _tawami_touches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, touches); }
+fn _tawami_patches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, patches); }
+fn _tawami_pairs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, pairs); }
+fn _tawami_holds(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, holds); }
+fn _tawami_felts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, felts); }
+fn _tawami_marks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, marks); }
 
 # Row `b` of point `id`, which is in range.
 fn _tawami_row(b: *TawamiBuf, id): *f64 { return _tawami_f64s(b.ptr + id * _TAWAMI_ROW); }
@@ -67,6 +75,11 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_twists(w));
     _tawami_buf_drop(_tawami_bodies(w));
     _tawami_buf_drop(_tawami_touches(w));
+    _tawami_buf_drop(_tawami_patches(w));
+    _tawami_buf_drop(_tawami_pairs(w));
+    _tawami_buf_drop(_tawami_holds(w));
+    _tawami_buf_drop(_tawami_felts(w));
+    _tawami_buf_drop(_tawami_marks(w));
     return tawami_init(w);
 }
 
