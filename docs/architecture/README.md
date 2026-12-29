@@ -22,3 +22,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [012](012-what-keeps-a-place-from-being-found.md) | What keeps a resting place with contact from being found | `tawami_rest`, and every change to it |
 | [013](013-one-knot-says-nothing.md) | One knot says nothing about an order | every change of the order in a small step, and every change for speed |
 | [014](014-what-flaps-has-no-rest.md) | What flaps has no rest | settling and `tawami_rest` in a wind |
+| [015](015-how-far-a-drape-can-be-foretold.md) | How far a drape can be foretold | the choice of a fabric's numbers, and how fine a net has to be |

@@ -7,6 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Towards 0.2.0: real fabrics, in real time.
 
 ### Added
+- **Measured fabrics** (`tawami_fabric`, `tawami_fabric_thick`, `tawami_fabric_text`, `tawami_fabrics`): nine woven ones, from a polyester of 84 g/m² to one of 367, with mass, stretch along both threads, shear, bending and thickness ([guide](docs/guides/fabrics.md)). All are from one paper under CC BY 4.0, Petrak and others,
+  [Materials 14(21), 2021](https://doi.org/10.3390/ma14216259). Which of its two instruments each number is from, and which two are misprints, is in [ADR 0025](docs/adr/0025-each-number-from-the-right-instrument.md). Put through the cantilever test, a pull and a shear, a cloth of each gives back what was measured.
+- **The first comparison with real cloth**: all nine in a drape tester (`programs/drape.cyr`), beside the coefficients that the paper measured. They are off by 0.05 in the mean, where the fabrics reach from 0.22 to 0.65, and by 0.16 at worst ([note 015](docs/architecture/015-how-far-a-drape-can-be-foretold.md)).
 - **What doesn't move costs nothing** (`tawami_sleep`, `tawami_asleep`): what has stayed within a millimetre, or as much as you say, for a second falls asleep with all that hangs on it and touches it. It wakes when something touches it, or something is done to it or to the world ([ADR 0023](docs/adr/0023-what-touches-sleeps-together.md)). A frame of 1,024 points on a floor takes
   12.3 ms awake and 0.003 asleep. Nothing sleeps unless you ask for it.
 - **`tawami_rest` works on several threads**, and faster on one ([ADR 0022](docs/adr/0022-packs-for-the-last-calculation.md)). Its decomposition goes in packs along a tree, four numbers at a time where the processor has AVX2. See *Performance*.
@@ -18,6 +21,7 @@ Towards 0.2.0: real fabrics, in real time.
 - `tests/threads.tcyr`: every task is done once, nothing that is done at once has a point in common, and four scenes agree in every word with 1, 2, 4, 8 and changing threads. The fuzzers move each random world a second time by several threads.
 
 ### Changed
+- The example with the napkin takes a measured fabric, a twill of cotton.
 - **A world of more than some 190 points of cloth, or with contacts of threads and faces, moves by other digits than in 0.1.0**, because its rules are worked through in another order. Its mistakes are the same: all suites hold against the same formulas. Worlds that are smaller and touch at points only, or not at all, keep their bits.
 - **Another search for what is near** (`src/tiles.cyr`, `src/search.cyr`): everything is cut into tiles, and these say who has to ask whom. In a smooth stretch of cloth nobody does, and a search lasts until tiles near each other have moved against each other, whatever the rest does ([ADR 0024](docs/adr/0024-tiles-say-who-is-near.md)). A falling cloth that touches
   itself needs a third fewer instructions for it than with the grid that was there before.

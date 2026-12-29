@@ -1,4 +1,4 @@
-# napkin.cyr — a napkin falls on a tablecloth that lies on a round table.
+# napkin.cyr — a napkin falls on a tablecloth that lies on a round table. Both are of a measured fabric.
 #
 #     cyrius build docs/examples/napkin.cyr build/napkin && build/napkin
 #
@@ -24,13 +24,8 @@ fn line(what: cstring, x: f64, unit: cstring) {
 
 # Adds a square cloth with sides of `side` metres and n × n meshes, level at height y, its middle at (x, z).
 fn square(w: *TawamiWorld, x: f64, y: f64, z: f64, side: f64, n): i64 {
-    var f: TawamiFabric;                             # no measured fabric: numbers in the range of a thin cotton
-    f.mass = 0.15;                                   # kg/m²
-    f.along = 1000.0;                                # N/m
-    f.across = 800.0;
-    f.shear = 40.0;
-    f.bend_along = 0.000005;                         # N·m
-    f.bend_across = 0.000005;
+    var f: TawamiFabric;
+    tawami_fabric(TAWAMI_COTTON_TWILL_253, &f);
     var corner: f64[3];
     var a: f64[3];
     var b: f64[3];
@@ -53,7 +48,7 @@ fn main(): i64 {
     var table = tawami_disc(&w, &a, &b, 0.12, 0.4);
     square(&w, 0.0, 0.405, 0.0, 0.3, 8);
     var napkin = square(&w, 0.01, 0.43, 0.0, 0.1, 3);
-    tawami_thick(&w, 0, tawami_points(&w), 0.0005);  # half of a thickness of 1 mm
+    tawami_thick(&w, 0, tawami_points(&w), 0.5 * tawami_fabric_thick(TAWAMI_COTTON_TWILL_253));
     tawami_each_other(&w, 0.4);                      # from here on they touch each other, and rub with 0.4
     for (var i = 0; i < 40; i = i + 1) { tawami_frame(&w); }
     tawami_settle(&w, 2.0);
@@ -63,10 +58,10 @@ fn main(): i64 {
     }
     var p: f64[3];
     tawami_where(&w, napkin + 5, &p);
-    # half a millimetre to the middle of the tablecloth, and one more to that of the napkin
+    # 0.49 mm to the middle of the tablecloth, and 0.98 more to that of the napkin
     line("in the middle, the napkin is above the table by ", 1000.0 * (p[1] - 0.4), " mm");
     tawami_pressure(&w, table, &p);
-    line("the two weigh ", 1000.0 * 0.15 * (0.3 * 0.3 + 0.1 * 0.1) * 9.81, " mN");
+    line("the two weigh ", 1000.0 * 0.2534 * (0.3 * 0.3 + 0.1 * 0.1) * 9.81, " mN");
     line("the table carries ", -1000.0 * p[1], " mN");
     tawami_drop(&w);
     return 0;

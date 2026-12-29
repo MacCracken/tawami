@@ -48,6 +48,19 @@ The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
 cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, and in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind.
 
+## Fabrics
+
+```cyrius
+var f: TawamiFabric;
+tawami_fabric(TAWAMI_WOOL_162, &f);                             # wool, plain weave, 162 g/m²
+var cloth = tawami_cloth(&w, &corner, &side, &down, 40, 40, &f);
+```
+
+Nine woven fabrics have what a laboratory measured: mass, stretch, shear, bending and thickness ([guide](docs/guides/fabrics.md)). The same paper says how each of them hangs in a drape tester. The library was put through that, too: of the ring that hangs down, 0.22 to 0.65 stays in shadow with the real ones, and the simulated ones are off by 0.05 in the
+mean ([note 015](docs/architecture/015-how-far-a-drape-can-be-foretold.md)).
+
+The numbers are from Petrak, Mahnić Naglić, Rogale and Geršak, [Materials 14(21), 2021, 6259](https://doi.org/10.3390/ma14216259), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with their units changed and two misprints mended ([ADR 0025](docs/adr/0025-each-number-from-the-right-instrument.md)).
+
 ## Wind
 
 ```cyrius
@@ -119,4 +132,4 @@ bash scripts/gates.sh       # everything CI runs, on three targets
 
 ## License
 
-GPL-3.0-only, see [LICENSE](LICENSE).
+GPL-3.0-only, see [LICENSE](LICENSE). The numbers of the fabrics are from a paper under CC BY 4.0, named [above](#fabrics) and in `src/fabric.cyr`.

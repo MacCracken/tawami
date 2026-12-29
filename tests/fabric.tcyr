@@ -1,0 +1,239 @@
+# fabric.tcyr — the measured fabrics: their numbers, and that a cloth made of them gives these back when it is put
+# through what a laboratory does.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+
+# What the paper's tables come to in SI units, worked out by another program with exact decimals: kg/m², N/m along and
+# across, N/m of shear, N·m along and across, metres of thickness.
+var EXPECTED: f64[63] = {
+    0.1352, 8915.4545454545454, 2514.6153846153846, 23.0, 0.00000195, 0.00000061, 0.000405,
+    0.0837, 6129.375, 544.83333333333333, 16.0, 0.00000085, 0.00000033, 0.000356,
+    0.2861, 824.11764705882353, 838.20512820512821, 27.0, 0.00000297, 0.0000024, 0.0009,
+    0.1618, 7005.0, 2001.4285714285714, 33.0, 0.00000324, 0.00000161, 0.000439,
+    0.1787, 2001.4285714285714, 1662.2033898305085, 24.0, 0.00000214, 0.000002, 0.000539,
+    0.1598, 1508.7692307692308, 1922.9411764705882, 24.0, 0.00000362, 0.00000398, 0.0006,
+    0.1781, 3064.6875, 2884.4117647058824, 38.0, 0.00000532, 0.00000444, 0.00051,
+    0.2534, 6129.375, 925.18867924528302, 60.0, 0.00000743, 0.0000037, 0.00098,
+    0.3668, 6538.0, 3502.5, 67.0, 0.00003354, 0.00000989, 0.00242
+};
+
+# 1 when a is b but for rounding.
+fn same(a: f64, b: f64): i64 { return f64_abs(a - b) <= 0.000000000000001 * f64_abs(b); }
+
+# Every fabric has the numbers of its row, and another name than the others.
+fn test_numbers() {
+    test_group("the numbers of the fabrics");
+    var f: TawamiFabric;
+    assert_eq(tawami_fabrics(), 9, "nine of them");
+    for (var k = 1; k <= tawami_fabrics(); k = k + 1) {
+        assert_eq(tawami_fabric(k, &f), 1, "there is such a fabric");
+        var e: *f64 = &EXPECTED + 56 * (k - 1);
+        assert(same(f.mass, e[0]), "its mass");
+        assert(same(f.along, e[1]) && same(f.across, e[2]), "its stretch");
+        assert(same(f.shear, e[3]), "its shear");
+        assert(same(f.bend_along, e[4]) && same(f.bend_across, e[5]), "its bending");
+        assert(same(tawami_fabric_thick(k), e[6]), "its thickness");
+        for (var i = 0; i < k; i = i + 1) {
+            assert(streq(tawami_fabric_text(i), tawami_fabric_text(k)) == 0, "a text of its own");
+        }
+    }
+    assert_eq(TAWAMI_WOOL_162, 4, "the names keep their numbers");
+    assert_eq(TAWAMI_POLYESTER_VISCOSE_367, 9, "to the last");
+    return 0;
+}
+
+# What is no fabric has no numbers, and there is no cloth of it.
+fn test_none() {
+    test_group("no such fabric");
+    var f: TawamiFabric;
+    var w: TawamiWorld;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        c[i] = 0.0;
+        s[i] = 0.0;
+        d[i] = 0.0;
+    }
+    s[0] = 1.0;
+    d[2] = 1.0;
+    for (var k = -1; k <= 10; k = k + 11) {
+        tawami_fabric(TAWAMI_WOOL_162, &f);
+        assert_eq(tawami_fabric(k, &f), 0, "there is none");
+        assert(f.mass == 0.0 && f.along == 0.0 && f.bend_across == 0.0, "and nothing is left of the last one");
+        assert(tawami_fabric_thick(k) == 0.0, "nor a thickness");
+        assert(streq(tawami_fabric_text(k), "no such fabric") == 1, "and it says so");
+        tawami_init(&w);
+        assert_eq(tawami_cloth(&w, &c, &s, &d, 2, 2, &f), -1, "no cloth is made of it");
+        assert_eq(tawami_error(&w), TAWAMI_ERR_FABRIC, "with an error");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A strip in the plane, m meshes long along x and n wide along z, each `l` metres long, with its warp (way 0) or its
+# weft (1) along x. Its first `held` rows across are held, and the last of these lies at x = 0. Returns how many meshes
+# lie along the side of the cloth.
+fn lab_strip(w: *TawamiWorld, f: *TawamiFabric, m, n, l: f64, way, held): i64 {
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        c[i] = 0.0;
+        s[i] = 0.0;
+        d[i] = 0.0;
+    }
+    c[0] = -l * f64_from(held - 1);
+    var a = m;
+    var b = n;
+    if (way == 1) {
+        a = n;
+        b = m;
+        s[2] = l * f64_from(n);
+        d[0] = l * f64_from(m);
+    } else {
+        s[0] = l * f64_from(m);
+        d[2] = l * f64_from(n);
+    }
+    tawami_init(w);
+    tawami_cloth(w, &c, &s, &d, a, b, f);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        if (lab_far(i, a, way) < held) { tawami_hold(w, i); }
+    }
+    return a;
+}
+
+# How many meshes point `i` is from the held end of such a strip, `a` meshes being along the side of the cloth.
+fn lab_far(i, a, way): i64 {
+    if (way == 1) { return i / (a + 1); }
+    return i % (a + 1);
+}
+
+# The cantilever test (ASTM D1388, and FAST-2): a strip that sticks out so far that its end lies 41.5 degrees below the
+# edge has twice the bending length, which is the third root of B over the weight of a square metre. So a strip of that
+# length must hang like this. By the equation of a thin beam, solved in another program, its end is 0.724425 of its
+# length away from the edge and 0.640631 below it, at 41.487 degrees.
+fn test_cantilever() {
+    test_group("the cantilever test");
+    var f: TawamiFabric;
+    var most: f64 = 0.0;
+    for (var k = 1; k <= tawami_fabrics(); k = k + 1) {
+        for (var way = 0; way < 2; way = way + 1) {
+            tawami_fabric(k, &f);
+            var e: *f64 = &EXPECTED + 56 * (k - 1);
+            var bend: f64 = e[4 + way];
+            var long: f64 = 2.0 * cube_root(bend / (e[0] * 9.81));
+            var links = 16;
+            var l: f64 = long / f64_from(links);
+            var w: TawamiWorld;
+            var a = lab_strip(&w, &f, links + 1, 2, l, way, 2);
+            # Half of the bend at the clamp belongs to the clamp, so it is twice as stiff.
+            var up = 1;
+            var side = a + 1;
+            if (way == 1) {
+                up = a + 1;
+                side = 1;
+            }
+            for (var j = 0; j <= 2; j = j + 1) {
+                var wide: f64 = l;
+                if (j != 1) { wide = 0.5 * l; }
+                tawami_bend(&w, j * side, j * side + up, j * side + 2 * up, bend * wide);
+            }
+            var left: f64 = tawami_rest(&w);
+            assert(left >= 0.0 && left < 0.000000001, "it rests");
+            var p: f64[3];
+            tawami_where(&w, side + (links + 1) * up, &p);
+            most = worse(worse(most, p[0] / long - 0.724425), -p[1] / long - 0.640631);
+            if (k == TAWAMI_WOOL_162) {
+                told("wool of 162 g/m2: its end is so much of its length away", p[0] / long);
+                told("  and below", -p[1] / long);
+            }
+            tawami_drop(&w);
+        }
+    }
+    told("off by at most this part of the length", most);
+    assert(most < 0.003, "every strip hangs as in the laboratory, within 3 thousandths of its length");
+    return 0;
+}
+
+# The third root of x, by Newton's method.
+fn cube_root(x: f64): f64 {
+    var r: f64 = 0.01;
+    for (var i = 0; i < 60; i = i + 1) { r = r - (r * r * r - x) / (3.0 * r * r); }
+    return r;
+}
+
+# The force along x that holds those points where they are that are `far` meshes from the held end of a strip.
+fn holds_along(w: *TawamiWorld, a, way, far): f64 {
+    var sum: f64 = 0.0;
+    _tawami_add_within(w);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var l: *f64 = _tawami_row(_tawami_load(w), i);
+        if (lab_far(i, a, way) == far) { sum = sum - l[0]; }
+    }
+    return sum;
+}
+
+# FAST-3: a strip that is pulled with 98.07 N/m gets longer by E100. Here it is made longer by a thousandth of that,
+# where it follows Hooke's law, and what it pulls with is a thousandth of 98.07 N/m. And a piece whose two ends are
+# slid along each other by a small angle resists with G for each metre.
+fn test_pull() {
+    test_group("a strip that is pulled, and a piece that is sheared");
+    var f: TawamiFabric;
+    var most: f64 = 0.0;
+    var worst: f64 = 0.0;
+    var w: TawamiWorld;
+    for (var k = 1; k <= tawami_fabrics(); k = k + 1) {
+        tawami_fabric(k, &f);
+        for (var way = 0; way < 2; way = way + 1) {
+            # 40 cm long, 2 cm wide. Its ends are held as wide as they are, which stiffens them a little.
+            var a = lab_strip(&w, &f, 40, 2, 0.01, way, 1);
+            tawami_gravity(&w, 0.0, 0.0, 0.0);
+            var longer: f64 = 0.4 * 0.001 * 98.07 / EXPECTED[7 * k - 6 + way];
+            for (var i = 0; i < tawami_points(&w); i = i + 1) {
+                if (lab_far(i, a, way) == 40) {
+                    var p: f64[3];
+                    tawami_where(&w, i, &p);
+                    tawami_hold(&w, i);
+                    tawami_move(&w, i, p[0] + longer, p[1], p[2]);
+                }
+            }
+            var left: f64 = tawami_rest(&w);
+            assert(left >= 0.0 && left < 0.000000001, "it rests");
+            most = worse(most, holds_along(&w, a, way, 40) / (0.02 * 0.09807) - 1.0);
+            tawami_drop(&w);
+        }
+        # 1 cm deep, 40 cm wide, and its far side slides by a thousandth of its depth.
+        lab_strip(&w, &f, 40, 1, 0.01, 0, 1);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        for (var i = 0; i <= 40; i = i + 1) {
+            tawami_move(&w, 41 + i, 0.01 * f64_from(i) + 0.00001, 0.0, 0.01);
+        }
+        worst = worse(worst, holds_along(&w, 40, 1, 1) / (0.4 * 0.001 * EXPECTED[7 * k - 4]) - 1.0);
+        tawami_drop(&w);
+    }
+    told("the pull is off by at most this part", most);
+    told("the shear", worst);
+    assert(most < 0.005, "the pull within 5 thousandths");
+    assert(worst < 0.001, "the shear within a thousandth");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_numbers();
+    test_none();
+    test_cantilever();
+    test_pull();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

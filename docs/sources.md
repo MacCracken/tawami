@@ -32,6 +32,7 @@ The methods that tawami's code will follow. A function names its source in its c
 | The decomposition in packs | Duff and Reid, *The Multifrontal Solution of Indefinite Sparse Symmetric Linear Equations*, ACM Transactions on Mathematical Software 9(3), 1983; Liu, *The Multifrontal Method for Sparse Matrix Solution*, SIAM Review 34(1), 1992 | 3.4 |
 | Leaving out smooth stretches of cloth in the search | our own bound ([ADR 0024](adr/0024-tiles-say-who-is-near.md)); the idea of leaving them out: Volino and Magnenat Thalmann, *Efficient self-collision detection on smoothly discretized surface animations using geometrical shape regularity*, [Computer Graphics Forum 13(3), 1994](https://diglib.eg.org/handle/10.2312/6897) | 3.4 |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |
-| Bending of a fabric, measured | ASTM D1388, the cantilever test | 3.2 |
+| The numbers of nine fabrics, and how they drape | Petrak, Mahnić Naglić, Rogale and Geršak, *Analysis of Polygonal Computer Model Parameters and Influence on Fabric Drape Simulation*, [Materials 14(21), 2021, 6259](https://doi.org/10.3390/ma14216259), CC BY 4.0 ([ADR 0025](adr/0025-each-number-from-the-right-instrument.md)) | 3.2 |
+| Bending of a fabric, measured by a strip that hangs | ASTM D1388, the cantilever test; its angle of 41.5 degrees agrees with the equation of a thin beam, 41.487 (`tests/fabric.tcyr`) | 3.2 |
 
 The [plan](development/plan.md#10-methods) has links, and the sources of the later milestones.

@@ -1,0 +1,103 @@
+# fabric.cyr — fabrics that somebody measured, with their numbers in SI units, and where these come from.
+#
+# All of them are from one paper, under CC BY 4.0: Petrak, Mahnić Naglić, Rogale and Geršak, "Analysis of Polygonal
+# Computer Model Parameters and Influence on Fabric Drape Simulation", Materials 14(21), 2021, 6259,
+# https://doi.org/10.3390/ma14216259. The mass is from its table 1, the rest from its table 2. What was changed: the
+# units, and two numbers that look like misprints (below). Which of the paper's two instruments a number is from, and
+# why, is in ADR 0025; how such fabrics hang beside the real ones, in note 015.
+
+# The fabrics, named after what they are made of, a twill as such and a plain weave not, and after the grams of a square
+# metre. Append-only, and never renumbered.
+enum TawamiFabricId {
+    TAWAMI_POLYESTER_TWILL_135 = 1;           # F1 in the paper
+    TAWAMI_POLYESTER_84 = 2;                  # F2
+    TAWAMI_POLYESTER_VISCOSE_TWILL_286 = 3;   # F3
+    TAWAMI_WOOL_162 = 4;                      # F4
+    TAWAMI_WOOL_TWILL_179 = 5;                # F5
+    TAWAMI_POLYESTER_160 = 6;                 # F6
+    TAWAMI_POLYESTER_178 = 7;                 # F7
+    TAWAMI_COTTON_TWILL_253 = 8;              # F8
+    TAWAMI_POLYESTER_VISCOSE_367 = 9;         # F9
+}
+
+# How many fabrics there are: their numbers go from 1 to this.
+#must_use
+fn tawami_fabrics(): i64 { return 9; }
+
+# Fills `f` with what a laboratory measured, in its units. The warp becomes `along`, the weft `across`. 1, or 0 when a
+# number is no good.
+# - grams: the mass of a square metre, in g/m².
+# - warp and weft: how much longer a strip gets, in %, when 98.07 N pull at each metre of its width. This is E100 of
+#   FAST ("Fabric Assurance by Simple Testing").
+# - shear: G, in N/m, of FAST: 123/EB5, EB5 being how much longer, in %, a strip gets that is cut at 45 degrees and
+#   pulled with 4.9 N/m. That is Hooke's law for threads that don't get longer themselves.
+# - bend_warp and bend_weft: B, in cN·cm, of KES-F (Kawabata's system), which bends a piece evenly to and fro and takes
+#   by how much the moment grows with the curvature. 1 cN·cm²/cm is 1e-4 N·m.
+fn _tawami_lab(f: *TawamiFabric, grams: f64, warp: f64, weft: f64, shear: f64, bend_warp: f64, bend_weft: f64): i64 {
+    f.mass = grams / 1000.0;
+    f.along = 9807.0 / warp;
+    f.across = 9807.0 / weft;
+    f.shear = shear;
+    f.bend_along = bend_warp / 10000.0;
+    f.bend_across = bend_weft / 10000.0;
+    return _tawami_plain(f.mass) & _tawami_plain(f.along) & _tawami_plain(f.across) & _tawami_plain(f.shear)
+    & _tawami_plain(f.bend_along) & _tawami_plain(f.bend_across);
+}
+
+# The numbers of a fabric, TAWAMI_WOOL_162 for one, into `f`: 1. Or 0 when there is no such fabric; then they are all 0,
+# and a cloth of it is refused (TAWAMI_ERR_FABRIC).
+#
+# Two of them are not as printed: the last ones of TAWAMI_POLYESTER_160 and _178. The paper has 0.3980 and 0.4440 there,
+# ten times as much as its other instrument would lead one to expect, and with these the paper's own correlation between
+# this column and how the fabrics drape, 0.916, comes out as 0.30. With a tenth of them it is 0.91.
+fn tawami_fabric(which, f: *TawamiFabric): i64 {
+    if (which == TAWAMI_POLYESTER_TWILL_135) { return _tawami_lab(f, 135.2, 1.1, 3.9, 23.0, 0.0195, 0.0061); }
+    if (which == TAWAMI_POLYESTER_84) { return _tawami_lab(f, 83.7, 1.6, 18.0, 16.0, 0.0085, 0.0033); }
+    if (which == TAWAMI_POLYESTER_VISCOSE_TWILL_286) { return _tawami_lab(f, 286.1, 11.9, 11.7, 27.0, 0.0297, 0.0240); }
+    if (which == TAWAMI_WOOL_162) { return _tawami_lab(f, 161.8, 1.4, 4.9, 33.0, 0.0324, 0.0161); }
+    if (which == TAWAMI_WOOL_TWILL_179) { return _tawami_lab(f, 178.7, 4.9, 5.9, 24.0, 0.0214, 0.0200); }
+    if (which == TAWAMI_POLYESTER_160) { return _tawami_lab(f, 159.8, 6.5, 5.1, 24.0, 0.0362, 0.0398); }
+    if (which == TAWAMI_POLYESTER_178) { return _tawami_lab(f, 178.1, 3.2, 3.4, 38.0, 0.0532, 0.0444); }
+    if (which == TAWAMI_COTTON_TWILL_253) { return _tawami_lab(f, 253.4, 1.6, 10.6, 60.0, 0.0743, 0.0370); }
+    if (which == TAWAMI_POLYESTER_VISCOSE_367) { return _tawami_lab(f, 366.8, 1.5, 2.8, 67.0, 0.3354, 0.0989); }
+    f.mass = 0.0;
+    f.along = 0.0;
+    f.across = 0.0;
+    f.shear = 0.0;
+    f.bend_along = 0.0;
+    f.bend_across = 0.0;
+    return 0;
+}
+
+# How thick a fabric is, in metres, or 0 when there is no such fabric: T0 of KES-F, measured under 49 Pa, as printed in
+# the paper's table 2. Half of it is what tawami_thick asks for.
+#must_use
+fn tawami_fabric_thick(which): f64 {
+    if (which == TAWAMI_POLYESTER_TWILL_135) { return 0.000405; }
+    if (which == TAWAMI_POLYESTER_84) { return 0.000356; }
+    if (which == TAWAMI_POLYESTER_VISCOSE_TWILL_286) { return 0.0009; }
+    if (which == TAWAMI_WOOL_162) { return 0.000439; }
+    if (which == TAWAMI_WOOL_TWILL_179) { return 0.000539; }
+    if (which == TAWAMI_POLYESTER_160) { return 0.0006; }
+    if (which == TAWAMI_POLYESTER_178) { return 0.00051; }
+    if (which == TAWAMI_COTTON_TWILL_253) { return 0.00098; }
+    if (which == TAWAMI_POLYESTER_VISCOSE_367) { return 0.00242; }
+    return 0.0;
+}
+
+# What a fabric is, in words, or "no such fabric".
+#must_use
+fn tawami_fabric_text(which): cstring {
+    if (which == TAWAMI_POLYESTER_TWILL_135) { return "polyester, twill 3/1, 135 g/m2"; }
+    if (which == TAWAMI_POLYESTER_84) { return "polyester, plain weave, 84 g/m2"; }
+    if (which == TAWAMI_POLYESTER_VISCOSE_TWILL_286) {
+        return "polyester with viscose and elastane, twill 2/1, 286 g/m2";
+    }
+    if (which == TAWAMI_WOOL_162) { return "wool, plain weave, 162 g/m2"; }
+    if (which == TAWAMI_WOOL_TWILL_179) { return "wool with polyester and elastane, twill 2/1, 179 g/m2"; }
+    if (which == TAWAMI_POLYESTER_160) { return "polyester, plain weave, 160 g/m2"; }
+    if (which == TAWAMI_POLYESTER_178) { return "polyester with elastane, plain weave, 178 g/m2"; }
+    if (which == TAWAMI_COTTON_TWILL_253) { return "cotton with polyester and elastane, twill 2/1, 253 g/m2"; }
+    if (which == TAWAMI_POLYESTER_VISCOSE_367) { return "polyester with viscose, plain weave, 367 g/m2"; }
+    return "no such fabric";
+}

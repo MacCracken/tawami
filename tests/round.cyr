@@ -1,0 +1,279 @@
+# round.cyr — a round piece of fabric in Cusick's drape tester: 30 cm wide, its middle held fast between two discs of
+# 18 cm, and how large its shadow is from above. For tests/drape-tester.tcyr and programs/drape.cyr.
+
+# The meshes of the net that lies under the round piece, and what is known of each knot: its point in the world or -1,
+# and the square metres that it stands for. Of a mesh that the rim cuts only the part inside counts, for its mass and
+# for all that it resists with. `rim` is the radius, `l` how long a mesh is.
+struct Round { n; rim: f64; l: f64; ids; part; }
+
+# An address as that of numbers, and of f64s.
+fn as_round_ids(p): *i64 { return p; }
+# See above.
+fn as_round_f64s(p): *f64 { return p; }
+
+# The square metres that each corner of mesh (i, j) stands for: 24 × 24 places in it are looked at, and those within the
+# rim count for each corner the more, the nearer they are.
+fn round_mesh(o: *Round, i, j, out: *f64): i64 {
+    for (var k = 0; k < 4; k = k + 1) { out[k] = 0.0; }
+    for (var b = 0; b < 24; b = b + 1) {
+        for (var a = 0; a < 24; a = a + 1) {
+            var u: f64 = (f64_from(a) + 0.5) / 24.0;
+            var v: f64 = (f64_from(b) + 0.5) / 24.0;
+            var x: f64 = (f64_from(i) + u) * o.l - 0.5 * o.l * f64_from(o.n);
+            var y: f64 = (f64_from(j) + v) * o.l - 0.5 * o.l * f64_from(o.n);
+            if (x * x + y * y < o.rim * o.rim) {
+                var s: f64 = o.l * o.l / 576.0;
+                out[0] = out[0] + s * (1.0 - u) * (1.0 - v);
+                out[1] = out[1] + s * u * (1.0 - v);
+                out[2] = out[2] + s * (1.0 - u) * v;
+                out[3] = out[3] + s * u * v;
+            }
+        }
+    }
+    # A sliver would be too light for a point.
+    if (out[0] + out[1] + out[2] + out[3] < 0.01 * o.l * o.l) {
+        for (var k = 0; k < 4; k = k + 1) { out[k] = 0.0; }
+    }
+    return 0;
+}
+
+# The round piece of fabric `f` in a new world, with n × n meshes under it, level at height 0. The points between the
+# discs are held, and those up to three quarters of a mesh beyond: the last bend at a held point belongs half to what is
+# held, and a thread is cut by the rim of a disc anywhere between two points. With that, the piece sinks under a small
+# load as the formula says (tests/drape-tester.tcyr). 1, or 0 when the fabric is no good.
+fn round_new(o: *Round, w: *TawamiWorld, f: *TawamiFabric, n): i64 {
+    var rim: f64 = 0.15;
+    tawami_init(w);
+    o.n = n;
+    o.rim = rim;
+    o.l = 2.0 * rim / f64_from(n);
+    var hold: f64 = 0.09 + 0.75 * o.l;
+    var row = n + 1;
+    o.ids = alloc(8 * row * row);
+    o.part = alloc(8 * row * row);
+    var ids: *i64 = as_round_ids(o.ids);
+    var part: *f64 = as_round_f64s(o.part);
+    # What each mesh gives to its corners; n·n·4 of them.
+    var gives: *f64 = as_round_f64s(alloc(32 * n * n));
+    for (var i = 0; i < row * row; i = i + 1) { ids[i] = -1; part[i] = 0.0; }
+    for (var j = 0; j < n; j = j + 1) {
+        for (var i = 0; i < n; i = i + 1) {
+            var g: f64[4];
+            round_mesh(o, i, j, &g);
+            for (var k = 0; k < 4; k = k + 1) {
+                gives[4 * (j * n + i) + k] = g[k];
+                var p = (j + k / 2) * row + i + k % 2;
+                part[p] = part[p] + g[k];
+            }
+        }
+    }
+    for (var j = 0; j < row; j = j + 1) {
+        for (var i = 0; i < row; i = i + 1) {
+            if (part[j * row + i] > 0.0) {
+                var x: f64 = (f64_from(i) - 0.5 * f64_from(n)) * o.l;
+                var z: f64 = (f64_from(j) - 0.5 * f64_from(n)) * o.l;
+                var id = tawami_point(w, x, 0.0, z, f.mass * part[j * row + i]);
+                ids[j * row + i] = id;
+                if (x * x + z * z <= hold * hold) { tawami_hold(w, id); }
+            }
+        }
+    }
+    var threads: f64[2];
+    if (_tawami_threads(f, 1.0, &threads, &threads + 8) == 0) { return 0; }
+    var twist: f64 = 8.0 * f64_sqrt(f.bend_along * f.bend_across) / (o.l * o.l);
+    for (var j = 0; j < row; j = j + 1) {
+        for (var i = 0; i < row; i = i + 1) {
+            var p = ids[j * row + i];
+            if (p >= 0) {
+                # The threads: as wide as the fabric on both sides of them.
+                var wide: f64 = 0.0;
+                if (i < n) {
+                    if (j < n) { wide = wide + gives[4 * (j * n + i)] + gives[4 * (j * n + i) + 1]; }
+                    if (j > 0) { wide = wide + gives[4 * ((j - 1) * n + i) + 2] + gives[4 * ((j - 1) * n + i) + 3]; }
+                    wide = wide / o.l;
+                    if (wide > 0.0) { tawami_spring(w, p, ids[j * row + i + 1], o.l, threads[0] * wide / o.l); }
+                }
+                wide = 0.0;
+                if (j < n) {
+                    if (i < n) { wide = wide + gives[4 * (j * n + i)] + gives[4 * (j * n + i) + 2]; }
+                    if (i > 0) { wide = wide + gives[4 * (j * n + i - 1) + 1] + gives[4 * (j * n + i - 1) + 3]; }
+                    wide = wide / o.l;
+                    if (wide > 0.0) { tawami_spring(w, p, ids[(j + 1) * row + i], o.l, threads[1] * wide / o.l); }
+                }
+                wide = part[j * row + i] / o.l;
+                if (i > 0 && i < n && ids[j * row + i - 1] >= 0 && ids[j * row + i + 1] >= 0) {
+                    tawami_bend(w, ids[j * row + i - 1], p, ids[j * row + i + 1], f.bend_along * wide);
+                }
+                if (j > 0 && j < n && ids[(j - 1) * row + i] >= 0 && ids[(j + 1) * row + i] >= 0) {
+                    tawami_bend(w, ids[(j - 1) * row + i], p, ids[(j + 1) * row + i], f.bend_across * wide);
+                }
+                if (i < n && j < n) {
+                    var at = 4 * (j * n + i);
+                    var share: f64 = (gives[at] + gives[at + 1] + gives[at + 2] + gives[at + 3]) / (o.l * o.l);
+                    if (share > 0.0) {
+                        var q = ids[j * row + i + 1];
+                        var r = ids[(j + 1) * row + i];
+                        var s = ids[(j + 1) * row + i + 1];
+                        var slant: f64 = f64_sqrt(2.0) * o.l;
+                        tawami_spring(w, p, s, slant, f.shear * share);
+                        tawami_spring(w, q, r, slant, f.shear * share);
+                        _tawami_twist(w, p, q, r, s, twist * share);
+                        if ((i + j) % 2 == 0) {
+                            tawami_face(w, p, q, s);
+                            tawami_face(w, p, s, r);
+                        } else {
+                            tawami_face(w, p, q, r);
+                            tawami_face(w, q, s, r);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+# Where the place (x, z) of the flat piece is now: `out`, 1. Or 0 when it is on no mesh.
+fn round_on(o: *Round, w: *TawamiWorld, x: f64, z: f64, out: *f64): i64 {
+    var a: f64 = x / o.l + 0.5 * f64_from(o.n);
+    var b: f64 = z / o.l + 0.5 * f64_from(o.n);
+    var i = f64_to(f64_floor(a));
+    var j = f64_to(f64_floor(b));
+    if (i > o.n - 1) { i = o.n - 1; }
+    if (j > o.n - 1) { j = o.n - 1; }
+    if (i < 0) { i = 0; }
+    if (j < 0) { j = 0; }
+    var u: f64 = a - f64_from(i);
+    var v: f64 = b - f64_from(j);
+    var ids: *i64 = as_round_ids(o.ids);
+    for (var k = 0; k < 3; k = k + 1) { out[k] = 0.0; }
+    for (var c = 0; c < 4; c = c + 1) {
+        var id = ids[(j + c / 2) * (o.n + 1) + i + c % 2];
+        var s: f64 = 1.0;
+        if (c % 2 == 0) { s = s * (1.0 - u); } else { s = s * u; }
+        if (c / 2 == 0) { s = s * (1.0 - v); } else { s = s * v; }
+        var p: f64[3];
+        if (id < 0) { return 0; }
+        tawami_where(w, id, &p);
+        for (var k = 0; k < 3; k = k + 1) { out[k] = out[k] + s * p[k]; }
+    }
+    return 1;
+}
+
+# The same, but for a place in a sliver at the rim, which has no mesh, the nearest one further in.
+fn round_where(o: *Round, w: *TawamiWorld, x: f64, z: f64, out: *f64): i64 {
+    var by: f64 = 1.0;
+    for (var i = 0; i < 100; i = i + 1) {
+        if (round_on(o, w, by * x, by * z, out) == 1) { return 1; }
+        by = by - 0.001;
+    }
+    return 0;
+}
+
+# Moves every point that is free up or down by half a millimetre at most, at random: a piece that is quite level
+# doesn't know where to fold.
+fn round_ruffle(w: *TawamiWorld, seed): i64 {
+    var s = seed * 7919 + 13;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        s = (s * 1103515245 + 12345) & 0x7FFFFFFF;
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        if (p[3] > 0.0) { tawami_move(w, i, p[0], 0.001 * (f64_from(s / 65536) / 32768.0 - 0.5), p[2]); }
+    }
+    return 0;
+}
+
+# The next of 360 directions around the middle. Only products and sums: a cosine may have other last bits elsewhere.
+fn round_turn(d: *f64): i64 {
+    var x: f64 = d[0] * 0.9998476951563913 - d[1] * 0.017452406437283512;
+    d[1] = d[0] * 0.017452406437283512 + d[1] * 0.9998476951563913;
+    d[0] = x;
+    return 0;
+}
+
+# How many folds the rim has: how often its distance from the middle, seen from above, goes up through its mean.
+fn round_folds(o: *Round, w: *TawamiWorld): i64 {
+    var far: f64[360];
+    var mean: f64 = 0.0;
+    var d: f64[2];
+    d[0] = 1.0;
+    d[1] = 0.0;
+    for (var i = 0; i < 360; i = i + 1) {
+        var p: f64[3];
+        round_where(o, w, 0.999999 * o.rim * d[0], 0.999999 * o.rim * d[1], &p);
+        far[i] = f64_sqrt(p[0] * p[0] + p[2] * p[2]);
+        mean = mean + far[i] / 360.0;
+        round_turn(&d);
+    }
+    var folds = 0;
+    for (var i = 0; i < 360; i = i + 1) {
+        if (far[i] < mean && far[(i + 1) % 360] >= mean) { folds = folds + 1; }
+    }
+    return folds;
+}
+
+# The drape coefficient: how much of the ring between the discs and the rim of the flat piece is still in shadow when
+# light falls straight down. The shadow is drawn on squares of half a millimetre, triangle by triangle, from rings and
+# rays.
+fn round_drape(o: *Round, w: *TawamiWorld): f64 {
+    var disc: f64 = 0.09;
+    var fine: f64 = 0.0005;
+    var half = f64_to(o.rim * 1.05 / fine) + 2;
+    var wide = 2 * half;
+    var dark = alloc(wide * wide);
+    memset(dark, 0, wide * wide);
+    var rays = 360;
+    var rings = 24;
+    var was: *f64 = as_round_f64s(alloc(24 * (rays + 1)));
+    for (var r = 0; r <= rings; r = r + 1) {
+        var far: f64 = 0.9 * disc + (o.rim - 0.9 * disc) * f64_from(r) / f64_from(rings);
+        if (r == rings) { far = o.rim * 0.999999; }
+        var last: f64[3];
+        var d: f64[2];
+        d[0] = 1.0;
+        d[1] = 0.0;
+        for (var a = 0; a <= rays; a = a + 1) {
+            var p: f64[3];
+            round_where(o, w, far * d[0], far * d[1], &p);
+            round_turn(&d);
+            if (r > 0 && a > 0) {
+                round_shade(dark, half, fine, was[3 * a - 3], was[3 * a - 1], was[3 * a], was[3 * a + 2], p[0], p[2]);
+                round_shade(dark, half, fine, was[3 * a - 3], was[3 * a - 1], last[0], last[2], p[0], p[2]);
+            }
+            if (a > 0) { for (var k = 0; k < 3; k = k + 1) { was[3 * a - 3 + k] = last[k]; } }
+            for (var k = 0; k < 3; k = k + 1) { last[k] = p[k]; }
+        }
+        for (var k = 0; k < 3; k = k + 1) { was[3 * rays + k] = last[k]; }
+    }
+    var many = 0;
+    for (var j = 0; j < wide; j = j + 1) {
+        for (var i = 0; i < wide; i = i + 1) {
+            var x: f64 = (f64_from(i - half) + 0.5) * fine;
+            var y: f64 = (f64_from(j - half) + 0.5) * fine;
+            if (x * x + y * y > disc * disc && load8(dark + j * wide + i) != 0) { many = many + 1; }
+        }
+    }
+    return f64_from(many) * fine * fine / (3.141592653589793 * (o.rim * o.rim - disc * disc));
+}
+
+# Marks the squares whose middle is in the triangle a, b, c.
+fn round_shade(dark, half, fine: f64, ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64): i64 {
+    var x0: f64 = _tawami_less(ax, _tawami_less(bx, cx)) / fine;
+    var x1: f64 = _tawami_more(ax, _tawami_more(bx, cx)) / fine;
+    var y0: f64 = _tawami_less(ay, _tawami_less(by, cy)) / fine;
+    var y1: f64 = _tawami_more(ay, _tawami_more(by, cy)) / fine;
+    for (var j = f64_to(f64_floor(y0)); j <= f64_to(f64_floor(y1)); j = j + 1) {
+        for (var i = f64_to(f64_floor(x0)); i <= f64_to(f64_floor(x1)); i = i + 1) {
+            if (i >= -half && i < half && j >= -half && j < half) {
+                var x: f64 = (f64_from(i) + 0.5) * fine;
+                var y: f64 = (f64_from(j) + 0.5) * fine;
+                var e: f64 = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+                var g: f64 = (cx - bx) * (y - by) - (cy - by) * (x - bx);
+                var h: f64 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
+                if ((e >= 0.0 && g >= 0.0 && h >= 0.0) || (e <= 0.0 && g <= 0.0 && h <= 0.0)) {
+                    store8(dark + (j + half) * 2 * half + i + half, 1);
+                }
+            }
+        }
+    }
+    return 0;
+}

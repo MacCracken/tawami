@@ -1,0 +1,87 @@
+# drape-tester.tcyr — a round piece of a measured fabric in Cusick's drape tester (tests/round.cyr), beside the real
+# one. A net of 1 cm is coarse: most of the fabrics fold on it now this way, now that, with another shadow each time.
+# This one doesn't, whatever it begins with. programs/drape.cyr does all of them on a finer net, in a minute and more,
+# and note 015 says what comes out.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/round.cyr"
+
+# Under a ten-thousandth of the earth's gravity the piece hardly bends. A ring of 9 to 15 cm that is clamped inside and
+# free outside sinks by 1.940715391628371e-6 m⁴·q/B at its rim, q being its weight for each square metre: the plate's
+# equation with a twist that resists as bending does, solved in another program.
+fn test_ring() {
+    test_group("a ring that hardly bends is a plate");
+    var f: TawamiFabric;
+    f.mass = 0.15;
+    f.along = 1000.0;
+    f.across = 1000.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;
+    f.bend_across = 0.000005;
+    var right: f64 = -0.000001940715391628371 * 0.15 * 0.000981 / 0.000005;
+    for (var n = 36; n <= 45; n = n + 9) {
+        var w: TawamiWorld;
+        var o: Round;
+        round_new(&o, &w, &f, n);
+        tawami_gravity(&w, 0.0, -0.000981, 0.0);
+        var left: f64 = tawami_rest(&w);
+        var mean: f64 = 0.0;
+        var all = 1;
+        var d: f64[2];
+        d[0] = 1.0;
+        d[1] = 0.0;
+        for (var i = 0; i < 360; i = i + 1) {
+            var p: f64[3];
+            all = all & round_where(&o, &w, 0.999999 * 0.15 * d[0], 0.999999 * 0.15 * d[1], &p);
+            mean = mean + p[1] / 360.0;
+            round_turn(&d);
+        }
+        told("its rim sinks by, over the formula", mean / right);
+        assert_eq(all, 1, "every place on the rim is on a mesh");
+        assert(left >= 0.0 && left < 0.000000001, "it rests");
+        # The net is held along steps, and not along a circle.
+        assert(f64_abs(mean / right - 1.0) < 0.05, "within 5 hundredths");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A twill of polyester and viscose. Of the real one 0.285 of the ring stayed in shadow (the paper's table 3).
+fn test_drape() {
+    test_group("a fabric in the drape tester");
+    var f: TawamiFabric;
+    var w: TawamiWorld;
+    var o: Round;
+    tawami_fabric(TAWAMI_POLYESTER_VISCOSE_TWILL_286, &f);
+    round_new(&o, &w, &f, 30);
+    tawami_rate(&w, 60, 40);
+    assert(f64_abs(round_drape(&o, &w) - 1.0) < 0.002, "flat, it leaves all of the ring in shadow");
+    round_ruffle(&w, 1);
+    tawami_settle(&w, 1.0);
+    var left: f64 = tawami_rest(&w);
+    var part: f64 = round_drape(&o, &w);
+    told("in shadow", part);
+    told("measured", 0.285);
+    told("folds", f64_from(round_folds(&o, &w)));
+    assert(left >= 0.0 && left < 0.000000001, "it rests");
+    assert(f64_abs(part - 0.285) < 0.1, "as much as with the real one, within a tenth of the ring");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_ring();
+    test_drape();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);
