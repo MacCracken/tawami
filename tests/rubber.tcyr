@@ -1,0 +1,333 @@
+# rubber.tcyr — rubber's law (src/rubber.cyr): blocks that are pulled, pressed and hung up, against formulas; every
+# force against the slope of the energy; and one cube in a small step. Where solids rest is in tests/rubber-rest.tcyr,
+# and how they move in tests/rubber-moves.tcyr.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/block.cyr"
+
+# The force along x that a block needs on each square metre of its end, as it was at first, to be s times as long, while
+# its sides are free; and at `thin` how wide it is then. From the energy: G/2·(s² + 2t² - 3) + λ/4·(s²t⁴ - 1) - (λ/2 +
+# G)·ln(s·t²) has no slope in t.
+fn pull_of(s: f64, young: f64, poisson: f64, thin: *f64): f64 {
+    var g: f64 = 0.5 * young / (1.0 + poisson);
+    var half: f64 = g * poisson / (1.0 - 2.0 * poisson);
+    # With u = t²: λ/2·s²·u² + G·u - (λ/2 + G) = 0.
+    var a: f64 = half * s * s;
+    var u: f64 = 2.0 * (half + g) / (g + f64_sqrt(g * g + 4.0 * a * (half + g)));
+    thin[0] = f64_sqrt(u);
+    return g * s + half * s * u * u - (half + g) / s;
+}
+
+# A block is pulled by long threads at its two ends, each with the force that its part of the end has. One that is
+# pressed would topple by that, as things do that are pressed by forces which keep their direction. There the ends are
+# held where the law has them, and the middle has to find its place, and the ends must need the right force.
+fn test_pulled() {
+    test_group("a block that is pulled, and one that is pressed");
+    for (var kind = 0; kind < 6; kind = kind + 1) {
+        var young: f64 = 100000.0;
+        var poisson: f64 = 0.3;
+        var s: f64 = 1.5;                            # how long it is to become
+        if (kind == 1) { s = 0.6; }
+        if (kind == 2) {
+            poisson = 0.0;
+            s = 0.5;
+        }
+        if (kind == 3) {
+            poisson = 0.4997;
+            s = 1.8;
+        }
+        if (kind == 4) {
+            poisson = 0.4997;
+            s = 0.7;
+        }
+        if (kind == 5) {
+            poisson = 0.45;
+            s = 1.001;
+        }
+        var thin: f64 = 0.0;
+        var pull: f64 = pull_of(s, young, poisson, &thin);
+        var w: TawamiWorld;
+        block(&w, 0.02, 0.01, 0.01, 0.01, young, poisson, 1000.0);
+        tawami_rate(&w, 60, 40);
+        for (var i = 0; i < 12; i = i + 1) {
+            var x: f64 = first_at(&w, i, 0);
+            var y: f64 = first_at(&w, i, 1);
+            var z: f64 = first_at(&w, i, 2);
+            if (x > 0.001 && x < 0.019) { continue; }
+            if (s < 1.0) {
+                tawami_move(&w, i, s * x, thin * y, thin * z);
+                tawami_hold(&w, i);
+                continue;
+            }
+            var far: f64 = 1000.0;                   # the other end of its thread, and a quarter of the end's 1 cm²
+            if (x < 0.001) { far = -1000.0; }
+            var o = tawami_point(&w, x + far, y, z, 1.0);
+            tawami_hold(&w, o);
+            tawami_spring(&w, i, o, 500.0, pull * 0.000025 / 500.0);
+        }
+        tawami_settle(&w, 7.0);
+        var rows: *TawamiBuf = forces(&w);
+        var need: f64 = 0.0;
+        for (var i = 8; i < 12; i = i + 1) {
+            var l: *TawamiFour = _tawami_row(rows, i);
+            need = need - l.x;
+        }
+        var long: f64 = (at(&w, 7, 0) - at(&w, 3, 0)) / 0.01;                # of the first of its two cubes
+        var wide: f64 = (at(&w, 7, 1) - at(&w, 5, 1)) / 0.01;                # in the middle
+        told("Poisson's ratio", poisson);
+        told("  it is to become as long as, times", s);
+        told("  off by", long - s);
+        told("  and in width", wide - thin);
+        told("  and in the force, a part", need / (pull * 0.0001) - 1.0);
+        # The threads become shorter by some hundred-thousandths of their stretch when the block becomes longer.
+        assert(f64_abs(long - s) < 0.00003, "it is as long as the law says");
+        assert(f64_abs(wide - thin) < 0.00003, "and as wide");
+        assert(f64_abs(need / (pull * 0.0001) - 1.0) < 0.00003, "by the force that the law has for that");
+        if (kind == 3) {
+            # Rubber that keeps its volume, as in any textbook: G·(s - 1/s²).
+            var g: f64 = 0.5 * young / 1.4997;
+            assert(f64_abs(pull / (g * (s - 1.0 / (s * s))) - 1.0) < 0.001, "the textbook has the same force");
+        }
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A block hangs by threads that carry each part of its top alike. Then it is longer by ρ·g·L²/(2E), the mean of its ends
+# taken (Timoshenko and Goodier, Theory of Elasticity, section 102).
+fn test_hangs() {
+    test_group("a block that hangs");
+    var w: TawamiWorld;
+    block(&w, 0.08, 0.04, 0.04, 0.02, 200000.0, 0.45, 1000.0);
+    tawami_gravity(&w, -9.81, 0.0, 0.0);             # x is up
+    var points = tawami_points(&w);
+    var weight: f64 = 1000.0 * 9.81 * 0.08 * 0.0016;
+    for (var i = points - 9; i < points; i = i + 1) {
+        var y: f64 = first_at(&w, i, 1);
+        var z: f64 = first_at(&w, i, 2);
+        var part: f64 = 0.25;
+        if (y < 0.001 || y > 0.039) { part = 0.5 * part; }
+        if (z < 0.001 || z > 0.039) { part = 0.5 * part; }
+        var o = tawami_point(&w, 0.08 + 100.0, y, z, 1.0);
+        tawami_hold(&w, o);
+        tawami_spring(&w, i, o, 0.0, part * weight / 100.0);
+    }
+    tawami_settle(&w, 9.0);
+    var low: f64 = 0.0;
+    var high: f64 = 0.0;
+    for (var i = 0; i < 9; i = i + 1) {
+        var y: f64 = first_at(&w, i, 1);
+        var z: f64 = first_at(&w, i, 2);
+        var part: f64 = 0.25;                        # the mean over an end, and not over its points
+        if (y < 0.001 || y > 0.039) { part = 0.5 * part; }
+        if (z < 0.001 || z > 0.039) { part = 0.5 * part; }
+        low = low + part * at(&w, i, 0);
+        high = high + part * at(&w, points - 9 + i, 0);
+    }
+    var longer: f64 = high - low - 0.08;
+    var exact: f64 = 1000.0 * 9.81 * 0.08 * 0.08 / 400000.0;
+    told("it becomes longer by, m", longer);
+    told("beside the formula", longer / exact - 1.0);
+    assert(f64_abs(longer / exact - 1.0) < 0.003, "as the formula for small stretches says");
+    assert(tawami_unrest(&w) < 0.0000001, "and it is at rest");
+    tawami_drop(&w);
+    return 0;
+}
+
+# The forces are the slope of the energy, and don't turn or push a solid as a whole. Its cubes are of every kind: a
+# block that lies askew has full ones and some that are hardly filled.
+fn test_slope() {
+    test_group("forces and energy");
+    var h: *Shape = new_shape();
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var s: *TawamiShape = begin(h);
+        add_box(s, -0.03, -0.02, -0.02, 0.03, 0.02, 0.02, 0);
+        turn(s, 0.3, 0.5, 0.7, 0.0, 0.0, 0.0);
+        var m: *TawamiStuff = stuff();
+        if (kind == 1) { m.poisson = 0.0; }
+        if (kind == 2) { m.poisson = 0.4997; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_solid(&w, s, 0.02, m);
+        assert(f64_abs(tawami_energy(&w)) < 0.00000000000001, "a solid in its form has no energy");
+        assert(tawami_unrest(&w) < 0.00000000001, "and no forces");
+        shaken(&w, 0.004);
+        var off: f64 = 0.0;
+        var most: f64 = 0.0;
+        var push: f64[3];
+        var spin: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            push[k] = 0.0;
+            spin[k] = 0.0;
+        }
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            var rows: *TawamiBuf = forces(&w);
+            var l: f64[3];
+            memcpy(&l, _tawami_row(rows, i), 24);
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            _tawami_add_cross(p, &l, &spin);
+            for (var k = 0; k < 3; k = k + 1) {
+                push[k] = push[k] + l[k];
+                most = worse(most, l[k]);
+                var x: f64 = p[k];
+                var step: f64 = 0.0000001;
+                p[k] = x + step;
+                var more: f64 = tawami_energy(&w);
+                p[k] = x - step;
+                var less: f64 = tawami_energy(&w);
+                p[k] = x;
+                off = worse(off, l[k] + (more - less) / (2.0 * step));
+            }
+        }
+        told("the largest force, N", most);
+        told("  off the slope of the energy", off / most);
+        assert(off < 0.000001 * most, "every force is the slope of the energy");
+        assert(worse(worse(push[0], push[1]), push[2]) < 0.0000000000001 * most, "together they push nothing");
+        assert(worse(worse(spin[0], spin[1]), spin[2]) < 0.000000000001 * most, "and turn nothing");
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# One cube in a small step: it stops where its forces and its masses are in balance, however stiff it is, and neither
+# pushes itself nor turns. Its points weigh as in a corner of a larger solid, or some are held.
+fn test_one_cube() {
+    test_group("one cube in a small step");
+    for (var kind = 0; kind < 6; kind = kind + 1) {
+        var w: TawamiWorld;
+        var young: f64 = 4450000.0;
+        var poisson: f64 = 0.4997;
+        if (kind > 2) {
+            young = 1000.0;
+            poisson = 0.2;
+        }
+        block(&w, 0.01, 0.01, 0.01, 0.02, young, poisson, 1000.0);
+        for (var i = 0; i < 8; i = i + 1) {
+            var p: *TawamiFour = _tawami_row(_tawami_place(&w), i);
+            if (kind % 3 == 1) { p.w = p.w / f64_from((1 + (i & 1)) * (1 + (i / 2 & 1)) * (1 + i / 4)); }
+            if (kind % 3 == 2 && i < 3) { p.w = 0.0; }
+        }
+        shaken(&w, 0.000000001);
+        var from: f64[24];
+        for (var i = 0; i < 24; i = i + 1) { from[i] = at(&w, i / 3, i % 3); }
+        _tawami_cubes_ready(&w);
+        var b: *TawamiBuf = _tawami_cubes(&w);
+        var c: *TawamiCube = _tawami_as_cubes(b.ptr);
+        # The ways to buckle are done one after the other: without them it is exact.
+        for (var k = 0; k < 12; k = k + 1) { store64(b.ptr + offsetof(TawamiCube, firm) + 8 * k, 0); }
+        _tawami_cube_hold(&w, c);
+        var rows: *TawamiBuf = forces(&w);
+        var off: f64 = 0.0;
+        var most: f64 = 0.0;
+        var push: f64[3];
+        var spin: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            push[k] = 0.0;
+            spin[k] = 0.0;
+        }
+        for (var i = 0; i < 8; i = i + 1) {
+            var p: *TawamiFour = _tawami_row(_tawami_place(&w), i);
+            var l: *f64 = _tawami_row(rows, i);
+            var d: f64[3];
+            for (var k = 0; k < 3; k = k + 1) {
+                var went: f64 = at(&w, i, k) - from[3 * i + k];
+                most = worse(most, went);
+                off = worse(off, went - w.small * w.small * p.w * l[k]);
+                if (p.w > 0.0) { d[k] = went / p.w; } else { d[k] = 0.0; }
+                push[k] = push[k] + d[k];
+            }
+            _tawami_add_cross(&from + 24 * i, &d, &spin);
+        }
+        # Stiff rubber moves by 15,000 times what a place is off by rounding, or what a straight line is off a curve.
+        told("out of balance, beside how far it went", off / most);
+        assert(off < 0.01 * most, "forces and masses are in balance");
+        if (kind % 3 != 2) {
+            var heavy: f64 = most * 0.001;
+            assert(worse(worse(push[0], push[1]), push[2]) < 0.00001 * heavy, "it doesn't push itself");
+            assert(worse(worse(spin[0], spin[1]), spin[2]) < 0.0000001 * heavy, "nor turn");
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# What no solid can be made of.
+fn test_refused() {
+    test_group("what is refused");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0);
+    for (var i = 0; i < 9; i = i + 1) {
+        var m: *TawamiStuff = stuff();
+        if (i == 0) { m.density = -1.0; }
+        if (i == 1) { m.density = 0x7FF0000000000000; }
+        if (i == 2) { m.young = 0.0; }
+        if (i == 3) { m.young = 0x7FF8000000000000; }
+        if (i == 4) { m.young = 10000000000000.0; }
+        if (i == 5) { m.poisson = -0.1; }
+        if (i == 6) { m.poisson = 0.5; }
+        if (i == 7) { m.poisson = 0x7FF8000000000000; }
+        if (i == 8) { m.density = 0.0; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        assert_eq(tawami_solid(&w, s, 0.5, m), -1, "a number that is out of range");
+        assert_eq(tawami_error(&w), TAWAMI_ERR_STUFF, "is an error");
+        assert_eq(tawami_points(&w), 0, "and nothing is added");
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# Bars of two cubes across that are held at both ends, as wide as they were, and pulled to one and a half times their
+# length. Their middle is turned by a twentieth of a radian, and has to turn back: by symmetry it rests where it isn't
+# turned, and rubber that is pulled doesn't twist by itself. With one cube across it would (ADR 0029).
+fn test_straight() {
+    test_group("a bar that is pulled doesn't twist");
+    for (var kind = 0; kind < 2; kind = kind + 1) {
+        var w: TawamiWorld;
+        block(&w, 0.04, 0.02, 0.02, 0.01, 50000.0, 0.3 + 0.1997 * f64_from(kind), 1000.0);
+        tawami_rate(&w, 60, 40);
+        hold_side(&w, 0.0);
+        hold_side(&w, 0.04);
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            var x: f64 = first_at(&w, i, 0);
+            var y: f64 = first_at(&w, i, 1) - 0.01;
+            var z: f64 = first_at(&w, i, 2) - 0.01;
+            var a: f64 = 0.0;
+            if (x > 0.001 && x < 0.039) { a = 0.05; }
+            tawami_move(&w, i, 1.5 * x, 0.01 + y - a * z, 0.01 + z + a * y);
+        }
+        tawami_settle(&w, 4.0);
+        # The corner of its middle that was at y = z.
+        var turned: f64 = (at(&w, 18, 1) - at(&w, 18, 2)) / (0.01 - at(&w, 18, 1));
+        told("Poisson's ratio", 0.3 + 0.1997 * f64_from(kind));
+        told("  turned by", turned);
+        told("  force that is left, N", tawami_unrest(&w));
+        assert(f64_abs(turned) < 0.0001, "it has turned back");
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_pulled();
+    test_hangs();
+    test_straight();
+    test_slope();
+    test_one_cube();
+    test_refused();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

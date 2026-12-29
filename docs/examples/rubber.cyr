@@ -1,0 +1,121 @@
+# rubber.cyr — a rubber cord that carries twenty kilograms, as a model: build/cord.glb.
+#
+#     cyrius deps --features model,stuff
+#     cyrius build --features model,stuff docs/examples/rubber.cyr build/rubber && build/rubber
+#
+# In a project of your own, hisab 3.6.0, katachi 0.1.0 and dravya 2.2.0 are in `cyrius.cyml`, and `include
+# "lib/tawami-model.cyr"` takes the place of the line below. More in docs/guides/soft-solids.md.
+
+include "dist/tawami-model.cyr"
+
+# Prints a name and a length in micrometres.
+fn line(what: cstring, metres: f64) {
+    print(what, strlen(what));
+    fmt_int(f64_to(metres * 1000000.0 + 0.5));
+    println(" um");
+    return 0;
+}
+
+# A cord of 2 cm across and 12 cm long, turned on a lathe. It has a ring of corners on every centimetre, as a surface
+# bends only where it has corners.
+fn cord(m: *KatachiMesh): i64 {
+    var p: KatachiPath;
+    katachi_path_init(&p);
+    katachi_to(&p, 0.0, -0.06);
+    for (var i = 0; i <= 12; i = i + 1) { katachi_to(&p, 0.01, 0.01 * f64_from(i - 6)); }
+    katachi_to(&p, 0.0, 0.06);
+    var part = katachi_lathe(m, "cord", &p, 24);
+    katachi_path_drop(&p);
+    return part;
+}
+
+# How long the four centimetres in the middle of the cord are now. was, now: its surface, 3 f64s for each corner.
+fn middle(was: *f64, now: *f64, corners): f64 {
+    var sum: f64 = 0.0;
+    var many = 0;
+    for (var i = 0; i < corners; i = i + 1) {
+        var y: f64 = was[3 * i + 1];
+        if (f64_abs(y - 0.02) < 0.0001) {
+            sum = sum + now[3 * i + 1];
+            many = many + 1;
+        }
+        if (f64_abs(y + 0.02) < 0.0001) { sum = sum - now[3 * i + 1]; }
+    }
+    return sum / f64_from(many);
+}
+
+# What the textbook says for four centimetres of rubber that keeps its volume: s times as long where G·(s - 1/s²) is
+# the pull for each square metre.
+fn textbook(stuff: *TawamiStuff, pull: f64): f64 {
+    var g: f64 = 0.5 * stuff.young / (1.0 + stuff.poisson);
+    var low: f64 = 1.0;
+    var high: f64 = 10.0;
+    for (var turn = 0; turn < 60; turn = turn + 1) {
+        var s: f64 = 0.5 * (low + high);
+        if (g * (s - 1.0 / (s * s)) < pull) { low = s; } else { high = s; }
+    }
+    return 0.04 * low;
+}
+
+# The cord hangs from its upper end, the weight is on its lower one, and what comes to rest is put back into the model.
+fn main(): i64 {
+    alloc_init();
+    var m: KatachiMesh;
+    katachi_init(&m);
+    var part = cord(&m);
+    katachi_paint(&m, part, katachi_material(&m, "rubber", 0x202020, 0.0, 0.8));
+
+    var material: DravyaMaterial;                    # vulcanized rubber: 4.45 MPa, 0.4997 and 1091 kg/m³, with a source
+    dravya_material_rubber(&material);
+    var stuff: TawamiStuff;
+    if (tawami_from_dravya(&stuff, &material) != TAWAMI_ERR_NONE) { return 1; }
+
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 200);                        # with 50 it would fly apart while it settles
+    var solid = tawami_from_katachi(&w, &m, part, 0.01, &stuff);   # filled with cubes of a centimetre
+    var corners = tawami_solid_corners(&w, solid);
+    var was: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    var now: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    tawami_solid_surface(&w, solid, was);
+    var points = tawami_points(&w);
+    var weight = tawami_point(&w, 0.0, -0.1, 0.0, 20.0);
+    for (var i = solid; i < points; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        if (p[1] > 0.0599) { tawami_hold(&w, i); }
+        if (p[1] < -0.0599) { tawami_spring(&w, i, weight, 0.04, 100000.0); }
+    }
+    tawami_settle(&w, 10.0);
+    if (!(tawami_unrest(&w) < 0.0001)) {             # newtons that nothing holds
+        println("the cord doesn't come to rest");
+        return 1;
+    }
+    tawami_solid_surface(&w, solid, now);
+    line("four centimetres of it are now: ", middle(was, now, corners));
+    # Half of the cord hangs there as well. Its section has 24 sides: 12·r²·sin 15°.
+    var area: f64 = 12.0 * 0.01 * 0.01 * 0.25881904510252074;
+    line("by the textbook:                ", textbook(&stuff, 9.81 * (20.0 + 0.06 * area * stuff.density) / area));
+
+    tawami_into_katachi(&w, solid, &m, part);
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(tawami_error(&w)));
+        return 1;
+    }
+    var told: KatachiSummary;
+    if (katachi_save(&m, "build/cord.glb", &told) != KATACHI_ERR_NONE) {
+        println(katachi_error_text(katachi_error(&m)));
+        return 1;
+    }
+    print("triangles: ", 11);
+    fmt_int(told.triangles);
+    println("");
+    fl_free(was);
+    fl_free(now);
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

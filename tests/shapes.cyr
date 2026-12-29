@@ -10,6 +10,23 @@ fn new_shape(): *Shape { return fl_alloc(sizeof(Shape)); }
 # The address `p` as a pointer to a shape.
 fn as_shape(p): *TawamiShape { return p; }
 
+var STUFF: i64[3];
+
+# What the solids of the suites are made of: like jelly. density: kg in a cubic metre.
+fn stuff_of(density: f64): *TawamiStuff {
+    var s: *TawamiStuff = as_stuff(&STUFF);
+    s.density = density;
+    s.young = 50000.0;
+    s.poisson = 0.45;
+    return s;
+}
+
+# The same, as heavy as water.
+fn stuff(): *TawamiStuff { return stuff_of(1000.0); }
+
+# The address `p` as a pointer to a stuff.
+fn as_stuff(p): *TawamiStuff { return p; }
+
 # The shape in `h`, empty.
 fn begin(h: *Shape): *TawamiShape {
     var at: i64 = h;

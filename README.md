@@ -4,7 +4,7 @@
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
 > **Status: 0.2.0, real fabrics.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Soft solids come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Soft solids come with 0.3.0 ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -46,7 +46,7 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, and in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, and in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms.
 
 ## Fabrics
 
@@ -73,6 +73,20 @@ tawami_air(&w, &air);
 ![A red flag in a wind, from six sides](docs/images/flag.png)
 
 *A flag of 90 × 60 cm in a wind of 10 m/s, taken after four seconds. Each triangle is pushed as a flat plate at that angle is. The wind and the density of the air come from [pavan](https://github.com/MacCracken/pavan) ([guide](docs/guides/wind.md)).*
+
+## Soft solids
+
+```cyrius
+var stuff: TawamiStuff;                                         # like jelly
+stuff.density = 1000.0;                                         # kg/m³
+stuff.young = 50000.0;                                          # Pa
+stuff.poisson = 0.45;
+var solid = tawami_solid(&w, &shape, 0.025, &stuff);            # any closed shape, filled with cubes of 2.5 cm
+tawami_frame(&w);
+tawami_solid_surface(&w, solid, &places);                       # where the corners of the shape are now
+```
+
+They fall, swing, and come to rest, and don't touch anything yet ([guide](docs/guides/soft-solids.md)). What rubber and other stuffs are like comes from [dravya](https://github.com/MacCracken/dravya). A block that is pulled, pressed or hangs is as long as the formulas say ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)).
 
 ## Sleep
 
@@ -112,8 +126,8 @@ threads bring nothing. How fast it is stands in [state.md](docs/development/stat
 
 ## Two bundles
 
-A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that, `tawami_rest`, and `tawami_to_katachi`. Neither needs another library, but for that last call: a program that makes it lists hisab
-and katachi, too.
+A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that, `tawami_rest`, the way into a katachi model and back, and dravya's numbers for solids. Neither needs another library, but for the calls that name one: a program that makes them lists hisab
+and katachi, or dravya, too.
 
 ## Documents
 

@@ -12,10 +12,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A frame takes 4 to 13 % longer with one thread where cloth lies on something, for that look at the end of each small step. With eight threads the cloth that falls over a table and touches itself takes 3.6 ms, as before.
 
 ### Added
-- **Soft solids, the first part** (`tawami_solid`, `TawamiShape`, `tawami_solid_put`, `tawami_solid_surface`, `tawami_solid_points`, `tawami_solid_corners`, `tawami_solid_volume`): a lattice of cubes in any closed shape, whose points have the shape's mass in the right places, and the shape's surface, which goes along with them. What is filled of a cube that the surface cuts through is
-  exact. Cubes and not tetrahedra, as a bar of rubber that is two cubes thick then bends within 1 % of the right answer ([ADR 0028](docs/adr/0028-cubes-not-tetrahedra.md)). Nothing holds the points together yet: that is rubber's law, the next part.
+- **Soft solids** (`tawami_solid`, `TawamiShape`, `tawami_solid_put`, `tawami_solid_surface`, `tawami_solid_points`, `tawami_solid_corners`, `tawami_solid_volume`): a lattice of cubes in any closed shape, whose points have the shape's mass in the right places, and the shape's surface, which goes along with them. What is filled of a cube that the surface cuts through is
+  exact. Cubes and not tetrahedra, as a bar of rubber that is two cubes thick then bends within 1 % of the right answer ([ADR 0028](docs/adr/0028-cubes-not-tetrahedra.md)). They fall, swing and come to rest ([guide](docs/guides/soft-solids.md)). They don't touch anything yet: that is the next part.
+- **Rubber's law** holds them together ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)), with three numbers in SI units (`TawamiStuff`: density, Young's modulus, Poisson's ratio), from foam to rubber that keeps its volume. A block that is pulled or pressed needs the force of the formula within 2e-5, a bar that sticks out rests within 1e-10 m of a second calculation, and what is
+  crushed or inside out finds its form again. `tawami_settle` and `tawami_unrest` have solids too, `tawami_steps_wanted` says how many small steps they want ([note 017](docs/architecture/017-few-steps-make-a-solid-soft.md)), they sleep with what hangs on them, and they have the same bits with any number of threads.
+- `tawami_from_dravya` takes these numbers from a material of [dravya](https://github.com/MacCracken/dravya), each of which has its source. In the second bundle, which compiles without dravya as well. dravya 2.2.0 is an optional dependency for a suite and an example.
+- An example, a [cord of rubber](docs/examples/rubber.cyr) that carries twenty kilograms, as a model. It is as long as the textbook says within 2 µm in 47 mm.
+- Three kernels for cubes, in `src/more.cyr`. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight; without kernels it is 41.
 - `tawami_from_katachi` makes a solid of a part of a model, and `tawami_into_katachi` gives the part the form that the solid has now. Its faces, colors and textures stay. In the second bundle.
-- The errors `TAWAMI_ERR_SHAPE` and `TAWAMI_ERR_SOLID`.
+- The errors `TAWAMI_ERR_SHAPE`, `TAWAMI_ERR_SOLID` and `TAWAMI_ERR_STUFF`.
 - `tests/dips.tcyr`: threads and faces that are flung at a box, a ball, a disc and into a gap, and how deep they get, by plain formulas.
 
 ## [0.2.0] - 2026-12-29

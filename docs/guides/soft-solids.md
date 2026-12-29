@@ -1,0 +1,98 @@
+# Soft solids
+
+Jelly, foam and rubber in any closed shape. The [cord](../examples/rubber.cyr) is a whole program.
+
+## A solid in a game
+
+```cyrius
+var stuff: TawamiStuff;                                  # like jelly
+stuff.density = 1000.0;                                  # kg/m³
+stuff.young = 50000.0;                                   # Pa: how stiff
+stuff.poisson = 0.45;                                    # 0 for cork, 0.4997 for rubber
+var shape: TawamiShape;                                  # its surface, closed: corners and triangles
+shape.places = &places;                                  # 3 f64s for each corner, in metres
+shape.corners = 8;
+shape.faces = &faces;                                    # 3 numbers of corners, counter-clockwise from outside
+shape.triangles = 12;
+var solid = tawami_solid(&w, &shape, 0.025, &stuff);     # filled with cubes of 2.5 cm
+tawami_solid_put(&w, solid, &at, &side, &up);            # where it begins, and how it is turned
+```
+
+Then, for each picture:
+
+```cyrius
+tawami_frame(&w);
+tawami_solid_surface(&w, solid, &places);                # where the corners are now: draw them with the same triangles
+```
+
+`tawami_solid` returns the number of its first point, and has `tawami_solid_points` of them. They are points like any others: `tawami_hold` holds one, a spring can pull at it, `tawami_push` gives it a speed. A solid needs no rope or cloth beside it, and goes with either.
+
+A solid falls, swings and is held. **It doesn't touch anything yet**: contact is the next phase.
+
+## How large the cubes should be
+
+- **Two across the thinnest part** are enough for 1 to 2 %, as long as its sides go along the cubes. One is enough for a wobble that only has to look right, but not for a band that is stretched by more than a fifth between two hooks: that would twist by itself.
+- **Lay it straight, then turn it.** The cubes lie along x, y and z of the shape. A bar that lies askew in them is up to 44 % off with two cubes across ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). So make the shape with its long sides along the axes, and turn the solid with `tawami_solid_put`.
+- **The surface bends only where it has corners.** A long side with corners at its ends stays flat while the solid bends. Give it a ring of corners for each cube or so.
+- **1,000 cubes take 3 ms a frame** with one thread and 20 small steps, and 0.9 ms with eight. 64 cubes take 0.2 ms.
+
+## How many small steps
+
+`tawami_steps_wanted(&w, 0.01)` says how many a mistake of 1 % takes, in how fast it swings. For blocks of four cubes along each side:
+
+| | 1 cm: 1 % | 10 % | 3 cm: 1 % | 10 % |
+|---|---|---|---|---|
+| soft jelly, 10 kPa | 38 | 12 | 13 | 4 |
+| jelly, 50 kPa | 85 | 27 | 29 | 9 |
+| rubber, 4.45 MPa | 765 | 242 | 255 | 81 |
+| steel, 200 GPa | more than 10,000 | the same | the same | 6,368 |
+
+With fewer it is softer than it should be, and never flies apart by that ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)). So for a game take 20 and what looks right. What rests has no such mistake, whatever the number.
+
+Steel is better left to [impetus](https://github.com/MacCracken/impetus), which moves what is rigid.
+
+## At rest, for a model
+
+```cyrius
+tawami_rate(&w, 60, 200);
+tawami_settle(&w, 10.0);                                 # seconds: the cubes learn what they have to carry
+var left: f64 = tawami_unrest(&w);                       # newtons that nothing holds
+```
+
+`tawami_rest` is for cloth and rope. It leaves solids where they are, so settle them before.
+
+While it settles, a solid that carries a lot needs enough small steps for what it has learned, or it flies apart. `tawami_steps_wanted` counts that in, but knows it only once it has settled a little. Begin with 100 for soft stuff and 200 for rubber, and ask then.
+
+## From katachi, and back
+
+With the second bundle a part of a [katachi](https://github.com/MacCracken/katachi) model becomes a solid, and takes the form that the solid has in the end:
+
+```cyrius
+var solid = tawami_from_katachi(&w, &m, part, 0.01, &stuff);
+tawami_settle(&w, 10.0);
+tawami_into_katachi(&w, solid, &m, part);
+```
+
+## Numbers of real materials
+
+[dravya](https://github.com/MacCracken/dravya) has them, each with its source:
+
+```cyrius
+var material: DravyaMaterial;
+dravya_material_rubber(&material);                       # vulcanized: 4.45 MPa, 0.4997, 1091 kg/m³
+tawami_from_dravya(&stuff, &material);                   # TAWAMI_ERR_NONE, or what is wrong with it
+```
+
+A program that calls this lists dravya, and takes the second bundle:
+
+```toml
+[deps.dravya]
+git = "https://github.com/MacCracken/dravya.git"
+tag = "2.2.0"
+modules = ["dist/dravya.cyr"]
+```
+
+What no table has can be measured: hang a weight on a strip and see how much longer it gets. Young's modulus is the weight in newtons over the strip's section in square metres, over the part by which it became longer. For most soft stuff with water in it Poisson's ratio is near 0.5; for foam it is between 0 and 0.3. The numbers for jelly here are no measured ones, but in the range of what
+wobbles.
+
+The law is the simplest one for rubber. It is good up to about one and a half times the length. Real rubber gets softer after that, and much stiffer before it breaks, and it warms up and swings less long. None of that is in here.

@@ -25,11 +25,22 @@ struct TawamiSolid { first; points; cube; cubes; spot; spots; long: f64; high: f
 #   there. With those one has the mean of anything that goes in proportion within the cube.
 # - xx, yy, zz: how far what is filled spreads around its middle, squared, along each side: 1 for a full cube.
 # - solid: the number of its solid.
+#
+# And the law that holds it together (src/rubber.cyr):
+# - shear: G times the volume. grow, shrink: λ/2 and λ/2 + G times the volume. per: 1/4 over each side, and a spare one.
+# - firm: how much it resists each way to buckle, in rows of three for the four patterns.
+# - knows: what it has learned: six numbers for the law, and one for each way to buckle.
+# - light: h² over the masses, in patterns, over 64. axes, ease: the three directions in which F moves by itself, and
+#   how easily. cross: how F and the patterns move each other.
+# The kernels know where all of these are (scripts/fours.py).
 struct TawamiCube {
     a; b; c; d; e; f; g; h;
     part: f64; x: f64; y: f64; z: f64;
     yz: f64; zx: f64; xy: f64; solid;
     xx: f64; yy: f64; zz: f64; spare;
+    shear: f64; grow: f64; shrink: f64; none;
+    per: f64[4]; firm: f64[12]; knows: f64[18];
+    light: f64[8]; ease: f64[3]; axes: f64[9]; cross: f64[12]; last: f64[2];
 }
 
 # Where a corner of the shape lies: in which cube, and where there, from -1 to 1.
@@ -364,7 +375,7 @@ fn _tawami_weigh(l: *TawamiLaying, density: f64): i64 {
 }
 
 # Adds the points, in rows along z, and the cubes. There is room for them.
-fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying): i64 {
+fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying, stuff: *TawamiStuff): i64 {
     var at = 0;
     for (var x = 0; x <= l.nx; x = x + 1) {
         for (var y = 0; y <= l.ny; y = y + 1) {
@@ -411,6 +422,7 @@ fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying): i64 {
                 q.xx = 0.375 * _tawami_more(c[8] - c[1] * q.x, 0.0);
                 q.yy = 0.375 * _tawami_more(c[9] - c[2] * q.y, 0.0);
                 q.zz = 0.375 * _tawami_more(c[10] - c[3] * q.z, 0.0);
+                _tawami_cube_law(q, stuff, l.long, l.high, l.deep);
             }
         }
     }
@@ -483,19 +495,17 @@ fn _tawami_shape_fits(s: *TawamiShape): i64 {
 }
 
 # Adds a soft solid of the shape `s`, where that is, at rest: the number of its first point, or -1. size: about how
-# long the sides of its cubes are, in metres; they become a little shorter, so that whole ones fit the shape. density:
-# its mass, in kg for a cubic metre. The shape isn't needed afterwards.
+# long the sides of its cubes are, in metres; they become a little shorter, so that whole ones fit the shape. stuff:
+# what it is made of (src/rubber.cyr). The shape isn't needed afterwards, nor the stuff.
 #
 # The shape has to be closed, with its triangles counter-clockwise as seen from outside, and may not go through itself
 # (TAWAMI_ERR_SHAPE). There may be up to a million cubes in the box around it, and 1000 along each side
 # (TAWAMI_ERR_COUNT). A shape is best laid with its long sides along x, y and z, as the cubes are, and then put where it
 # belongs with tawami_solid_put.
-fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, density: f64): i64 {
+fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, stuff: *TawamiStuff): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
-    if (_tawami_plain(size) == 0 || _tawami_plain(density) == 0 || _tawami_shape_fits(s) == 0) {
-        _tawami_fail(w, TAWAMI_ERR_SHAPE);
-        return -1;
-    }
+    if (_tawami_stuff_fits(stuff) == 0) { _tawami_fail(w, TAWAMI_ERR_STUFF); return -1; }
+    if (_tawami_plain(size) == 0 || _tawami_shape_fits(s) == 0) { _tawami_fail(w, TAWAMI_ERR_SHAPE); return -1; }
     var closed = _tawami_shape_closed(s);
     if (closed != 1) {
         if (closed == 0) { _tawami_fail(w, TAWAMI_ERR_SHAPE); } else { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -536,7 +546,7 @@ fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, density: f64): i64 
     var words = _TAWAMI_CELL * cells + _TAWAMI_FLOOR_SUMS * over + knots;
     for (var i = 0; i < words; i = i + 1) { desk[i] = 0.0; }
     for (var i = 0; i < knots; i = i + 1) { l.number[i] = -1; }
-    var first = _tawami_lay(w, s, &l, density);
+    var first = _tawami_lay(w, s, &l, stuff);
     fl_free(desk);
     if (first < 0 && w.error == TAWAMI_ERR_NONE) { _tawami_fail(w, TAWAMI_ERR_SHAPE); }
     return first;
@@ -544,7 +554,7 @@ fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, density: f64): i64 
 
 # The same, once there is a desk to work on: the number of the first point, or -1 with an error, or without one when the
 # shape can't be filled.
-fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, density: f64): i64 {
+fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, stuff: *TawamiStuff): i64 {
     for (var t = 0; t < s.triangles; t = t + 1) {
         var p: f64[9];
         for (var k = 0; k < 3; k = k + 1) {
@@ -557,7 +567,7 @@ fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, density: f64)
     }
     var many = _tawami_fill_down(l);
     if (many <= 0) { return -1; }
-    var points = _tawami_weigh(l, density);
+    var points = _tawami_weigh(l, stuff.density);
     var cubes: *TawamiBuf = _tawami_cubes(w);
     var spots: *TawamiBuf = _tawami_spots(w);
     var solids: *TawamiBuf = _tawami_solids(w);
@@ -574,7 +584,7 @@ fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, density: f64)
     var first = tawami_points(w);
     var cube = cubes.len;
     var spot = spots.len;
-    if (_tawami_put_lattice(w, l) == 0) { return -1; }
+    if (_tawami_put_lattice(w, l, stuff) == 0) { return -1; }
     for (var i = 0; i < s.corners; i = i + 1) {
         var q: *f64 = s.places + 3 * i;
         var p: f64[3];

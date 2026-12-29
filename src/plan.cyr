@@ -13,15 +13,19 @@
 # What is small is one strip, and then the rules are worked through as they were made. The plan depends on who is joined
 # to whom and on nothing else, least of all on how many threads there are.
 
-# The three sorts of rules. In each of them the points come first, two, three and four of them.
+# The four sorts of rules, and how many they are. In each of them the points come first, two, three, four and eight of
+# them.
 const _TAWAMI_SPRINGS = 0;
 const _TAWAMI_BENDS = 1;
 const _TAWAMI_TWISTS = 2;
+const _TAWAMI_CUBES = 3;
+const _TAWAMI_SORTS = 4;
 
 # How much work a rule of each sort is, roughly, and how much a strip has at least: that of 125 points of a cloth.
 const _TAWAMI_SPRING_WORK = 2;
 const _TAWAMI_BEND_WORK = 4;
 const _TAWAMI_TWIST_WORK = 5;
+const _TAWAMI_CUBE_WORK = 40;
 const _TAWAMI_STRIP_WORK = 2200;
 
 # The most strips. More than this many threads don't make it faster, and every seam is a place where a pull has to wait
@@ -44,7 +48,7 @@ struct TawamiSort { at; count; size; points; work; }
 #   and of the largest seam together, which is what nobody can do faster.
 struct TawamiRowPlan { n; place; all; load; far; near; over; cuts; strips; worst; }
 
-# The three sorts, into the record at `s`.
+# A sort, into the record at `s`.
 fn _tawami_sort_of(w: *TawamiWorld, kind, s: *TawamiSort): i64 {
     var b: *TawamiBuf = _tawami_springs(w);
     s.size = sizeof(TawamiSpring);
@@ -61,6 +65,12 @@ fn _tawami_sort_of(w: *TawamiWorld, kind, s: *TawamiSort): i64 {
         s.size = sizeof(TawamiTwist);
         s.points = 4;
         s.work = _TAWAMI_TWIST_WORK;
+    }
+    if (kind == _TAWAMI_CUBES) {
+        b = _tawami_cubes(w);
+        s.size = sizeof(TawamiCube);
+        s.points = 8;
+        s.work = _TAWAMI_CUBE_WORK;
     }
     s.at = b.ptr;
     s.count = b.len;
@@ -132,7 +142,7 @@ fn _tawami_spans(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     }
     over[n] = 0;
     r.all = 0;
-    for (var kind = 0; kind < 3; kind = kind + 1) {
+    for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
         var s: TawamiSort;
         _tawami_sort_of(w, kind, &s);
         for (var i = 0; i < s.count; i = i + 1) {
@@ -199,7 +209,7 @@ fn _tawami_cut(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
         work[i] = 0;
         seams[i] = 0;
     }
-    for (var kind = 0; kind < 3; kind = kind + 1) {
+    for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
         var s: TawamiSort;
         _tawami_sort_of(w, kind, &s);
         for (var i = 0; i < s.count; i = i + 1) {
@@ -224,7 +234,8 @@ fn _tawami_cut(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
 #must_use
 fn _tawami_by_levels(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     var n = r.n;
-    var joined = 2 * tawami_springs(w) + 6 * tawami_bends(w) + 12 * tawami_twists(w);
+    var solid: *TawamiBuf = _tawami_cubes(w);
+    var joined = 2 * tawami_springs(w) + 6 * tawami_bends(w) + 12 * tawami_twists(w) + 56 * solid.len;
     var work = fl_alloc(8 * (5 * n + 1 + joined));
     if (work == 0) { return 0; }
     var start: *i64 = _tawami_i64s(work);
@@ -241,7 +252,7 @@ fn _tawami_by_levels(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     start[n] = 0;
     # Who is joined to whom: first how many, then who.
     for (var turn = 0; turn < 2; turn = turn + 1) {
-        for (var kind = 0; kind < 3; kind = kind + 1) {
+        for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
             var s: TawamiSort;
             _tawami_sort_of(w, kind, &s);
             for (var i = 0; i < s.count; i = i + 1) {
@@ -373,9 +384,9 @@ fn _tawami_in_fours(w: *TawamiWorld, s: *TawamiSort, list: *i64, count, last: *i
 fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     var plan: *TawamiBuf = _tawami_plans(w);
     var groups = 2 * r.strips - 1;
-    var heads = 3 * (groups + 1);
+    var heads = _TAWAMI_SORTS * (groups + 1);
     var most = 0;
-    for (var kind = 0; kind < 3; kind = kind + 1) {
+    for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
         var s: TawamiSort;
         _tawami_sort_of(w, kind, &s);
         if (s.count > most) { most = s.count; }
@@ -394,7 +405,7 @@ fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     }
     var cuts: *i64 = _tawami_i64s(r.cuts);
     var fine = 1;
-    for (var kind = 0; kind < 3; kind = kind + 1) {
+    for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
         var s: TawamiSort;
         _tawami_sort_of(w, kind, &s);
         for (var g = 0; g <= groups; g = g + 1) { starts[g] = 0; }
@@ -421,7 +432,8 @@ fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
             store64(plan.ptr + 8 * (kind * (groups + 1) + g), plan.len);
             var list: *i64 = raw + starts[g];
             var count = starts[g + 1] - starts[g];
-            if (g >= r.strips) { _tawami_by_colors(&s, list, count, desk, raw + most); }
+            # Cubes go by colors within a strip as well: one after the other, hardly two could be done at once.
+            if (g >= r.strips || kind == _TAWAMI_CUBES) { _tawami_by_colors(&s, list, count, desk, raw + most); }
             fine = _tawami_in_fours(w, &s, list, count, last, raw + most);
         }
         store64(plan.ptr + 8 * (kind * (groups + 1) + groups), plan.len);
@@ -438,7 +450,8 @@ fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
 #must_use
 fn _tawami_lay_out(w: *TawamiWorld): i64 {
     var n = tawami_points(w);
-    if (w.strips > 0 && w.plan_points == n && w.plan_springs == tawami_springs(w)
+    var solid: *TawamiBuf = _tawami_cubes(w);
+    if (w.strips > 0 && w.plan_points == n && w.plan_springs == tawami_springs(w) && w.plan_cubes == solid.len
       && w.plan_bends == tawami_bends(w) && w.plan_twists == tawami_twists(w)) {
         return 1;
     }
@@ -478,6 +491,7 @@ fn _tawami_lay_out(w: *TawamiWorld): i64 {
     w.plan_springs = tawami_springs(w);
     w.plan_bends = tawami_bends(w);
     w.plan_twists = tawami_twists(w);
+    w.plan_cubes = solid.len;
     return 1;
 }
 

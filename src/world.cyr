@@ -74,7 +74,7 @@ struct TawamiWorld {
     wide;                                            # how many points there were when `touches` was made
     # src/plan.cyr. plan: which rules are worked through together, in how many strips, and how many points and rules
     # there were when it was made.
-    plan: TawamiBuf; strips; plan_points; plan_springs; plan_bends; plan_twists;
+    plan: TawamiBuf; strips; plan_points; plan_springs; plan_bends; plan_twists; plan_cubes;
     fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
     crew; notes;                                     # src/crew.cyr: the threads, and what each task has to say

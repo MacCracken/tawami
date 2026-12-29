@@ -1,0 +1,96 @@
+# nap-pile.tcyr — what touches sleeps and wakes together.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/sleepers.cyr"
+
+# Three cloths on a floor, one on the other, and a fourth beside them. The three fall asleep together, and when the
+# lowest is pushed all three wake, but not the fourth. When a rope falls on the pile it wakes, too.
+fn test_a_pile() {
+    test_group("what touches sleeps and wakes together");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 20);
+    tawami_drag(&w, 6.0);
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &a, &b, 0.5);
+    tawami_each_other(&w, 0.5);
+    for (var k = 0; k < 3; k = k + 1) { sheet(&w, 0.0, 0.0006 + 0.0012 * f64_from(k), 0.0, 4, 4); }
+    var beside = sheet(&w, 0.5, 0.0006, 0.0, 4, 4);
+    tawami_thick(&w, 0, 100, 0.0005);
+    tawami_sleep(&w, 0.001);
+    var when: i64[4];
+    for (var k = 0; k < 4; k = k + 1) { when[k] = -1; }
+    for (var i = 0; i < 1500 && when[0] < 0; i = i + 1) {
+        tawami_frame(&w);
+        for (var k = 0; k < 4; k = k + 1) {
+            if (when[k] < 0 && tawami_asleep(&w, 25 * k) == 1) { when[k] = i; }
+        }
+    }
+    told("the pile fell asleep in frame", f64_from(when[0]));
+    assert(when[0] > 0 && when[0] == when[1] && when[1] == when[2], "a pile falls asleep in one frame");
+    assert(sleepers(&w, 0, 100) == 100, "with all its points");
+    # The floor carries all four, 100 points in all, and knows it while they sleep.
+    var weight: f64 = 0.0;
+    for (var i = 0; i < 100; i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+        weight = weight + 9.81 * v[3];
+    }
+    var f: f64[3];
+    tawami_pressure(&w, 0, &f);
+    told("the floor is pressed with, N", -f[1]);
+    told("and they weigh, N", weight);
+    assert(f64_abs(-f[1] - weight) < 0.01 * weight, "the floor is pressed with their weight");
+    var asleep: f64 = tawami_unrest(&w);
+    tawami_sleep(&w, 0.0);
+    var awake: f64 = tawami_unrest(&w);
+    var g: f64[3];
+    tawami_pressure(&w, 0, &g);
+    assert(f64_abs(awake - asleep) <= 0.000000000001 * awake + 0.000000000000001, "awake, the same pulls at them");
+    assert(f64_abs(g[1] - f[1]) <= 0.000000000001 * weight, "and so is what they press with");
+    tawami_sleep(&w, 0.001);
+    frames_until(&w, 0, 1);
+    var lain = bits(&w, beside, 25);
+    tawami_push(&w, 12, 0.0, 0.05, 0.0);
+    assert(sleepers(&w, 0, 25) == 0 && sleepers(&w, 25, 75) == 75, "the push wakes the lowest");
+    tawami_frame(&w);
+    assert(sleepers(&w, 0, 75) == 0, "and that the others, within the frame");
+    assert(sleepers(&w, beside, 25) == 25, "but not the one beside them");
+    var n = frames_until(&w, 0, 1);
+    told("asleep again after frames", f64_from(n));
+    assert(n < 1500 && sleepers(&w, 0, 100) == 100, "they fall asleep again");
+    assert(bits(&w, beside, 25) == lain, "the one beside them hasn't moved by a bit");
+
+    # A rope from above, thick enough to be felt.
+    set(&a, 0.02, 0.1, 0.05);
+    set(&b, 0.1, 0.1, 0.06);
+    tawami_sleep(&w, 0.0);
+    var rope = tawami_rope(&w, &a, &b, 4, 0.002, 1000.0);
+    tawami_thick(&w, rope, 5, 0.002);
+    tawami_sleep(&w, 0.001);
+    # It falls 0.1 m: 0.14 s, less than a second. So the pile has to be put to sleep while the rope is held.
+    for (var k = 0; k < 5; k = k + 1) { tawami_hold(&w, rope + k); }
+    n = frames_until(&w, 50, 1);
+    assert(n < 1500 && sleepers(&w, 0, 75) == 75, "the pile sleeps under a rope that is held");
+    var y: f64[3];
+    for (var k = 0; k < 5; k = k + 1) { tawami_let_go(&w, rope + k); }
+    tawami_frame(&w);
+    assert(sleepers(&w, 0, 100) == 0, "letting go wakes the world, as who belongs together has changed");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main(): i64 {
+    alloc_init();
+    test_a_pile();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

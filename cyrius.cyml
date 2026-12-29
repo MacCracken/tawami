@@ -19,6 +19,7 @@ modules = [
     "src/world.cyr",
     "src/crew.cyr",
     "src/fours.cyr",
+    "src/more.cyr",
     "src/plan.cyr",
     "src/rounds.cyr",
     "src/spring.cyr",
@@ -26,6 +27,7 @@ modules = [
     "src/cloth.cyr",
     "src/fabric.cyr",
     "src/solid.cyr",
+    "src/rubber.cyr",
     "src/body.cyr",
     "src/touch.cyr",
     "src/skin.cyr",
@@ -40,8 +42,8 @@ modules = [
     "src/enough.cyr",
 ]
 
-# The second bundle, for models (ADR 0007): all of the first, the last calculation, and the way into a katachi model. A
-# program takes the one or the other.
+# The second bundle, for models (ADR 0007): all of the first, the last calculation, the way into a katachi model and
+# back, and the numbers of dravya's materials. A program takes the one or the other.
 [lib.model]
 modules = [
     "src/error.cyr",
@@ -49,6 +51,7 @@ modules = [
     "src/world.cyr",
     "src/crew.cyr",
     "src/fours.cyr",
+    "src/more.cyr",
     "src/plan.cyr",
     "src/rounds.cyr",
     "src/spring.cyr",
@@ -56,6 +59,7 @@ modules = [
     "src/cloth.cyr",
     "src/fabric.cyr",
     "src/solid.cyr",
+    "src/rubber.cyr",
     "src/body.cyr",
     "src/touch.cyr",
     "src/skin.cyr",
@@ -74,6 +78,7 @@ modules = [
     "src/stiff.cyr",
     "src/still.cyr",
     "src/katachi.cyr",
+    "src/dravya.cyr",
 ]
 
 [deps]
@@ -88,6 +93,14 @@ tag = "0.1.0"
 modules = ["dist/katachi.cyr"]
 optional = true
 
+# For the second bundle as well (src/dravya.cyr): dravya 2.2.0, what solids are made of. The bundle only reads its
+# numbers, so it compiles without it; a program that wants them lists dravya itself.
+[deps.dravya]
+git = "https://github.com/MacCracken/dravya.git"
+tag = "2.2.0"
+modules = ["dist/dravya.cyr"]
+optional = true
+
 # For a suite and an example only, which take their wind from it (docs/guides/wind.md): pavan 2.1.1. No bundle needs it.
 [deps.pavan]
 git = "https://github.com/MacCracken/pavan.git"
@@ -98,6 +111,7 @@ optional = true
 [features]
 default = []
 model = ["katachi"]
+stuff = ["dravya"]
 wind = ["pavan"]
 
 [test]

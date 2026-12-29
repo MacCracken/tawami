@@ -1,0 +1,101 @@
+# dravya.tcyr — solids with the numbers of dravya's materials, and rubber's law beside dravya's own.
+
+include "lib/bayan.cyr"
+include "lib/dravya.cyr"
+include "src/lib.cyr"
+include "src/dravya.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+
+# The numbers are read where they are, and are the material's.
+fn test_numbers() {
+    test_group("materials of dravya");
+    assert_eq(offsetof(DravyaMaterial, youngs_modulus), 8 * _TAWAMI_DRAVYA_YOUNG, "Young's modulus");
+    assert_eq(offsetof(DravyaMaterial, poisson_ratio), 8 * _TAWAMI_DRAVYA_POISSON, "Poisson's ratio");
+    assert_eq(offsetof(DravyaMaterial, density), 8 * _TAWAMI_DRAVYA_DENSITY, "the density");
+    var m: DravyaMaterial;
+    var s: TawamiStuff;
+    dravya_material_rubber(&m);
+    assert_eq(tawami_from_dravya(&s, &m), TAWAMI_ERR_NONE, "rubber");
+    assert(s.density == 1091.0 && s.young == 4450000.0 && s.poisson == 0.4997, "with its three numbers");
+    dravya_material_steel(&m);
+    assert_eq(tawami_from_dravya(&s, &m), TAWAMI_ERR_NONE, "steel");
+    assert(s.density == 7850.0 && s.young == 200000000000.0 && s.poisson == 0.3, "with its own");
+    dravya_material_rubber(&m);
+    m.poisson_ratio = -0.3;                          # there are such foams
+    assert_eq(tawami_from_dravya(&s, &m), TAWAMI_ERR_STUFF, "what becomes thicker when it is pulled is refused");
+    assert(s.density == 7850.0 && s.young == 200000000000.0 && s.poisson == 0.3, "and changes nothing");
+    m.poisson_ratio = 0x7FF8000000000000;
+    assert_eq(tawami_from_dravya(&s, &m), TAWAMI_ERR_STUFF, "and so is no number");
+    return 0;
+}
+
+# A cube of dravya's rubber is pulled to 0.6 to 3 times its length, free at its sides. dravya has the stress for rubber
+# that keeps its volume exactly, 2·C₁·(λ² - 1/λ); this rubber loses or wins a little.
+fn test_law() {
+    test_group("rubber's law, beside dravya's");
+    var m: DravyaMaterial;
+    var stuff: TawamiStuff;
+    dravya_material_rubber(&m);
+    assert_eq(tawami_from_dravya(&stuff, &m), TAWAMI_ERR_NONE, "rubber");
+    var law: DravyaNeoHookean;
+    assert_eq(dravya_neo_hookean_from_elastic(&law, m.youngs_modulus, m.poisson_ratio), DRAVYA_ERR_NONE, "its law");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.01, 0.01, 0.01, 0);
+    for (var k = 0; k < 5; k = k + 1) {
+        var long: f64 = 0.6 * f64_from(k + 1);
+        if (k == 1) { long = 1.01; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_solid(&w, s, 0.01, &stuff);
+        # The width at which nothing pulls at its sides, by halving, from the energy of the one cube.
+        var low: f64 = 0.3;
+        var high: f64 = 2.0;
+        for (var turn = 0; turn < 60; turn = turn + 1) {
+            var wide: f64 = 0.5 * (low + high);
+            if (energy_of(&w, long, wide * 1.00001) > energy_of(&w, long, wide * 0.99999)) {
+                high = wide;
+            } else {
+                low = wide;
+            }
+        }
+        var wide: f64 = 0.5 * (low + high);
+        # The force is the slope of the energy over the length, and the stress that over the end as it is now.
+        var step: f64 = 0.00001;
+        var pull: f64 = (energy_of(&w, long + step, wide) - energy_of(&w, long - step, wide)) / (2.0 * step * 0.01);
+        var stress: f64 = pull / (0.0001 * wide * wide);
+        var theirs: f64 = dravya_neo_hookean_uniaxial_stress(&law, long);
+        told("as long as, times", long);
+        told("  stress, Pa", stress);
+        told("  dravya's, Pa", theirs);
+        assert(f64_abs(stress / theirs - 1.0) < 0.002, "the same within the volume that this rubber gives");
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# The energy of the one cube when it is `long` times as long and `wide` times as wide and high as it was.
+fn energy_of(w: *TawamiWorld, long: f64, wide: f64): f64 {
+    for (var i = 0; i < 8; i = i + 1) {
+        var p: f64[3];
+        p[0] = 0.01 * f64_from(i >> 2);
+        p[1] = 0.01 * f64_from((i >> 1) & 1);
+        p[2] = 0.01 * f64_from(i & 1);
+        tawami_move(w, i, long * p[0], wide * p[1], wide * p[2]);
+    }
+    tawami_gravity(w, 0.0, 0.0, 0.0);
+    return tawami_energy(w);
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_numbers();
+    test_law();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

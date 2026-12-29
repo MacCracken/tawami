@@ -1,0 +1,54 @@
+# block.cyr — blocks of rubber, jelly and foam for the suites of rubber's law, and the force on each of their points.
+
+# A world with a block that has its first corner at (0, 0, 0): its first point. Nothing pulls at it.
+fn block(w: *TawamiWorld, long: f64, high: f64, deep: f64, size: f64, young: f64, poisson: f64, density: f64): i64 {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, long, high, deep, 0);
+    var m: *TawamiStuff = stuff_of(density);
+    m.young = young;
+    m.poisson = poisson;
+    tawami_init(w);
+    tawami_gravity(w, 0.0, 0.0, 0.0);
+    tawami_drag(w, 0.0);
+    var id = tawami_solid(w, s, size, m);
+    fl_free(h);
+    return id;
+}
+
+# Where point `id` is along axis k.
+fn at(w: *TawamiWorld, id, k): f64 {
+    var p: f64[3];
+    tawami_where(w, id, &p);
+    return p[k];
+}
+
+# Where it was at first, in the shape.
+fn first_at(w: *TawamiWorld, id, k): f64 {
+    var p: *f64 = _tawami_row(_tawami_woven_row(w), id);
+    return p[k];
+}
+
+# Holds every point that was at x = `where` at first.
+fn hold_side(w: *TawamiWorld, where: f64) {
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        if (f64_abs(first_at(w, i, 0) - where) < 0.0000001) { tawami_hold(w, i); }
+    }
+    return 0;
+}
+
+# What the solids do to each point: rows with three forces.
+fn forces(w: *TawamiWorld): *TawamiBuf {
+    var rows: *TawamiBuf = _tawami_load(w);
+    memset(rows.ptr, 0, tawami_points(w) * _TAWAMI_ROW);
+    _tawami_cube_forces(w, rows);
+    return rows;
+}
+
+# Everything a little out of its place, by up to `far` metres.
+fn shaken(w: *TawamiWorld, far: f64) {
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        tawami_move(w, i, at(w, i, 0) + far * part(), at(w, i, 1) + far * part(), at(w, i, 2) + far * part());
+    }
+    return 0;
+}

@@ -193,7 +193,7 @@ fn solid() {
         var w: TawamiWorld;
         tawami_init(&w);
         bench_batch_start(laid);
-        var id = tawami_solid(&w, s, 0.0082, 1000.0);
+        var id = tawami_solid(&w, s, 0.0082, stuff());
         bench_batch_stop(laid, 1);
         bench_batch_start(seen);
         tawami_solid_surface(&w, id, to);
@@ -203,6 +203,31 @@ fn solid() {
     bench_report(laid);
     bench_report(seen);
     fl_free(to);
+    fl_free(h);
+    return 0;
+}
+
+# A block of jelly of 10 × 10 × 10 cubes of a centimetre that is held at one side, with 20 small steps a frame; and a
+# small one of 4 × 4 × 4 that falls, as a game would have it.
+fn jelly() {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_solid(&w, s, 0.01, stuff());
+    for (var i = 0; i < 121; i = i + 1) { tawami_hold(&w, i); }
+    frames("frame/jelly_of_1000_cubes", &w, 5);
+    frames_by_eight("frame/jelly_of_1000_cubes_by_8_threads", &w, 5);
+    w.fours = 0;
+    frames("frame/jelly_of_1000_cubes_without_kernels", &w, 1);
+    tawami_drop(&w);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0);
+    tawami_init(&w);
+    tawami_solid(&w, s, 0.025, stuff());
+    frames("frame/jelly_of_64_cubes", &w, 50);
+    tawami_drop(&w);
     fl_free(h);
     return 0;
 }
@@ -286,6 +311,7 @@ fn main(): i64 {
     frames("frame/rope_1000_links", &w, 20);
     tawami_drop(&w);
     solid();
+    jelly();
     return 0;
 }
 

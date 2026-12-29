@@ -7,6 +7,7 @@ include "lib/hisab.cyr"
 include "lib/katachi.cyr"
 include "src/model.cyr"
 include "tests/tell.cyr"
+include "tests/shapes.cyr"
 
 # The volume inside a part: each face is cut into triangles from its first corner on, and each makes a pyramid with the
 # origin.
@@ -48,7 +49,7 @@ fn through(what: cstring, m: *KatachiMesh, part, size: f64, fine) {
     var w: TawamiWorld;
     tawami_init(&w);
     var volume: f64 = volume_in(m, part);
-    var solid = tawami_from_katachi(&w, m, part, size, 1100.0);
+    var solid = tawami_from_katachi(&w, m, part, size, stuff());
     assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it becomes a solid");
     told("  volume, m³", tawami_solid_volume(&w, solid));
     assert(f64_abs(tawami_solid_volume(&w, solid) - volume) < 0.00000000001 * volume, "with the volume it has");
@@ -134,15 +135,15 @@ fn test_refused() {
     katachi_plane(&m, "sheet", 0.2, 0.1);
     var w: TawamiWorld;
     tawami_init(&w);
-    assert_eq(tawami_from_katachi(&w, &m, 2, 0.05, 1000.0), -1, "a sheet is no solid");
+    assert_eq(tawami_from_katachi(&w, &m, 2, 0.05, stuff()), -1, "a sheet is no solid");
     assert_eq(tawami_error(&w), TAWAMI_ERR_SHAPE, "as it isn't closed");
     tawami_drop(&w);
     tawami_init(&w);
-    assert_eq(tawami_from_katachi(&w, &m, 3, 0.05, 1000.0), -1, "a part that there isn't");
+    assert_eq(tawami_from_katachi(&w, &m, 3, 0.05, stuff()), -1, "a part that there isn't");
     assert_eq(tawami_error(&w), TAWAMI_ERR_SHAPE, "is an error");
     tawami_drop(&w);
     tawami_init(&w);
-    var solid = tawami_from_katachi(&w, &m, 1, 0.05, 1000.0);
+    var solid = tawami_from_katachi(&w, &m, 1, 0.05, stuff());
     assert_eq(solid, 0, "the box is one");
     assert_eq(tawami_into_katachi(&w, solid, &m, 2), TAWAMI_ERR_SHAPE, "but it doesn't become a sheet");
     tawami_drop(&w);

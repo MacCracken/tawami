@@ -4,6 +4,7 @@ include "src/lib.cyr"
 include "tests/tell.cyr"
 include "tests/newton.cyr"
 include "tests/shared.cyr"
+include "tests/shapes.cyr"
 
 # How long a swing of the strip takes, over the formula for a clamped beam, 2π·L²/(3.516·√(B/ρ)), without gravity or
 # drag. It is pushed in the shape of its slowest swing, so gently that it hardly bends.
@@ -163,6 +164,121 @@ fn test_taut() {
     return 0;
 }
 
+# A bar of `long` × thick × thick cubes of 1 cm, 50 kPa and 1000 kg/m³, without weight or drag.
+fn bar(w: *TawamiWorld, long, thick, poisson: f64) {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    var wide: f64 = 0.01 * f64_from(thick);
+    add_box(s, 0.0, 0.0, 0.0, 0.01 * f64_from(long), wide, wide, 0);
+    tawami_init(w);
+    tawami_gravity(w, 0.0, 0.0, 0.0);
+    tawami_drag(w, 0.0);
+    var m: *TawamiStuff = stuff();
+    m.poisson = poisson;
+    tawami_solid(w, s, 0.01, m);
+    fl_free(h);
+    return 0;
+}
+
+# How long such a bar takes to swing, in frames of 2 ms: up and down with one end held (along = 0), or to and fro along
+# itself (1).
+fn hum(long, thick, poisson: f64, along, steps): f64 {
+    var w: TawamiWorld;
+    bar(&w, long, thick, poisson);
+    tawami_rate(&w, 500, steps);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        var x: f64 = p[0] / (0.01 * f64_from(long));
+        if (along == 0) {
+            if (x < 0.001) { tawami_hold(&w, i); }
+            tawami_push(&w, i, 0.0, 0.002 * x * x, 0.0);
+        } else {
+            tawami_push(&w, i, 0.003 * ganita_f64_cos_cr(3.1415926535897932 * x), 0.0, 0.0);
+        }
+    }
+    var last = tawami_points(&w) - 1;
+    var p: f64[3];
+    tawami_where(&w, last, &p);
+    var rest: f64 = p[1 - along];
+    var before: f64 = 0.0;
+    var first: f64 = 0.0;
+    var passed = 0;
+    for (var k = 1; k < 1000 && passed < 3; k = k + 1) {
+        tawami_frame(&w);
+        tawami_where(&w, last, &p);
+        var y: f64 = p[1 - along] - rest;
+        if (k > 1 && (before > 0.0) != (y > 0.0)) {
+            var now: f64 = f64_from(k) - y / (y - before);
+            passed = passed + 1;
+            if (passed == 1) { first = now; }
+            if (passed == 3) { first = now - first; }
+        }
+        before = y;
+    }
+    tawami_drop(&w);
+    return first;
+}
+
+# Bars of jelly with as many steps as the library wants, beside the same with four times as many, whose own mistake is a
+# sixteenth of that.
+fn test_solids() {
+    test_group("as many steps as a solid wants");
+    for (var kind = 0; kind < 5; kind = kind + 1) {
+        var long = 10 - 4 * (kind > 2);
+        var thick = 1 + kind % 2;
+        var poisson: f64 = 0.3;
+        if (kind == 1) { poisson = 0.4997; }
+        if (kind > 2) { poisson = 0.0; }
+        var along = kind < 3;
+        for (var k = 0; k < 2; k = k + 1) {
+            var part: f64 = 0.01 + 0.04 * f64_from(k);
+            var w: TawamiWorld;
+            bar(&w, long, thick, poisson);
+            tawami_rate(&w, 500, 7);                 # whatever it has now
+            var want = tawami_steps_wanted(&w, part);
+            tawami_drop(&w);
+            var slow: f64 = hum(long, thick, poisson, along, want) / hum(long, thick, poisson, along, 4 * want) - 1.0;
+            told("cubes across", f64_from(thick));
+            told("  steps wanted", f64_from(want));
+            told("  too slow by", slow);
+            assert(slow > 0.1 * part && slow < 1.1 * part, "by the part that was asked for, or less");
+        }
+    }
+    # Pulled to twice its length, and all of that learned: then it is moved a little.
+    var w: TawamiWorld;
+    bar(&w, 3, 2, 0.3);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        if (p[0] < 0.001 || p[0] > 0.029) { tawami_hold(&w, i); }
+        tawami_move(&w, i, 2.0 * p[0], p[1], p[2]);
+    }
+    tawami_rate(&w, 60, 60);
+    tawami_settle(&w, 3.0);
+    var want = tawami_steps_wanted(&w, 1000.0);      # whatever its swings are like
+    told("steps for what it has learned", f64_from(want));
+    var off: f64[2];
+    for (var k = 0; k < 2; k = k + 1) {
+        tawami_rate(&w, 60, want / (1 + 2 * k));
+        tawami_push(&w, 13, 0.0, 0.0001, 0.0);
+        off[k] = 0.0;
+        var p: f64[3];
+        tawami_where(&w, 13, &p);
+        var y: f64 = p[1];
+        for (var f = 0; f < 60; f = f + 1) {
+            tawami_frame(&w);
+            tawami_where(&w, 13, &p);
+            off[k] = worse(off[k], p[1] - y);
+        }
+        told("  off by at most, um", 1000000.0 * off[k]);
+    }
+    assert(off[0] < 0.000002, "with them it stays where it is");
+    assert(off[1] > 0.0001, "with a third of them it doesn't");
+    tawami_drop(&w);
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
@@ -170,6 +286,7 @@ fn main() {
     test_asking();
     test_length();
     test_taut();
+    test_solids();
     return verdict();
 }
 

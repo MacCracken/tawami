@@ -1,0 +1,60 @@
+# thrown.fcyr — 300 random lumps of any stuff that are thrown, crushed and held, three ways each: with kernels, without
+# them, and with several threads. None gets lost, and all three ways end in the same world.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/lumps.cyr"
+
+# World `turn`: up to 500 cubes of a random lump of random stuff, shaken by up to two cubes at some of its points, held
+# by others and thrown at up to 5 m/s; ten frames of it, with 1 to 20 small steps, and a tenth of a second of settling
+# with as many as it wants then. Its digest. way: 0 with kernels, 1 without, 2 with threads.
+fn thrown(h: *Shape, turn, way): i64 {
+    seed = 88172645463325252 + 1000003 * turn;
+    for (var i = 0; i < 8; i = i + 1) { next(); }
+    var s: *TawamiShape = begin(h);
+    var size: f64 = random_lump(s);
+    var side: f64 = size * (0.4 + 0.3 * (1.0 + part()));
+    var w: TawamiWorld;
+    tawami_init(&w);
+    if (way == 1) { w.fours = 0; }
+    if (way == 2) { tawami_threads(&w, 2 + turn % 7); }
+    if (tawami_solid(&w, s, side, random_stuff()) < 0) { broken("a lump was refused", turn); }
+    var shake: f64 = 0.0;
+    if (below(3) > 0) { shake = side * (0.05 + 0.1 * f64_from(below(20))); }
+    var holds = below(3) * 5;
+    var x: f64 = 5.0 * part();
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        if (below(3) == 0) { tawami_move(&w, i, p[0] + shake * part(), p[1] + shake * part(), p[2] + shake * part()); }
+        if (holds > 0 && below(holds) == 0) { tawami_hold(&w, i); } else { tawami_push(&w, i, x, 5.0 * part(), 0.0); }
+    }
+    tawami_rate(&w, 60, 1 + below(20));
+    for (var i = 0; i < 10; i = i + 1) { tawami_frame(&w); }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken("a lump got lost", turn); }
+    var steps = tawami_steps_wanted(&w, 1.0);
+    if (steps > 40) { steps = 40; }
+    tawami_rate(&w, 60, steps);
+    tawami_settle(&w, 0.1);
+    var sum = digest(&w);
+    tawami_drop(&w);
+    return sum;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var h: *Shape = new_shape();
+    for (var turn = 0; turn < 300; turn = turn + 1) {
+        var first = thrown(h, turn, 0);
+        if (thrown(h, turn, 1) != first) { broken("the loops in Cyrius do something else", turn); }
+        if (thrown(h, turn, 2) != first) { broken("threads do something else", turn); }
+    }
+    fl_free(h);
+    println("fuzz: 300 random solids that are thrown and crushed, three ways each");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

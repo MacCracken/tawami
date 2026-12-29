@@ -5,6 +5,7 @@ include "src/lib.cyr"
 include "tests/tell.cyr"
 include "tests/newton.cyr"
 include "tests/shared.cyr"
+include "tests/shapes.cyr"
 
 # Three f64s into `v`.
 fn set(v: *f64, x: f64, y: f64, z: f64) {
@@ -85,7 +86,7 @@ fn doubts(w: *TawamiWorld): i64 {
         for (var i = 0; i < 2 * points; i = i + 1) { store64(mine + 8 * i, -1); }
         var first = seams * w.strips;
         for (var g = first; g < first + w.strips - seams; g = g + 1) {
-            for (var kind = 0; kind < 3; kind = kind + 1) {
+            for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
                 var s: TawamiSort;
                 _tawami_sort_of(w, kind, &s);
                 var start = _tawami_group(w, kind, g);
@@ -105,7 +106,7 @@ fn doubts(w: *TawamiWorld): i64 {
         }
     }
     fl_free(mine);
-    for (var kind = 0; kind < 3; kind = kind + 1) {
+    for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
         var s: TawamiSort;
         _tawami_sort_of(w, kind, &s);
         var seen = fl_alloc(8 * s.count + 8);
@@ -130,7 +131,7 @@ fn at_best(w: *TawamiWorld): f64 {
     var wide = 0;
     for (var g = 0; g < 2 * w.strips - 1; g = g + 1) {
         var sum = 0;
-        for (var kind = 0; kind < 3; kind = kind + 1) {
+        for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
             var s: TawamiSort;
             _tawami_sort_of(w, kind, &s);
             for (var at = _tawami_group(w, kind, g); at < _tawami_group(w, kind, g + 1); at = at + 8) {
@@ -148,10 +149,21 @@ fn at_best(w: *TawamiWorld): f64 {
 # How many of the places in the fours of all lists have a rule of their own, as a part.
 fn filled(w: *TawamiWorld): f64 {
     var all = 0;
-    for (var kind = 0; kind < 3; kind = kind + 1) {
+    for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
         all = all + (_tawami_group(w, kind, 2 * w.strips - 1) - _tawami_group(w, kind, 0)) / 8;
     }
-    return f64_from(tawami_springs(w) + tawami_bends(w) + tawami_twists(w)) / f64_from(all);
+    var solid: *TawamiBuf = _tawami_cubes(w);
+    return f64_from(tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + solid.len) / f64_from(all);
+}
+
+# A box of jelly with its corner at 0, of l × m × n cubes of 2 cm. Its first point.
+fn jelly(w: *TawamiWorld, l, m, n): i64 {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.02 * f64_from(l), 0.02 * f64_from(m), 0.02 * f64_from(n), 0);
+    var first = tawami_solid(w, s, 0.02, stuff());
+    fl_free(h);
+    return first;
 }
 
 # A net of side × side points whose numbers are scrambled, so that no neighbours have numbers near each other.
@@ -226,6 +238,10 @@ fn test_plans() {
     for (var i = 0; i < 2000; i = i + 1) { tawami_point(&w, 0.001 * f64_from(i), 0.0, 0.0, 0.01); }
     for (var i = 1; i < 2000; i = i + 1) { tawami_spring(&w, 0, i, 1.0, 100.0); }
     planned("strips of a star", &w, 1, 1.0);
+    jelly(&w, 40, 6, 6);
+    planned("strips of a bar of jelly", &w, 6, 0.2);
+    jelly(&w, 12, 12, 12);
+    planned("strips of a cube of jelly", &w, 5, 0.4);
     return 0;
 }
 
@@ -271,6 +287,7 @@ fn all_of(w: *TawamiWorld): i64 {
     sum = sum_of(_tawami_springs(w), sizeof(TawamiSpring), sum);
     sum = sum_of(_tawami_bends(w), sizeof(TawamiBend), sum);
     sum = sum_of(_tawami_twists(w), sizeof(TawamiTwist), sum);
+    sum = sum_of(_tawami_cubes(w), sizeof(TawamiCube), sum);
     sum = sum_of(_tawami_touches(w), sizeof(TawamiTouch), sum);
     sum = sum_of(_tawami_holds(w), sizeof(TawamiHold), sum);
     return sum_of(_tawami_closes(w), sizeof(TawamiClose), sum);
@@ -278,7 +295,8 @@ fn all_of(w: *TawamiWorld): i64 {
 
 # Scene k: a cloth that hangs from two corners in a wind; one that falls over a round table and touches itself; a wide
 # cloth with a rope on two bodies, in a wind that is stronger higher up; two cloths, one on the other; and a cloth that
-# lies on an upright box and a ball beside it, where many numbers are exactly 0.
+# lies on an upright box and a ball beside it, where many numbers are exactly 0; and a bar of jelly that hangs from one
+# side, with a rope and a cloth on its other end.
 fn scene(w: *TawamiWorld, k) {
     var air: TawamiAir;
     var a: f64[3];
@@ -340,6 +358,18 @@ fn scene(w: *TawamiWorld, k) {
         sheet(w, -0.03, 0.002, -0.03, 14, 9);
         tawami_thick(w, 0, 150, 0.001);
     }
+    if (k == 5) {
+        jelly(w, 14, 4, 4);
+        for (var i = 0; i < 25; i = i + 1) { tawami_hold(w, i); }
+        set(&a, 0.28, 0.0, 0.0);
+        set(&b, 0.5, 0.0, 0.3);
+        var end = tawami_points(w) - 1;
+        var rope = tawami_rope(w, &a, &b, 100, 0.05, 1000.0);
+        tawami_stiffen(w, rope, 100, 0.00001);
+        tawami_spring(w, end, rope, 0.0, 1000.0);
+        var c = sheet(w, 0.3, 0.1, 0.0, 9, 9);
+        tawami_spring(w, end - 4, c, 0.0, 1000.0);
+    }
     return 0;
 }
 
@@ -347,7 +377,7 @@ fn scene(w: *TawamiWorld, k) {
 # kernels. After each frame of the first the rounds are gone through as well.
 fn test_scenes() {
     test_group("the same world with any number of threads");
-    for (var k = 0; k < 5; k = k + 1) {
+    for (var k = 0; k < 6; k = k + 1) {
         var first = 0;
         var other = 0;
         var wrong = 0;

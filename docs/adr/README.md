@@ -49,3 +49,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0026](0026-four-at-a-time-in-machine-code.md) | The hottest loops do four things at a time, in machine code | D8 |
 | [0027](0027-nothing-dips-in.md) | At the end of a small step nothing is deeper in a body than it was | — |
 | [0028](0028-cubes-not-tetrahedra.md) | A solid is a lattice of cubes, not of tetrahedra | — |
+| [0029](0029-rubbers-law-cube-by-cube.md) | Rubber's law, solved for one cube at a time | — |

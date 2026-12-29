@@ -1158,11 +1158,42 @@ fn _tawami_mix(w: *TawamiWorld, work: *f64, turn): i64 {
 # Bodies, and cloths that touch each other, hold with all they have, also by rubbing. So there are many such places,
 # and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
 # takes longer: seconds for a few hundred points, and a minute or two for two thousand.
+#
+# Soft solids stay where they are meanwhile, as if they were held. tawami_settle brings them to rest as exactly as this
+# would.
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
     if (tawami_points(w) == 0) { return 0.0; }
     _tawami_wake_all(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    if (solids.len == 0) { return _tawami_rest_now(w); }
+    var held = fl_alloc(tawami_points(w));           # which of their points were held before
+    if (held == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1.0; }
+    for (var back = 0; back < 2; back = back + 1) {
+        var s: *TawamiSolid = _tawami_as_solids(solids.ptr);
+        for (var i = 0; i < solids.len; i = i + 1) {
+            for (var k = s.first; k < s.first + s.points; k = k + 1) {
+                var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
+                var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
+                if (back == 0) {
+                    store8(held + k, p.w == 0.0);
+                    p.w = 0.0;
+                } elif (load8(held + k) == 0) {
+                    p.w = 1.0 / v.w;
+                }
+            }
+            s = s + 1;
+        }
+        if (back == 0) { _tawami_rest_now(w); }
+    }
+    fl_free(held);
+    if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
+    return tawami_unrest(w);
+}
+
+# The same for a world in which every point that isn't held may move.
+fn _tawami_rest_now(w: *TawamiWorld): f64 {
     if (_tawami_windy(w) == 0) { return _tawami_come_to_rest(w); }
     var first: f64 = tawami_unrest(w);
     var left: f64 = first;

@@ -2068,6 +2068,257 @@ one at `from`. desk: most, four times, `to`, `out`, and that number.""",
         mov [rdx+40], r9""", 64)
 
 
+# ── solids ──
+
+# Where the numbers of a cube are, as words of TawamiCube (src/solid.cyr).
+CUBE = dict(x=9, yz=12, shear=20, per=24, firm=28, knows=40, light=58, ease=66, axes=69, cross=78)
+BUCKLES = (3, 6, 5, 7)
+CUBE_NUMBERS = ('zero', 'one', 'sign', 'half', 'eighth', 'tenth', 'flat', 'three', 'fifth', 'hundredth', 'thin', 'much', 'learn')
+
+
+class Cubes(Rules):
+    """A loop over fours of cubes in a list, as src/rubber.cyr does them one by one, operation by operation."""
+    def __init__(self, name, about, others=()):
+        Kernel.__init__(self, name, ('rsi', 'rdi', 'rdx'), CUBE_NUMBERS, ('to', 'cubes', 'speeds'))
+        self.names, self.about, self.back = ('from', 'places', 'desk'), about, False
+        for n in CUBE_NUMBERS: setattr(self, n, self.number(n))
+        self.raw(f'cmp rsi, {self.word("to")}')
+        self.raw('jae 9f')
+        for i, r in enumerate(RECORDS):
+            self.raw(f'mov {r}, [rsi+{8 * i}]')
+            if i: self.raw(f'and {r}, -2')
+            self.raw(f'add {r}, {self.word("cubes")}')
+
+    def of(self, name, many, start=0):
+        """`many` f64s of the record from `name` on."""
+        out = []
+        for at in range(start, many, 4): out += self.fields(8 * (CUBE[name] + at), want=min(4, many - at))
+        return out
+
+    # _tawami_to_patterns and _tawami_from_patterns
+    def to_patterns(self, x):
+        x = list(x)
+        for k in (1, 2, 4):
+            for i in range(8):
+                if i & k: continue
+                a, b = x[i], x[i + k]
+                x[i], x[i + k] = b + a, b - a
+        return x
+
+    def from_patterns(self, x):
+        x = list(x)
+        for k in (1, 2, 4):
+            for i in range(8):
+                if i & k: continue
+                a, b = x[i], x[i + k]
+                x[i], x[i + k] = a - b, a + b
+        return x
+
+    def form(self):
+        """_tawami_cube_form: F as nine, q as twelve; and the rows of the points."""
+        k = self
+        k.points = [k.rows(8 * i) for i in range(8)]
+        k.mx, k.my, k.mz = k.of('x', 3)
+        k.yz, k.zx, k.xy = k.of('yz', 3)
+        k.per = k.of('per', 3)
+        f, q = [None] * 9, [None] * 12
+        for c in range(3):
+            x = k.to_patterns([p[c] for p in k.points])
+            f[c] = k.per[0] * (x[1] + k.my * x[3] + k.mz * x[5] + k.yz * x[7])
+            f[3 + c] = k.per[1] * (x[2] + k.mx * x[3] + k.mz * x[6] + k.zx * x[7])
+            f[6 + c] = k.per[2] * (x[4] + k.mx * x[5] + k.my * x[6] + k.xy * x[7])
+            for m, b in enumerate(BUCKLES): q[3 * m + c] = k.eighth * x[b]
+        return f, q
+
+    def push(self, tf, tq, rows, base):
+        """_tawami_cube_push, for points whose rows are in `rows`."""
+        k = self
+        out = [list(r) for r in rows]
+        for c in range(3):
+            a, b, d = k.per[0] * tf[c], k.per[1] * tf[3 + c], k.per[2] * tf[6 + c]
+            x = [k.load(k.zero.at), a, b, k.my * a + k.mx * b + k.eighth * tq[c], d, k.mz * a + k.mx * d + k.eighth * tq[6 + c],
+                 k.mz * b + k.my * d + k.eighth * tq[3 + c], k.yz * a + k.zx * b + k.xy * d + k.eighth * tq[9 + c]]
+            x = k.from_patterns(x)
+            for i in range(8): out[i][c] = rows[i][c] - k.much * k.points[i][3] * x[i]
+        for i in range(8): k.put_rows(8 * i, out[i], base)
+
+    def cross(self, a, b): return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    def add_cross(self, a, b, s): return [x + y for x, y in zip(s, self.cross(a, b))]
+
+    def slope(self, f):
+        """_tawami_cube_slope: J, and its slope."""
+        j = self.cross(f[3:6], f[6:9]) + self.cross(f[6:9], f[0:3]) + self.cross(f[0:3], f[3:6])
+        return self.dot(f[0:3], j[0:3]), j
+
+    def turned(self, f, j, volume):
+        """_tawami_cube_turned, where a rotation is near. Else the four are left to the loop in Cyrius."""
+        k = self
+        r = [k.half * (f[i] + j[i] / volume) for i in range(9)]
+        for turn in range(4):
+            all, m = k.slope(r)
+            r = [k.half * (r[i] + m[i] / all) for i in range(9)]
+        size = k.zero
+        for i in range(9): size = size + r[i] * r[i]
+        k.unless_all((volume > k.flat) & (size < k.three), '9f')
+        return r
+
+    def columns(self, a, s):
+        """_tawami_columns."""
+        out = [None] * 9
+        for c in range(3):
+            out[c] = a[c] * s[0] + a[3 + c] * s[5] + a[6 + c] * s[4]
+            out[3 + c] = a[c] * s[5] + a[3 + c] * s[1] + a[6 + c] * s[3]
+            out[6 + c] = a[c] * s[4] + a[3 + c] * s[3] + a[6 + c] * s[2]
+        return out
+
+    def columns_by(self, a, b, back):
+        """_tawami_columns_by."""
+        at = (lambda n, i: b[3 * i + n]) if back else (lambda n, i: b[3 * n + i])
+        return [a[c] * at(n, 0) + a[3 + c] * at(n, 1) + a[6 + c] * at(n, 2) for n in range(3) for c in range(3)]
+
+    def together(self, x, r): return [x[0] * r[c] + x[1] * r[3 + c] + x[2] * r[6 + c] for c in range(3)]
+
+    def turn_by(self, f, r, spin, tf):
+        """_tawami_cube_turn_by, with _tawami_solve_three."""
+        k = self
+        m, sum = [k.zero] * 6, k.zero
+        for n in range(3):
+            a, b = f[3 * n:3 * n + 3], r[3 * n:3 * n + 3]
+            sum = sum + k.dot(a, b)
+            for c in range(3):
+                x, y = (c + 1) % 3, (c + 2) % 3
+                m[c] = m[c] - a[c] * b[c]
+                m[3 + c] = m[3 + c] - k.half * (a[x] * b[y] + a[y] * b[x])
+        for c in range(3): m[c] = m[c] + sum
+        i = [m[1] * m[2] - m[3] * m[3], m[2] * m[0] - m[4] * m[4], m[0] * m[1] - m[5] * m[5],
+             m[4] * m[5] - m[0] * m[3], m[5] * m[3] - m[1] * m[4], m[3] * m[4] - m[2] * m[5]]
+        all = m[0] * i[0] + m[5] * i[5] + m[4] * i[4]
+        size = m[0] + m[1] + m[2]
+        fine = (size > k.hundredth) & (all > k.thin * size * size * size)
+        z = [(i[0] * spin[0] + i[5] * spin[1] + i[4] * spin[2]) / all, (i[5] * spin[0] + i[1] * spin[1] + i[3] * spin[2]) / all,
+             (i[4] * spin[0] + i[3] * spin[1] + i[2] * spin[2]) / all]
+        out = []
+        for n in range(3):
+            x = k.cross(z, r[3 * n:3 * n + 3])
+            out += [k.pick(fine, tf[3 * n + c] + x[c], tf[3 * n + c]) for c in range(3)]
+        return out
+
+    def give(self, b, scaled):
+        """_tawami_cube_give."""
+        k, e = self, [None] * 9
+        for n in range(3):
+            m = (n + 1) % 3
+            x, y, z = b[4 * n], b[3 * n + m], b[3 * m + n]
+            if scaled: x, y, z = x * k.ease[n], y * k.ease[n], z * k.ease[m]
+            one, two = k.shear * k.ease[n], k.shear * k.ease[m]
+            e[4 * n] = x / (k.one + k.two_of(one))
+            e[3 * n + m] = (y + two * y - one * z) / (k.one + one + two)
+            e[3 * m + n] = (z + one * z - two * y) / (k.one + one + two)
+        return e
+
+    def two_of(self, a): return a + a                  # as 2.0 * a, bit by bit
+
+
+def cube_hold(learns):
+    k = Cubes('_tawami_cube_hold_' + ('learn' if learns else 'fours'), f"""
+_tawami_cube_hold_ones, four cubes at a time{', which learn as well' if learns else ', while nothing is learned'}. desk: 0, 1, -0, 1/2, 1/8, 0.1, 0.05, 3.001, 0.05 once more, 0.01,
+0.005, h² and how much is learned, four times each; `to`, the first cube, and the row of speeds.""")
+    f, q = k.form()
+    shear, grow, shrink = k.of('shear', 3)
+    k.shear = shear
+    k.ease = k.of('ease', 3)
+    axes = k.of('axes', 9)
+    knows = k.of('knows', 18)
+    # _tawami_cube_obey
+    a = k.columns_by(f, axes, False)
+    knew = k.columns_by(k.columns(f, knows), axes, False)
+    volume, j = k.slope(a)
+    r = k.turned(a, j, volume)
+    b, u = [None] * 9, [None] * 9
+    for n in range(3):
+        out = [k.ease[n] * (knew[3 * n + c] - shear * a[3 * n + c]) for c in range(3)]
+        for m in range(3):
+            b[3 * n + m] = k.dot(r[3 * m:3 * m + 3], out)
+            u[3 * n + m] = k.dot(r[3 * m:3 * m + 3], j[3 * n:3 * n + 3])
+    free, by = k.give(b, False), k.give(u, True)
+    grows = stays = k.zero
+    for i in range(9): grows, stays = grows + u[i] * free[i], stays + u[i] * by[i]
+    # _tawami_cube_press
+    x = k.more(volume, k.tenth)
+    swell = grow + shrink / (x * x)
+    press = grow * x - shrink / x + swell * (volume - x)
+    swell = k.more(swell - shear, k.zero)
+    press = (press + swell * grows) / (k.one + swell * stays)
+    free = [free[i] - press * by[i] for i in range(9)]
+    t, far = [None] * 9, k.zero
+    for n in range(3):
+        for c in range(3):
+            more = (free[3 * n] + free[n]) * r[c] + (free[3 * n + 1] + free[3 + n]) * r[3 + c]
+            more = more + (free[3 * n + 2] + free[6 + n]) * r[6 + c]
+            x = shear * (a[3 * n + c] + more) + press * j[3 * n + c] - knew[3 * n + c]
+            way = k.ease[n] * x
+            t[3 * n + c] = x
+            far = far + way * way
+    less = k.sqrt(k.fifth / far)
+    t = [k.pick(far > k.fifth, less * x, x) for x in t]
+    turned = k.columns_by(r, axes, True)
+    tf = k.columns_by(t, axes, True)
+    new = list(knows)
+    if learns:                                         # _tawami_cube_learn
+        volume, j = k.slope(f)
+        spin = [k.zero] * 3
+        for n in range(3): spin = k.add_cross(tf[3 * n:3 * n + 3], f[3 * n:3 * n + 3], spin)
+        t = k.turn_by(f, turned, spin, tf)
+        at = lambda v, n: v[3 * n:3 * n + 3]
+        for n in range(3):
+            x, y = (n + 1) % 3, (n + 2) % 3
+            new[n] = k.pick(volume > k.flat, knows[n] + k.learn * k.dot(at(j, n), at(t, n)) / volume, knows[n])
+            both = k.dot(at(j, x), at(t, y)) + k.dot(at(j, y), at(t, x))
+            new[3 + n] = k.pick(volume > k.flat, knows[3 + n] + k.learn * k.half * both / volume, knows[3 + n])
+    # the ways to buckle
+    firm, light, cross = k.of('firm', 12), k.of('light', 8), k.of('cross', 12)
+    spin, tq = [k.zero] * 3, []
+    for m in range(4):
+        x = []
+        for c in range(3):
+            far = q[3 * m + c]
+            for i in range(3): far = far - cross[3 * m + i] * tf[3 * i + c]
+            for n in range(m): far = far - light[BUCKLES[m] ^ BUCKLES[n]] * tq[3 * n + c]
+            x.append(far)
+        t = []
+        for i in range(3):
+            at = 3 * m + i
+            t.append((firm[at] * k.dot(x, turned[3 * i:3 * i + 3]) - knows[6 + at]) / (k.one + firm[at] * light[0]))
+            if learns: new[6 + at] = knows[6 + at] + k.learn * t[i]
+        tq += k.together(t, turned)
+        spin = k.add_cross(tq[3 * m:3 * m + 3], q[3 * m:3 * m + 3], spin)
+    for n in range(3): spin = k.add_cross(tf[3 * n:3 * n + 3], f[3 * n:3 * n + 3], spin)
+    tf = k.turn_by(f, turned, spin, tf)
+    k.push(tf, tq, k.points, 'rdi')
+    if learns:
+        for at in range(0, 16, 4): k.put_fields(8 * (CUBE['knows'] + at), new[at:at + 4])
+        k.put_fields(8 * (CUBE['knows'] + 16), new[16:18] + light[:2])
+    return k.finish()
+
+
+def cube_remember():
+    k = Cubes('_tawami_cube_remember_fours', """
+_tawami_cube_remember_ones, four cubes at a time. desk: as that of _tawami_cube_hold_fours, but with h in place of h².""")
+    f, q = k.form()
+    knows = k.of('knows', 18)
+    volume, j = k.slope(f)
+    r = k.turned(f, j, volume)
+    tf = k.columns(f, knows)
+    tq = []
+    for m in range(4): tq += k.together(knows[6 + 3 * m:9 + 3 * m], r)
+    spin = [k.zero] * 3
+    for m in range(4): spin = k.add_cross(tq[3 * m:3 * m + 3], q[3 * m:3 * m + 3], spin)
+    tf = k.turn_by(f, r, spin, tf)
+    k.raw(f'mov rcx, {k.word("speeds")}')
+    k.push(tf, tq, [k.rows(8 * i, 'rcx') for i in range(8)], 'rcx')
+    return k.finish()
+
+
 KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag, dip,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
@@ -2093,26 +2344,40 @@ HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine c
 """
 
 
+SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember)
+
+MORE = """# more.cyr — the kernels of soft solids: four cubes at a time, as machine code for processors with AVX2 (ADR 0026).
+#
+# Written by scripts/fours.py, like src/fours.cyr, and a file of its own only because that one is full: cyrius distlib
+# takes no more than a megabyte. Don't change it here.
+
+"""
+
+
 def main():
     kernels = [make() for make in KERNELS]
+    solids = [make() for make in SOLIDS]
     if '--show' in sys.argv:
-        for k in kernels:
+        for k in kernels + solids:
             if k.name.endswith(sys.argv[sys.argv.index('--show') + 1]): print(k.name + '\n' + shown(k))
         return 0
     text = '\n'.join(written(k) for k in kernels)
-    size = max(k.size for k in kernels)
+    more = '\n'.join(written(k) for k in solids)
+    size = max(k.size for k in kernels + solids)
     head = f"""{HEAD}# How many words the desk of a kernel has, where its numbers lie four times each, and what it puts aside.
 const _TAWAMI_DESK = {(size + 7) // 8};
 
 """
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'fours.cyr')
-    if '--check' in sys.argv:
-        if open(path).read() == head + text: return 0
-        print('src/fours.cyr is not what scripts/fours.py writes')
-        return 1
-    open(path, 'w').write(head + text)
-    print(f'{len(kernels)} kernels')
-    return 0
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src')
+    wrong = 0
+    for name, all in (('fours.cyr', head + text), ('more.cyr', MORE + more)):
+        path = os.path.join(source, name)
+        if '--check' not in sys.argv: open(path, 'w').write(all)
+        elif not os.path.exists(path) or open(path).read() != all:
+            print(f'src/{name} is not what scripts/fours.py writes')
+            wrong = 1
+    if '--check' not in sys.argv: print(f'{len(kernels) + len(solids)} kernels')
+    return wrong
 
 
 if __name__ == '__main__': sys.exit(main())

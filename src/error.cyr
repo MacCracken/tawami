@@ -23,6 +23,7 @@ enum TawamiErrorCode {
     TAWAMI_ERR_FOLD = 14;            # a cloth whose folds are too tight for such a thickness
     TAWAMI_ERR_SHAPE = 15;           # a shape that isn't closed, looks inward or goes through itself, or a bad number
     TAWAMI_ERR_SOLID = 16;           # no solid begins at this point
+    TAWAMI_ERR_STUFF = 17;           # what a solid is made of has a number out of range
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -49,5 +50,6 @@ fn tawami_error_text(code): cstring {
         return "a shape is not closed, looks inward, goes through itself, or has a number out of range";
     }
     if (code == TAWAMI_ERR_SOLID) { return "no solid begins at this point"; }
+    if (code == TAWAMI_ERR_STUFF) { return "what a solid is made of has a number that is out of range"; }
     return "unknown error";
 }

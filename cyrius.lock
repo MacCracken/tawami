@@ -1,3 +1,4 @@
+commit	c614e19b889760d5513ffda9562f26fc620db461	dravya	https://github.com/MacCracken/dravya.git	2.2.0
 commit	4b40cacf67983dd81f7924e778f89d68f6d5d1ac	hisab	https://github.com/MacCracken/hisab.git	3.6.0
 commit	a5148d067d11c778f2297e13f60feb8497cb04e5	katachi	https://github.com/MacCracken/katachi.git	0.1.0
 commit	fb570e5edf22ed0cf7c68cdc870ec1b0718ca343	pavan	https://github.com/MacCracken/pavan.git	2.1.1
@@ -17,6 +18,7 @@ ef9668aa1fdbe57f295a33213764a09891404c7d7f4d076493cb6068e6305363  lib/assert.cyr
 61c67b1412ccde920c02ecc3112c0dd27ce1b749201b2e7f6e0a03c23b1b7446  lib/bench.cyr
 ca93499db0defde616415b0d954a7b3e61bf90fa354f1388fd18836712c06e76  lib/chrono.cyr
 60f616c687f93b0430f91efdc59c5dc5af56f76de4d0ebddda9bf40690983894  lib/cpuid.cyr
+ca319f12be9c9091d9e6f711d234ca69b40fc3f7e7d06bbd95f44158bd796985  lib/dravya.cyr
 45fc153273a88a03bcf6e7f76454904871ddbc007971a6dd183bb66b686c85e2  lib/float_text.cyr
 143f3e4d393cd040898c91e92178fbb8588400ab89ac97573264cf9018f2b869  lib/fmt.cyr
 6077a8c1cc5cec69d0680703986af142d3d1a5bec9674481288615a2c0616d87  lib/fnptr.cyr

@@ -33,7 +33,7 @@ part_hygiene() {
         || bad "src/model.cyr and [lib.model] differ"
     # The kernels are what the script writes (ADR 0026).
     if have python3 && have as && have objdump; then
-        python3 scripts/fours.py --check || bad "src/fours.cyr"
+        python3 scripts/fours.py --check || bad "src/fours.cyr or src/more.cyr"
     else
         echo "SKIPPED: the kernels weren't written anew, for want of python3 or binutils"
     fi
@@ -41,8 +41,8 @@ part_hygiene() {
     # The examples use the bundle, as a user gets it, and print what is written beside them.
     for f in docs/examples/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
-        # Those that take the second bundle get hisab and katachi in front of it, and the flag its wind from pavan.
-        cyrius build --features model,wind "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
+        # Those that take the second bundle get hisab, katachi and dravya in front of it, and the flag its wind from pavan.
+        cyrius build --features model,wind,stuff "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
         ! grep 'warning:' "$OUT/example.log" || bad "warnings in $f"
         "$OUT/example" | diff - "${f%.cyr}.out" || bad "$f prints something else"
     done
@@ -118,7 +118,7 @@ part_fuzz() {
 
 PARTS=("$@")
 [ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe plain fuzz)
-cyrius deps --features model,wind > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+cyrius deps --features model,wind,stuff > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }

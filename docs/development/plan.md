@@ -96,7 +96,7 @@ one that lost it: then the middle frame of the run with 8 took 71 ms in place of
 | Which triangles share an edge, for bending | hisab `halfedge_from_triangles` | M1 |
 | A second calculation to compare with | hisab's sparse matrices (`csr_*`) and solvers (`solve_gmres_checked`, `solve_bicgstab_checked`, conjugate gradients) | not used: too slow for a cloth ([ADR 0013](../adr/0013-a-solver-of-its-own.md)). The tests have a full system, and D12 a direct solver |
 | Angles, logarithms | ganita, correctly rounded | outside the inner loop |
-| Stiffness of a solid from its two moduli, stretching of rubber | dravya `dravya_shear_modulus`, `dravya_lame_lambda`, `dravya_neo_hookean_*` | M4 |
+| What a solid is made of | dravya's materials: density, Young's modulus, Poisson's ratio (`tawami_from_dravya`). Its `dravya_neo_hookean_*` for the test only, as the law is needed for each cube in each small step | M4 |
 | Filling a shape | — | nothing is needed: M4 lays a lattice of cubes over the shape ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)) |
 
 ---
@@ -270,7 +270,7 @@ To be cited in the code. Titles, authors and years were looked up on 2026-12-28;
 | Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 ([PDF](https://www.cs.ubc.ca/~rbridson/docs/cloth2002.pdf)) |
 | Measured fabrics | Wang, O'Brien and Ramamoorthi, *Data-Driven Elastic Models for Cloth: Modeling and Measurement*, SIGGRAPH 2011 ([page](https://wanghmin.github.io/publication/wang-2011-dde)) |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 ([record](https://hal.archives-ouvertes.fr/hal-03217459v2)) |
-| Soft solids | Macklin and Müller, *A Constraint-based Formulation of Stable Neo-Hookean Materials*, MIG 2021 ([PDF](https://matthias-research.github.io/pages/publications/neohookean.pdf)) |
+| Soft solids | Macklin and Müller, *A Constraint-based Formulation of Stable Neo-Hookean Materials*, MIG 2021 ([PDF](https://matthias-research.github.io/pages/publications/neohookean.pdf)). In the end it was done another way ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md)) |
 | Snow | Stomakhin, Schroeder, Chai, Teran and Selle, *A Material Point Method for Snow Simulation*, ACM Transactions on Graphics 32(4), 2013 ([PDF](https://www.math.ucdavis.edu/~jteran/papers/SSCTS13.pdf)) |
 | Sand | Klár and others, *Drucker-Prager Elastoplasticity for Sand Animation*, ACM Transactions on Graphics 35(4), 2016 ([PDF](https://math.ucdavis.edu/~jteran/papers/KGPSJT16.pdf)) |
 | Transfers | Hu and others, *A Moving Least Squares Material Point Method with Displacement Discontinuity and Two-Way Rigid Body Coupling*, ACM Transactions on Graphics 37(4), 2018 ([PDF](https://par.nsf.gov/servlets/purl/10088895)) |

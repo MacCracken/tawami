@@ -4,19 +4,7 @@
 include "src/lib.cyr"
 include "tests/random.cyr"
 include "tests/shapes.cyr"
-
-# A lump of random size and form, turned and moved at random. It bulges and dents, but never goes through itself, as
-# each corner is seen from its middle.
-fn random_lump(s: *TawamiShape): f64 {
-    var far: f64[400];
-    var size: f64 = 0.001;
-    for (var i = below(5); i > 0; i = i - 1) { size = size * 10.0; }
-    var rough: f64 = 0.1 * f64_from(below(8));
-    for (var i = 0; i < 400; i = i + 1) { far[i] = size * (1.0 + rough * part()); }
-    add_ball(s, 3 + below(20), 1 + below(12), &far);
-    turn(s, 3.0 * part(), 3.0 * part(), 3.0 * part(), size * part(), size * part(), size * part());
-    return size;
-}
+include "tests/lumps.cyr"
 
 # The harness.
 fn main() {
@@ -30,7 +18,7 @@ fn main() {
         tawami_init(&w);
         for (var i = below(3); i > 0; i = i - 1) { tawami_point(&w, part(), part(), part(), 1.0); }
         var had = tawami_points(&w);
-        var solid = tawami_solid(&w, s, size * (0.1 + 0.4 * (1.0 + part())), 1000.0);
+        var solid = tawami_solid(&w, s, size * (0.1 + 0.4 * (1.0 + part())), stuff());
         if (solid != had || tawami_error(&w) != TAWAMI_ERR_NONE) { broken("a lump was refused", turn); }
         var own: f64[11];
         var filled: f64[11];
@@ -73,7 +61,7 @@ fn main() {
         if (kind == 2) { much = odd(); }
         if (kind == 3) { s.triangles = s.triangles - 1 - below(3); }
         if (kind == 4) { s.corners = below(s.corners); }
-        solid = tawami_solid(&w, s, much, 1000.0);
+        solid = tawami_solid(&w, s, much, stuff());
         # A corner may have become another one, and the shape be whole still. Otherwise nothing has been added.
         var none = tawami_error(&w) != TAWAMI_ERR_NONE && tawami_points(&w) == 0;
         if (solid < 0 && none == 0) { broken("half a solid", turn); }

@@ -1,0 +1,27 @@
+# dravya.cyr — what a soft solid is made of, from the materials of dravya: density, Young's modulus and Poisson's ratio,
+# each of which has its source there.
+#
+# `material` is a *DravyaMaterial of dravya 2.2.0; no type here says so, because then the second bundle wouldn't compile
+# without dravya, as with katachi (ADR 0016). tests/dravya.tcyr checks that its numbers are where they are read here.
+
+const _TAWAMI_DRAVYA_YOUNG = 3;                      # the words of a DravyaMaterial
+const _TAWAMI_DRAVYA_POISSON = 4;
+const _TAWAMI_DRAVYA_DENSITY = 7;
+
+# Fills `stuff` with the numbers of a material, such as the one that dravya_material_rubber makes. TAWAMI_ERR_STUFF, and
+# `stuff` as it was, when a solid can't be made of it: when its Poisson's ratio is below 0 or above 0.49999.
+#
+# A stiff one wants many small steps: tawami_steps_wanted says how many, and for steel no number is enough.
+#must_use
+fn tawami_from_dravya(stuff: *TawamiStuff, material): i64 {
+    var its: *f64 = _tawami_f64s(material);
+    var s: TawamiStuff;
+    s.density = its[_TAWAMI_DRAVYA_DENSITY];
+    s.young = its[_TAWAMI_DRAVYA_YOUNG];
+    s.poisson = its[_TAWAMI_DRAVYA_POISSON];
+    if (_tawami_stuff_fits(&s) == 0) { return TAWAMI_ERR_STUFF; }
+    stuff.density = s.density;
+    stuff.young = s.young;
+    stuff.poisson = s.poisson;
+    return TAWAMI_ERR_NONE;
+}

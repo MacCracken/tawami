@@ -1,0 +1,49 @@
+# sleepers.cyr — what the suites about sleep have in common: a cloth, who sleeps, and whether anything moved.
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A cotton cloth of m × n meshes of 3 cm with its first corner at (x, y, z), lying flat. Its first point.
+fn sheet(w: *TawamiWorld, x: f64, y: f64, z: f64, m, n): i64 {
+    var f: TawamiFabric;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    cotton(&f);
+    set(&c, x, y, z);
+    set(&s, 0.03 * f64_from(m), 0.0, 0.0);
+    set(&d, 0.0, 0.0, 0.03 * f64_from(n));
+    return tawami_cloth(w, &c, &s, &d, m, n, &f);
+}
+
+# How many of the `count` points from `first` on sleep.
+fn sleepers(w: *TawamiWorld, first, count): i64 {
+    var many = 0;
+    for (var i = first; i < first + count; i = i + 1) { many = many + tawami_asleep(w, i); }
+    return many;
+}
+
+# The bits of the places of `count` points, in one word.
+fn bits(w: *TawamiWorld, first, count): i64 {
+    var sum = 0;
+    for (var i = first; i < first + count; i = i + 1) {
+        var p = _tawami_row(_tawami_place(w), i) + 0;
+        for (var k = 0; k < 24; k = k + 8) { sum = ((sum << 5) ^ (sum >> 3)) + load64(p + k); }
+    }
+    return sum;
+}
+
+# Frames until point `id` sleeps, or wakes when `until` is 0: at most 2000.
+fn frames_until(w: *TawamiWorld, id, until): i64 {
+    var n = 0;
+    while (n < 2000 && tawami_asleep(w, id) != until) {
+        tawami_frame(w);
+        n = n + 1;
+    }
+    return n;
+}

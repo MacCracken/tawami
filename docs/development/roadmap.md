@@ -71,8 +71,9 @@ source.
 *Done when* a rubber block that is pressed and one that hangs agree with their formulas, and the shape's surface follows.
 
 - [x] **4.0 Nothing dips in** (2026-12-29), added by the maintainer after 0.2.0: threads and faces get no deeper than 0.01 mm into a body, at any speed ([ADR 0027](../adr/0027-nothing-dips-in.md)). In 14 of 1,706 random worlds they were 0.1 to 2.5 mm deep.
-- [x] **4.1 A lattice in any closed shape** (2026-12-29), and the surface goes along: `tawami_solid`, `tawami_solid_put`, `tawami_solid_surface`; from a katachi part and back. Cubes in place of tetrahedra, after a trial ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). What is filled of each cube is exact, and so are the mass and its middle. Nothing holds the points together yet; that is 4.2.
-- [ ] **4.2 Rubber's law**, with dravya's numbers, and an example.
+- [x] **4.1 A lattice in any closed shape** (2026-12-29), and the surface goes along: `tawami_solid`, `tawami_solid_put`, `tawami_solid_surface`; from a katachi part and back. Cubes in place of tetrahedra, after a trial ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). What is filled of each cube is exact, and so are the mass and its middle.
+- [x] **4.2 Rubber's law** (2026-12-29), for foam, jelly and rubber ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md), [guide](../guides/soft-solids.md)), with dravya's numbers (`tawami_from_dravya`), and an example, a cord that carries twenty kilograms. A block that is pressed and one that hangs agree with their formulas, and the shape's surface follows. Beyond the plan: kernels for cubes, a
+      rule for the number of small steps ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)), and 1,200 scrambled blocks, to see which find back.
 - [ ] **4.3 Solids in contact** with bodies, cloth and each other.
 - [ ] **Release 0.3.0**
 

@@ -1,5 +1,5 @@
 # model.cyr — the modules of the second bundle, tawami-model, in the order of [lib.model] in cyrius.cyml: those of the
-# first and five more. The last one calls katachi, so what includes this file has hisab and katachi in front of it.
+# first and six more. src/katachi.cyr calls katachi, so what includes this file has hisab and katachi in front of it.
 # Suites that don't need it include the others by name.
 
 include "src/lib.cyr"
@@ -9,3 +9,4 @@ include "src/prop.cyr"
 include "src/stiff.cyr"
 include "src/still.cyr"
 include "src/katachi.cyr"
+include "src/dravya.cyr"

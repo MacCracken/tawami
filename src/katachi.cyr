@@ -281,9 +281,9 @@ fn _tawami_part_corner(m, part, f, k): i64 {
 }
 
 # Adds a soft solid that has the form of part `part` of model `m`, where that is: the number of its first point, or -1
-# with an error. size and density as in tawami_solid. The part has to be closed, as katachi's own check has it. Its
+# with an error. size and stuff as in tawami_solid. The part has to be closed, as katachi's own check has it. Its
 # corners are the solid's corners, in the same order.
-fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, density: f64): i64 {
+fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, stuff: *TawamiStuff): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { _tawami_fail(w, TAWAMI_ERR_SHAPE); return -1; }
     var corners = _tawami_part_word(m, part, 2);
@@ -312,7 +312,7 @@ fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, density: f64): i64 {
             t = t + 3;
         }
     }
-    var first = tawami_solid(w, &s, size, density);
+    var first = tawami_solid(w, &s, size, stuff);
     fl_free(desk);
     return first;
 }

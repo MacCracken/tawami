@@ -11,9 +11,14 @@
 # mesh, an eighth. Lengths have to be seen first: tawami_too_long is taken from the last small step, and goes with h².
 # So ask again when the world has moved for a while.
 #
+# The cubes of a solid are treated as too soft as well, by at most a quarter of h² times how fast one of them, alone,
+# would bring its points back: E·h²/(ρ·l²) of a swing's time, times 0.13 to 0.5, the more, the fewer cubes share a point
+# (note 017).
+#
 # What a spring has learned is there from the start of a small step, along the line that it has then. With a force T
 # between points of mass m that lie l apart, that builds up sideways when T·h²/(m·l) is above 1 (note 011). So where
-# springs have learned, by tawami_settle or tawami_rest, there are at least so many small steps that it is a half.
+# springs have learned, by tawami_settle or tawami_rest, there are at least so many small steps that it is a half. The
+# same goes for what cubes have learned.
 #must_use
 fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     if (!(part > 0.0)) { return 0; }
@@ -50,14 +55,43 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
         var quick: f64 = f64_abs(s.knows) * (a.w + b.w);
         if (far > 0.0 && quick > most * far) { most = quick / far; }
     }
-    _tawami_nap_lift(w, 0);
     long = f64_sqrt(most) / f64_from(w.frames);
     if (long > want) { want = long; }
+    long = _tawami_cubes_want(w, part);
+    if (long > want) { want = long; }
+    _tawami_nap_lift(w, 0);
     if (!(want < 10000.0)) { return 10000; }
     var n = f64_to(want);
     if (f64_from(n) < want) { n = n + 1; }
     if (n < 1) { n = 1; }
     return n;
+}
+
+# How many small steps the cubes of a world want for a mistake of `part` (tawami_steps_wanted), or 0 without cubes.
+fn _tawami_cubes_want(w: *TawamiWorld, part: f64): f64 {
+    var b: *TawamiBuf = _tawami_cubes(w);
+    if (b.len == 0) { return 0.0; }
+    _tawami_cubes_ready(w);                          # how easily they move in a small step as it is now
+    var most: f64 = 0.0;
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c: *TawamiCube = _tawami_as_cubes(b.ptr) + i;
+        var ease: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, ease));
+        var k: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, knows));
+        var easy: f64 = 0.0;
+        var tight: f64 = 0.0;                        # the largest row of what it has learned: no direction has more
+        for (var n = 0; n < 3; n = n + 1) {
+            if (ease[n] > easy) { easy = ease[n]; }
+            var row: f64 = f64_abs(k[n]) + f64_abs(k[3 + (n + 1) % 3]) + f64_abs(k[3 + (n + 2) % 3]);
+            if (row > tight) { tight = row; }
+        }
+        # Young's modulus times the volume, from G and half of λ, times the volume.
+        var young: f64 = c.shear * (6.0 * c.grow + 2.0 * c.shear) / (2.0 * c.grow + c.shear);
+        var off: f64 = 0.25 * young * easy / part;
+        if (off > most) { most = off; }
+        off = 2.0 * tight * easy;
+        if (off > most) { most = off; }
+    }
+    return f64_sqrt(most) * f64_from(w.steps);
 }
 
 # How much too long, as a part of its length, the worst spring was after the last small step: longer (or shorter) than

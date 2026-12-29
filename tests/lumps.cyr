@@ -1,0 +1,25 @@
+# lumps.cyr — random solids for the fuzzers.
+
+# A lump of random size and form, turned and moved at random. It bulges and dents, but never goes through itself, as
+# each corner is seen from its middle.
+fn random_lump(s: *TawamiShape): f64 {
+    var far: f64[400];
+    var size: f64 = 0.001;
+    for (var i = below(5); i > 0; i = i - 1) { size = size * 10.0; }
+    var rough: f64 = 0.1 * f64_from(below(8));
+    for (var i = 0; i < 400; i = i + 1) { far[i] = size * (1.0 + rough * part()); }
+    add_ball(s, 3 + below(20), 1 + below(12), &far);
+    turn(s, 3.0 * part(), 3.0 * part(), 3.0 * part(), size * part(), size * part(), size * part());
+    return size;
+}
+
+# From 100 to 1000 million N/m², with any Poisson's ratio that is allowed.
+fn random_stuff(): *TawamiStuff {
+    var m: *TawamiStuff = stuff_of(20.0 + f64_from(below(3000)));
+    m.young = 100.0;
+    for (var i = below(8); i > 0; i = i - 1) { m.young = 10.0 * m.young; }
+    m.poisson = 0.05 * f64_from(below(10));
+    if (below(4) == 0) { m.poisson = 0.49999; }
+    if (below(4) == 0) { m.poisson = 0.0; }
+    return m;
+}

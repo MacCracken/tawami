@@ -1,0 +1,93 @@
+# nap-others.tcyr — nobody notices that somebody else sleeps, and what wakes goes on from there.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/sleepers.cyr"
+
+# A cloth swings in a world where another one sleeps, and in one where that never does. It doesn't matter to it, by
+# not a single bit, as the two have nothing to do with each other.
+fn test_the_other_goes_on() {
+    test_group("a sleeper changes nothing for others");
+    var sums: i64[2];
+    var slept: i64[2];
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 20);
+        var a: f64[3];
+        var b: f64[3];
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &b, 0.5);
+        set(&a, 2.0, 0.1, 0.1);
+        set(&b, 2.0, 0.3, 0.1);
+        tawami_disc(&w, &a, &b, 0.05, 0.4);
+        var lies = sheet(&w, 0.0, 0.0, 0.0, 14, 14);
+        var swings = sheet(&w, 1.9, 0.5, 0.0, 14, 14);
+        tawami_hold(&w, swings);
+        tawami_hold(&w, swings + 14);
+        if (k == 1) { tawami_sleep(&w, 0.001); }
+        for (var i = 0; i < 150; i = i + 1) { tawami_frame(&w); }
+        sums[k] = bits(&w, swings, 225);
+        slept[k] = sleepers(&w, lies, 225);
+        assert(sleepers(&w, swings, 225) == 0, "one swings");
+        tawami_drop(&w);
+    }
+    assert(slept[0] == 0 && slept[1] == 225, "the other sleeps in the second world");
+    assert(sums[0] == sums[1], "the same bits in both");
+    return 0;
+}
+
+# A cloth over a table, once with sleep and once without, and then both are pushed. What is different in the end is
+# only what the one had still moved while the other slept.
+fn test_it_goes_on() {
+    test_group("what wakes goes on from there");
+    var worlds: TawamiWorld[2];
+    var far: f64 = 0.0;
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: *TawamiWorld = &worlds + k * sizeof(TawamiWorld);
+        tawami_init(w);
+        tawami_rate(w, 60, 20);
+        tawami_drag(w, 6.0);
+        var a: f64[3];
+        var b: f64[3];
+        set(&a, 0.18, 0.0, 0.18);
+        set(&b, 0.18, 0.4, 0.18);
+        tawami_disc(w, &a, &b, 0.12, 0.4);
+        sheet(w, 0.0, 0.402, 0.0, 12, 12);
+        tawami_thick(w, 0, 169, 0.0005);
+        tawami_each_other(w, 0.4);
+        if (k == 1) { tawami_sleep(w, 0.002); }
+        for (var i = 0; i < 480; i = i + 1) { tawami_frame(w); }
+        if (k == 1) {
+            told("points asleep", f64_from(sleepers(w, 0, 169)));
+            assert(sleepers(w, 0, 169) == 169, "it sleeps after eight seconds");
+        }
+        tawami_push(w, 84, 0.0, 0.2, 0.0);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(w); }
+    }
+    var one: *TawamiWorld = &worlds;
+    var two: *TawamiWorld = &worlds + sizeof(TawamiWorld);
+    for (var i = 0; i < 169; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(one), i);
+        far = worse(far, _tawami_between_places(p, _tawami_row(_tawami_place(two), i)));
+    }
+    told("furthest apart, m", far);
+    assert(far < 0.004, "nowhere more than twice what counts as standing still");
+    tawami_drop(one);
+    tawami_drop(two);
+    return 0;
+}
+
+# Runs the suite.
+fn main(): i64 {
+    alloc_init();
+    test_the_other_goes_on();
+    test_it_goes_on();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

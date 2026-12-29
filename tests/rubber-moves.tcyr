@@ -1,0 +1,205 @@
+# rubber-moves.tcyr — solids that move: how fast bars swing and sound runs through them, what a spin loses, how what
+# was crushed finds back to its form, and that solids fall asleep.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/block.cyr"
+
+# How long a bar takes to swing: up and down when it sticks out of a wall, 1.8751²/(2π)·√(EI/ρA)/L² times a second, and
+# to and fro along itself, √(E/ρ)/(2L) times.
+fn test_swings() {
+    test_group("bars that swing");
+    var w: TawamiWorld;
+    block(&w, 0.16, 0.02, 0.02, 0.01, 50000.0, 0.45, 1000.0);
+    tawami_rate(&w, 1000, 2);
+    hold_side(&w, 0.0);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var x: f64 = first_at(&w, i, 0) / 0.16;
+        tawami_push(&w, i, 0.0, 0.02 * x * x, 0.0);
+    }
+    var last = tawami_points(&w) - 5;                # the middle of its free end
+    var times: f64[4];
+    var many = 0;
+    var before: f64 = 0.0;
+    for (var i = 1; i < 2000 && many < 3; i = i + 1) {
+        tawami_frame(&w);
+        var y: f64 = at(&w, last, 1) - 0.01;
+        if (i > 1 && y * before < 0.0) {
+            times[many] = 0.001 * (f64_from(i) - y / (y - before));
+            many = many + 1;
+        }
+        before = y;
+    }
+    var period: f64 = times[2] - times[0];
+    var heavy: f64 = 1000.0 * 0.0004;                # ρ·A, and E·I
+    var stiff: f64 = 50000.0 * 0.02 * 0.02 * 0.02 * 0.02 / 12.0;
+    var beam: f64 = 2.0 * 3.141592653589793 / 3.51601527 * 0.0256 * f64_sqrt(heavy / stiff);
+    told("up and down, s", period);
+    told("  beside a slender beam", period / beam);
+    assert(period > 0.99 * beam && period < 1.03 * beam, "as a beam does that is eight times as long as thick");
+    tawami_drop(&w);
+
+    block(&w, 0.16, 0.01, 0.01, 0.01, 50000.0, 0.3, 1000.0);
+    tawami_rate(&w, 1000, 20);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        tawami_push(&w, i, 0.001 * ganita_f64_cos_cr(3.141592653589793 * first_at(&w, i, 0) / 0.16), 0.0, 0.0);
+    }
+    many = 0;
+    for (var i = 1; i < 200 && many < 3; i = i + 1) {
+        tawami_frame(&w);
+        var x: f64 = at(&w, tawami_points(&w) - 1, 0) - at(&w, 0, 0) - 0.16;
+        if (i > 1 && x * before < 0.0) {
+            times[many] = 0.001 * (f64_from(i) - x / (x - before));
+            many = many + 1;
+        }
+        before = x;
+    }
+    period = times[2] - times[0];
+    var wave: f64 = 2.0 * 0.16 / f64_sqrt(50.0);
+    told("along itself, s", period);
+    told("  beside a wave that runs there and back", period / wave);
+    assert(f64_abs(period / wave - 1.0) < 0.01, "as long as a wave needs there and back");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A lump of jelly that spins, freely. A point goes on straight in a small step, and is pulled back in. So it turns by
+# atan(ω·h), and the way it has come points a little inward for the next step. Together that takes the part (ω·h)² of a
+# spin in each small step. It is the mistake of small steps, and nothing else may change a spin.
+fn test_spins() {
+    test_group("a block that spins");
+    var w: TawamiWorld;
+    block(&w, 0.06, 0.04, 0.04, 0.02, 200000.0, 0.45, 1000.0);
+    tawami_rate(&w, 60, 40);
+    var turning: f64 = 10.0;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        tawami_push(&w, i, -turning * (first_at(&w, i, 1) - 0.02) + 1.0, turning * (first_at(&w, i, 0) - 0.03), 0.0);
+    }
+    var most: f64 = tawami_energy(&w);
+    var spins: f64[2];
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = 0; i < 60 * turn; i = i + 1) {
+            tawami_frame(&w);
+            assert(tawami_energy(&w) < 1.0000001 * most, "it wins no energy");
+        }
+        var spin: f64[3];
+        var push: f64[3];
+        var middle: f64[3];
+        var all: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            spin[k] = 0.0;
+            push[k] = 0.0;
+            middle[k] = 0.0;
+        }
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+            var d: f64[3];
+            for (var k = 0; k < 3; k = k + 1) {
+                d[k] = v[3] * v[k];
+                push[k] = push[k] + d[k];
+                middle[k] = middle[k] + v[3] * p[k];
+            }
+            all = all + v[3];
+            _tawami_add_cross(p, &d, &spin);
+        }
+        for (var k = 0; k < 3; k = k + 1) { middle[k] = -middle[k] / all; }
+        _tawami_add_cross(&middle, &push, &spin);
+        spins[turn] = spin[2];
+        assert(f64_abs(push[0] / all - 1.0) < 0.000000000001, "it goes on as fast as it was thrown");
+    }
+    var lost: f64 = 1.0 - spins[1] / spins[0];
+    told("of its spin it loses in a second", lost);
+    told("  and small steps should take", turning * turning * w.small);
+    assert(f64_abs(lost / (turning * turning * w.small) - 1.0) < 0.08, "no more than the small steps take");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Whatever has been done to a solid, it finds back to its form: from foam to rubber, crushed flat, or with every point
+# somewhere within a cube of its place.
+fn test_comes_back() {
+    test_group("solids that were crushed");
+    for (var kind = 0; kind < 8; kind = kind + 1) {
+        var w: TawamiWorld;
+        var young: f64 = 2000.0;
+        for (var i = kind % 5; i > 0; i = i - 1) { young = 5.0 * young; }
+        var poisson: f64 = 0.0;
+        if (kind % 4 == 1) { poisson = 0.3; }
+        if (kind % 4 == 2) { poisson = 0.45; }
+        if (kind % 4 == 3) { poisson = 0.4997; }
+        block(&w, 0.03, 0.02, 0.02, 0.01, young, poisson, 1000.0);
+        tawami_drag(&w, 2.0);
+        if (kind < 4) {
+            shaken(&w, 0.01);
+        } else {
+            for (var i = 0; i < tawami_points(&w); i = i + 1) {
+                tawami_move(&w, i, at(&w, i, 0), 0.02 * at(&w, i, 1), at(&w, i, 2));
+            }
+        }
+        for (var i = 0; i < 120; i = i + 1) { tawami_frame(&w); }
+        var most: f64 = 0.0;
+        var n = tawami_points(&w);
+        for (var i = 0; i < n; i = i + 1) {
+            var o = (i * 7 + 13) % n;                # how far apart some of its points are
+            var now: f64 = 0.0;
+            var then: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                now = now + (at(&w, i, k) - at(&w, o, k)) * (at(&w, i, k) - at(&w, o, k));
+                then = then + (first_at(&w, i, k) - first_at(&w, o, k)) * (first_at(&w, i, k) - first_at(&w, o, k));
+            }
+            most = worse(most, f64_sqrt(now) - f64_sqrt(then));
+        }
+        told("off its form, after two seconds, m", most);
+        assert(tawami_error(&w) == TAWAMI_ERR_NONE && most < 0.0008, "it is itself again");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A solid sleeps and wakes as one, and the last calculation leaves it where it has settled.
+fn test_sleeps() {
+    test_group("a solid that rests");
+    var w: TawamiWorld;
+    block(&w, 0.04, 0.02, 0.01, 0.01, 50000.0, 0.45, 1000.0);
+    tawami_gravity(&w, 0.0, -9.81, 0.0);
+    hold_side(&w, 0.0);
+    tawami_settle(&w, 8.0);
+    var y: f64 = at(&w, 27, 1);
+    var left: f64 = tawami_rest(&w);
+    told("force that is left, N", left);
+    assert(left >= 0.0 && left < 0.0000001, "it is at rest");
+    assert(at(&w, 27, 1) == y, "and stays where it is");
+    tawami_sleep(&w, 0.001);
+    for (var i = 0; i < 90; i = i + 1) { tawami_frame(&w); }
+    var many = 0;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) { many = many + tawami_asleep(&w, i); }
+    assert_eq(many, 24, "all points that aren't held sleep");
+    tawami_push(&w, 27, 0.0, 1.0, 0.0);
+    tawami_frame(&w);
+    many = 0;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) { many = many + tawami_asleep(&w, i); }
+    assert_eq(many, 0, "and all wake together");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_swings();
+    test_spins();
+    test_comes_back();
+    test_sleeps();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -28,13 +28,15 @@
 - **Phase 3.4 is done**: `tawami_rest` works in packs and on several threads ([ADR 0022](../adr/0022-packs-for-the-last-calculation.md)), and what doesn't move sleeps when the program wants it ([ADR 0023](../adr/0023-what-touches-sleeps-together.md)).
 - **The hottest loops are in machine code** for x86-64 with AVX2, written by a script, with the same bits as the loops in Cyrius ([ADR 0026](../adr/0026-four-at-a-time-in-machine-code.md)).
 - **Phase 4.0 is done**, the first of 0.3.0: threads and faces don't get deeper than 0.01 mm into a body, at any speed ([ADR 0027](../adr/0027-nothing-dips-in.md)).
-- **Phase 4.1 is done**: `tawami_solid` lays a lattice of cubes in any closed shape, also in a part of a katachi model, with the shape's mass in the right places, and its surface goes along ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). Nothing holds a solid together yet.
+- **Phase 4.1 is done**: `tawami_solid` lays a lattice of cubes in any closed shape, also in a part of a katachi model, with the shape's mass in the right places, and its surface goes along ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)).
+- **Phase 4.2 is done**: rubber's law holds a solid together, for foam, jelly and rubber ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md), [guide](../guides/soft-solids.md)), with numbers from dravya if one likes. A block that is pulled, pressed or hangs agrees with its formula. Solids don't touch anything yet.
 - **Known limits**: a cloth that hangs out from between two bodies with 0.1 mm of play or less doesn't come to rest ([note 015](../architecture/015-how-far-a-drape-can-be-foretold.md)). With too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
   In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
   With contact, `tawami_rest` doesn't always get there: of 368 random scenes 352 did (355 in 0.2.0, 352 in 0.1.0), and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes most of a minute for the stool's cloth of 45 × 45 points. When the world moves on
   after it, a cloth on a body creeps by some thousandths of a millimetre in half a second. Light, tight strings need more small steps than others once they have learned, and stiff, fine strips many more ([note 011](../architecture/011-a-known-force-can-build-up.md)). Of 23 cloths on a body with 40 small steps in a frame, one still trembles by 16 thousandths of a millimetre in a second; 18 don't move at all
   ([note 010](../architecture/010-rubbing-needs-a-memory.md)). In a heap or a stack of many layers a few millinewtons are left, and it creeps by up to a tenth of a millimetre in a second; with 80 it is a few thousandths. Cloths that are sewn together by springs without a length push each other apart at the seam. A knot that is pulled very tight may stay pressed flat ([note 013](../architecture/013-one-knot-says-nothing.md)). No part of a cloth shelters another from the wind, the air has no mass, and how often a flag flaps hasn't been compared with a real one ([ADR 0021](../adr/0021-the-air-meets-plates.md)). In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
-- **Next is 4.2**, rubber's law. It waits for the maintainer's word.
+  Stiff solids want many small steps: rubber in cubes of a centimetre 765 in a frame for a mistake of 1 %, jelly 85 ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)). One that is scrambled by more than one and a half of its cubes may stay in a wrong form, and a bar one cube thick twists by itself when it is pulled to more than some 1.2 times its length between two clamps ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md)). `tawami_rest` leaves solids where settling has put them.
+- **Next is 4.3**, solids in contact with bodies, cloth and each other. It waits for the maintainer's word.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
@@ -46,7 +48,7 @@
 
 ## Tests
 
-- 35 suites with 1,363 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 613 numbers, is the same on all of them to
+- 41 suites with 1,584 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 753 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -56,18 +58,21 @@
 - the air: plates and cylinders at all angles, a falling sheet and hanging ropes against their formulas and a calculation by statics (`tests/wind.tcyr`), and pavan's axes and profile (`tests/pavan.tcyr`)
 - the decomposition: against a plain one of a full table, 24 systems with a known solution to 2e-15, the same place to stop in 40, and the same bits in six ways of working (`tests/factor.tcyr`)
 - the search: a block of tiles never claims more than is true in 600 shapes, and in 400 small steps nothing is nearer than the last search says, with all pairs asked (`tests/tiles.tcyr`)
-- sleeping: a pendulum falls asleep between two times that a formula gives, what wakes whom, and a pile presses on the floor with its weight while it sleeps (`tests/nap.tcyr`)
+- sleeping: a pendulum falls asleep between two times that a formula gives, what wakes whom, and a pile presses on the floor with its weight while it sleeps (`tests/nap.tcyr`, `tests/nap-pile.tcyr`, `tests/nap-others.tcyr`)
 - the fabrics: their numbers against the paper's tables, worked out by another program, and a cloth of each in the cantilever test, a pull and a shear (`tests/fabric.tcyr`); a round piece in a drape tester, against the formula of a plate and a real one (`tests/drape-tester.tcyr`)
-- several threads (`tests/threads.tcyr`): every task is done once, what is done at once has no point in common, and five scenes agree in every word with 1, 2, 4, 8 and changing threads, and without kernels
+- several threads (`tests/threads.tcyr`): every task is done once, what is done at once has no point in common, and six scenes agree in every word with 1, 2, 4, 8 and changing threads, and without kernels
 - solids (`tests/solid.tcyr`, `tests/solid-part.tcyr`): what is filled of ten shapes and five parts of models against a formula for pyramids, each cube against a count of 64,000 places in it, and where the surface goes when the points are moved
+- rubber's law (`tests/rubber.tcyr`, `tests/rubber-rest.tcyr`, `tests/rubber-moves.tcyr`): blocks that are pulled, pressed and hang, against their formulas; bars that stick out, a pad between two plates and a twisted bar, against a second calculation in another language (`scripts/probes/solid.py`); every force against the slope of the energy; how fast bars swing and sound runs; spin; and blocks that are flat, inside out or scrambled, which have
+  to find back. Beside dravya's own law for rubber within 0.07 % (`tests/dravya.tcyr`)
 - nothing dips in (`tests/dips.tcyr`): 1,772 threads and faces that are flung at a box, a ball, a disc and a gap, how deep they are by plain formulas in every small step, and the same without kernels
-- the kernels (`tests/fours.tcyr`): contacts, looks and searches with random numbers, with them and without, to the last bit
-- nine fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
+- the kernels (`tests/fours.tcyr`): contacts, looks, searches and cubes with random numbers, with them and without, to the last bit
+- ten fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, of which 2 are not reached, and more would be an error
 - the eighth: 30 random rooms in which cloths and ropes fall asleep, are touched and pushed, and wake (`tests/nap.fcyr`): who hangs together sleeps together, a sleeper doesn't move by a bit, nothing passes through anything, and several threads give the same bits
 - the ninth: 1,500 random lumps that are filled, against the same formula, and as many that are broken, which are refused and leave nothing behind (`tests/solid.fcyr`)
-- eight examples with the output they must print
+- the tenth: 300 random lumps of any stuff that are thrown, crushed and held (`tests/thrown.fcyr`): none gets lost, and with kernels, without them and with several threads they end alike
+- nine examples with the output they must print
 - four examples on an emulated processor without AVX2 (qemu)
 - `bash scripts/gates.sh` runs all of it in some three minutes
 
@@ -97,7 +102,7 @@ What could still help:
 - **NEON for aarch64**, which the same script could write.
 - **Fewer small steps where little happens.** It would change what comes out, and needs a rule with a stated mistake.
 
-A lattice of 7,600 cubes in a ring with 1,536 corners is laid in 20 ms, and where its surface is takes 0.16 ms.
+A lattice of 7,600 cubes in a ring with 1,536 corners is laid in 23 ms, and where its surface is takes 0.3 ms. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight, and one of 64 cubes 0.18 ms. Without kernels the first takes 41 ms.
 
 A world of 1,024 points that sleep takes 3 µs for a frame.
 
@@ -121,7 +126,8 @@ The same cloth of 32 × 32 becomes a part of a model, with a thickness, in 3.2 m
 
 - stdlib — see `cyrius.cyml`
 - For `tawami_to_katachi` only, and so optional (feature `model`): katachi 0.1.0, and hisab 3.6.0 with it.
-- For a suite and an example only (feature `wind`): pavan 2.1.1. From 0.3.0: dravya 2.2.0
+- For `tawami_from_dravya` only, which reads three numbers of a material (feature `stuff`): dravya 2.2.0
+- For a suite and an example only (feature `wind`): pavan 2.1.1
 
 ## Users
 

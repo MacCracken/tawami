@@ -25,7 +25,7 @@ In a flat pad that sticks to two plates, tetrahedra that each keep their volume 
 
 **A solid is a lattice of cubes, each with eight points.** Cubes, or nearly: a little shorter than asked for, so that whole ones fit the shape along each side.
 
-**A cube follows the law by its mean deformation** (phase 4.2). There are four ways in which it can buckle that this doesn't see: its corners go to and fro by the sign of x·y, y·z, z·x or x·y·z. Each is resisted by itself, with two numbers: 1.6 when the corners move within the plane of the pattern, as in bending, and 0.3 when they move out of it, as in twisting. That
+**A cube follows the law by its mean deformation** (phase 4.2). There are four ways in which it can buckle that this doesn't see: its corners go to and fro by the sign of x·y, y·z, z·x or x·y·z. Each is resisted by itself, with two numbers: 1.6 when the corners move within the plane of the pattern, as in bending, and 0.3 when they move out of it, as in twisting. (The 1.6 is right for rubber. For other stuffs it goes by Poisson's ratio, [ADR 0029](0029-rubbers-law-cube-by-cube.md).) That
 this can be done so that bending comes out right is known since Belytschko and Bindeman (1993); the two numbers are ours, from the trial.
 
 **A shape cuts through its cubes, and each counts with what is filled of it.** For that part the volume, the middle and the moments up to the third degree are worked out exactly, but for rounding: the triangles of the surface are cut along the sides of the cubes, and polynomials are summed over the pieces. No place is ever asked whether it is inside, so there is nothing that could be decided
