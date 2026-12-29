@@ -34,10 +34,10 @@ The middle frame of a run, on a quiet machine with a Ryzen 7 5800H, which has ei
 | one of 64 × 64 in the air | 36.7 | 30.2 | 15.9 | 8.3 | 4.3 |
 | 32 × 32, falling over a round table | 23.2 | 17.1 | 9.7 | 5.9 | 4.8 |
 | 32 × 32 on that table, still swinging, learned | 30.0 | 20.8 | 11.6 | 6.7 | 4.3 |
-| the same, and it touches itself | 85.7 | 37.3 | 20.9 | 12.5 | 10.1 |
-| 32 × 32, falling over the table and touching itself | 121.2 | 52.3 | 27.6 | 15.9 | 11.0 |
+| the same, and it touches itself | 85.7 | 33.3 | 18.2 | 10.5 | 8.8 |
+| 32 × 32, falling over the table and touching itself | 121.2 | 34.9 | 19.1 | 11.5 | 9.2 |
 | two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 44.6 | 25.0 | 14.8 | 11.3 |
-| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 147.0 | 76.6 | 44.9 | 30.0 |
+| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 95.8 | 54.3 | 32.2 | 25.3 |
 
 `tawami_rest`, with 4 to 10 of the 16 hardware threads busy with other work:
 
