@@ -91,6 +91,7 @@ fn test_part() {
     tawami_each_other(&w, 0.4);
     var starts: *TawamiBuf = _tawami_starts(&w);
     var closes: *TawamiBuf = _tawami_closes(&w);
+    assert_eq(_tawami_desks_ready(&w), 1, "desks");
     assert(_tawami_buf_add(starts, 16, 32) != 0 && _tawami_buf_add(closes, 4, sizeof(TawamiClose)) != 0, "room");
     var has = w.fours;
     var list: i64[4];
@@ -118,6 +119,7 @@ fn test_part() {
             memcpy(_tawami_row(_tawami_load(&w), 0), before + 1024, 512);
             memcpy(closes.ptr, before + 1536, 1024);
             w.pressing = 0;
+            _tawami_part_desks(&w, (turn >> 1) & 1);
             _tawami_part_some(&w, &cut + ((turn >> 1) & 1), 0);
             if (way == 0) {
                 memcpy(after, _tawami_row(_tawami_place(&w), 0), 512);

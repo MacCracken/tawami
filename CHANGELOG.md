@@ -30,6 +30,7 @@ Real fabrics, wind, several threads, and sleep. Of the goal for this release, 4 
   itself needs a third fewer instructions for it than with the grid that was there before.
 - The bundles need `thread` and `simd` from the standard library. `cyrius deps` brings them along.
 - `tawami_rest`: a place of a thread or face beside a prop is never deeper in a body than a ten-thousandth of a millimetre. It was up to 0.00002 mm before, and nothing said how deep it may be.
+- The fuzzers' bodies: every second one stands upright now, where many numbers are exactly 0. It showed that threads and faces don't always stay within a tenth of a millimetre, as the tests of 0.1.0 said: the middle of a long, fast thread over an edge or between two bodies was 0.1 to 1.8 mm deep for some frames in 5 of 623 random worlds. 0.1.0 does the same. Points always stay outside.
 - The knot in `tests/knot.tcyr` that has to keep its 3 mm is pulled a little less tight. As it was, 0.1.0 leaves 6 of 24 such knots pressed flat, and the new order 5 ([note 013](docs/architecture/013-one-knot-says-nothing.md)). None goes through itself.
 
 ### Performance

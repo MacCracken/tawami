@@ -215,7 +215,8 @@ fn _tawami_gather_lists(w: *TawamiWorld, tasks, to: *TawamiBuf, size): i64 {
     if (_tawami_buf_room(to, sum, size) == 0) { return 0; }
     n = _tawami_note(w, 0);
     for (var k = 0; k < tasks; k = k + 1) {
-        memcpy(to.ptr + to.len * size, n.list.ptr, n.list.len * size);
+        if ((size & 31) == 0) { _tawami_copy(w, to.ptr + to.len * size, n.list.ptr, n.list.len * size); }
+        else { memcpy(to.ptr + to.len * size, n.list.ptr, n.list.len * size); }
         to.len = to.len + n.list.len;
         n = n + 1;
     }

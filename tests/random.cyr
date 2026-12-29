@@ -76,7 +76,8 @@ fn random_air(w: *TawamiWorld, blows) {
     return 0;
 }
 
-# Some bodies of every kind, with sizes from 0.1 to 1.1.
+# Some bodies of every kind, with sizes from 0.1 to 1.1. Every second one stands upright, along x or y: only there some
+# numbers are exactly 0.
 fn random_bodies(w: *TawamiWorld): i64 {
     for (var i = 1 + below(4); i > 0; i = i - 1) {
         var a: f64[3];
@@ -86,6 +87,10 @@ fn random_bodies(w: *TawamiWorld): i64 {
             a[k] = 1.5 * part();
             b[k] = 0.1 + f64_abs(part());
             c[k] = 0.0;
+        }
+        if (below(2) == 0) {
+            b[below(2)] = 0.0;
+            b[2] = 0.0;
         }
         var k = below(5);
         var size: f64 = 0.1 + f64_abs(part());

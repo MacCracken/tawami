@@ -659,7 +659,7 @@ fn _tawami_stirred_most(w: *TawamiWorld, about, k): i64 {
 # How far the points of the world have moved in this small step at most, not counting what they have in common: two
 # points come nearer to each other by no more than twice that.
 fn _tawami_stirred(w: *TawamiWorld): f64 {
-    _tawami_for_points(w, &_tawami_stirred_all, 0);
+    if (_tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED) == 0) { _tawami_for_points(w, &_tawami_stirred_all, 0); }
     _tawami_mean(w);
     _tawami_for_points(w, &_tawami_stirred_most, 0);
     return _tawami_most_noted(w);
@@ -813,14 +813,15 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
     if (_tawami_buf_room(starts, points, _TAWAMI_ROW) == 0) { return 0; }
     starts.len = points;
     # What may be needed: twice what speed and gravity do in a small step, and a little.
-    _tawami_for_points(w, &_tawami_start_some, 0);
+    if (_tawami_was_ahead(w, _TAWAMI_AHEAD_STARTED) == 0) { _tawami_for_points(w, &_tawami_start_some, 0); }
     _tawami_mean(w);
-    _tawami_for_points(w, &_tawami_rush_most, 0);
     if (w.knows == 1) {
         var sped: *TawamiBuf = _tawami_sped(w);
         if (_tawami_buf_room(sped, points, _TAWAMI_ROW) == 0) { return 0; }
         sped.len = points;
-        _tawami_for_points(w, &_tawami_note_speeds, 0);
+        _tawami_for_points(w, &_tawami_rush_note, 0);
+    } else {
+        _tawami_for_points(w, &_tawami_rush_most, 0);
     }
     var far: f64 = 2.0 * w.small * _tawami_most_noted(w) + 0.00002;
     var list: *TawamiBuf = _tawami_awake(w);
@@ -932,9 +933,15 @@ fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
 # Notes how fast some points are. A job.
 fn _tawami_note_speeds(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_first_of(w, k);
-    memcpy(_tawami_row(_tawami_sped(w), from), _tawami_row(_tawami_speed(w), from),
+    _tawami_copy(w, _tawami_row(_tawami_sped(w), from), _tawami_row(_tawami_speed(w), from),
       (_tawami_first_of(w, k + 1) - from) * _TAWAMI_ROW);
     return 0;
+}
+
+# The same, and how fast the fastest of them is. A job.
+fn _tawami_rush_note(w: *TawamiWorld, about, k): i64 {
+    _tawami_rush_most(w, about, k);
+    return _tawami_note_speeds(w, about, k);
 }
 
 #inline
@@ -1130,6 +1137,42 @@ fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
     return _tawami_ease(w, r, out);
 }
 
+# The same for those of a four that desk[86] has a bit for, with a kernel: desk has how near they are, as the kernel for
+# contacts has left it, and `ease` is the desk of this one.
+fn _tawami_part_ease_four(w: *TawamiWorld, four, desk: *i64, ease: *i64): i64 {
+    for (var k = 0; k < 4; k = k + 1) {
+        var bit = desk[86] >> k;
+        if ((load64(four + 8 * k) & _TAWAMI_AGAIN) != 0) { bit = desk[86]; }           # it does what the first does
+        ease[116 + k] = desk[88 + k];
+        ease[120 + k] = 0 - (bit & 1);
+    }
+    var place: *TawamiBuf = _tawami_place(w);
+    var kind = -1;
+    if (tawami_bodies(w) == 1) {
+        var s: *TawamiBody = _tawami_body_at(w, 0);
+        kind = s.kind;
+    }
+    if (kind < 0) { _tawami_ease_none_fours(four, place.ptr, ease); }
+    elif (kind == _TAWAMI_FLOOR) { _tawami_ease_floor_fours(four, place.ptr, ease); }
+    elif (kind == _TAWAMI_DISC) { _tawami_ease_disc_fours(four, place.ptr, ease); }
+    elif (kind == _TAWAMI_BOX) { _tawami_ease_box_fours(four, place.ptr, ease); }
+    else { _tawami_ease_round_fours(four, place.ptr, ease); }
+    if (ease[127] != 0) { atomic_store(_tawami_eased_at(w), 1); }
+    return 0;
+}
+
+# Prepares that desk in the room at `room`, for a world with one body or none.
+fn _tawami_ease_desk(w: *TawamiWorld, room): *i64 {
+    var desk: *i64 = _tawami_lie_desk(w, room);
+    var was: *TawamiBuf = _tawami_was(w);
+    if (tawami_bodies(w) == 1) { _tawami_lie_body(w, 0, desk); }
+    _tawami_put_four(desk, 28, _tawami_creep() * w.small);
+    desk[124] = _tawami_close_at(w, 0);
+    desk[125] = was.ptr;
+    if (tawami_bodies(w) == 1) { desk[126] = _tawami_felt(w, 0, 0); }
+    return desk;
+}
+
 # Prepares the desk of the kernels for contacts in the room at `room`.
 fn _tawami_close_desk(w: *TawamiWorld, room): *i64 {
     var words: *i64 = _tawami_desk_at(room);
@@ -1175,7 +1218,16 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
         pressing = _tawami_part_ones(w, from, end, last);
     } else {
         var room: i64[_TAWAMI_DESK + 8];
-        var desk: *i64 = _tawami_close_desk(w, &room);
+        var other: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = 0;
+        var ease: *i64 = 0;
+        if (_tawami_turn_alone(about) == 1) {        # _tawami_part has laid both
+            desk = _tawami_desk_at(_tawami_desk_room(w, _TAWAMI_DESK_CLOSE));
+            ease = _tawami_desk_at(_tawami_desk_room(w, _TAWAMI_DESK_EASE));
+            desk[84] = 0;
+        } else {
+            desk = _tawami_close_desk(w, &room);
+        }
         var lows: *f64 = _tawami_f64s(desk + 88);
         var place: *TawamiBuf = _tawami_place(w);
         var base = desk[81];
@@ -1192,9 +1244,14 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
                 else { at = _tawami_part_point_first(from, place.ptr, desk); }
             }
             if (desk[86] != 0) {
-                for (var i = 0; i < 4; i = i + 1) {
-                    if (((desk[86] >> i) & 1) == 0) { continue; }
-                    _tawami_part_ease(w, _tawami_as_closes(base + load64(at - 32 + 8 * i)), lows[i]);
+                if (tawami_bodies(w) < 2) {
+                    if (ease == 0) { ease = _tawami_ease_desk(w, &other); }
+                    _tawami_part_ease_four(w, at - 32, desk, ease);
+                } else {
+                    for (var i = 0; i < 4; i = i + 1) {
+                        if (((desk[86] >> i) & 1) == 0) { continue; }
+                        _tawami_part_ease(w, _tawami_as_closes(base + load64(at - 32 + 8 * i)), lows[i]);
+                    }
                 }
             } elif (at == from) {                    # not one for the kernel
                 pressing = pressing + _tawami_part_ones(w, from, from + 32, last);
@@ -1208,10 +1265,19 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
+# Lays the desks for that of the thread that calls (src/plan.cyr).
+fn _tawami_part_desks(w: *TawamiWorld, last): i64 {
+    if (w.fours == 0) { return 0; }
+    _tawami_close_desk(w, _tawami_desk_room(w, _TAWAMI_DESK_CLOSE));
+    if (last == 1 && tawami_bodies(w) < 2) { _tawami_ease_desk(w, _tawami_desk_room(w, _TAWAMI_DESK_EASE)); }
+    return 0;
+}
+
 # Every pair that is near stops the other's points: how many press. `last` as in _tawami_skin. The second time it goes
 # back the way it came (note 009).
 fn _tawami_part(w: *TawamiWorld, last): i64 {
     w.pressing = 0;
+    _tawami_part_desks(w, last);
     _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_part_some, last, last, 1);
     return w.pressing;
 }
@@ -1497,7 +1563,8 @@ fn _tawami_apart_again(w: *TawamiWorld): i64 {
     if (found > 0 && _tawami_stop_all(w) == 0) { return 0; }
     var list: *TawamiBuf = _tawami_awake(w);
     _tawami_do(w, &_tawami_note_slips, 0, _tawami_tasks(list.len, _TAWAMI_SOME));
-    var most: f64 = _tawami_stirred(w);
+    # Nobody has moved since that was asked last.
+    var most: f64 = w.quick;
     w.gone = w.gone + most;
     w.room = w.room - 2.0 * most;
     w.path_x = w.path_x + w.mean_x;

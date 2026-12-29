@@ -19,13 +19,13 @@ The work itself is slow. The compiler keeps every number in memory between two o
 
 **Rules and contacts stand in fours that have no point in common** (`_tawami_in_fours`, `_tawami_sort_out`). In a strip each comes after all that it depends on, so it is as if they were done one by one in the old order. In a seam they go by colors: as they were made, each waited for the one before it. Where a four isn't full, its first one stands in for the missing ones, and does the same twice.
 
-**A round, or a loop over all points, is handed out only when it is long enough.** With kernels the most of them take less time than waking somebody up for them.
+**Less waiting, as the work between two waits is so much less now.** A round of contacts is handed to other threads only when it has more than some fours. Two loops over all points that follow each other are one job. The desk on which a kernel finds its numbers stays laid for a whole pass. A search notes each pair in 32 bytes, and writes the record of 256 once, at its place.
 
 ## Consequences
 
 - **Positive** — A frame takes a fifth to a third of the instructions that it took, and with one thread a third of the time ([speed](../development/state.md#speed)). It counts most where a game has only one or two cores for cloth.
-- **Positive** — The bits are those of the loops in Cyrius: in 80,000 fours of random contacts, 60 searches, and 1,230 random worlds that the fuzzers move both ways. In one strip, without rounds, ten scenes still have the bits of 0.1.0.
-- **Negative** — `src/fours.cyr` is most of a megabyte of numbers, 67 kernels of about 2,200 bytes, and a program with tawami grows by 150 KB. A kernel can't be debugged in Cyrius.
+- **Positive** — The bits are those of the loops in Cyrius: in 80,000 fours of random contacts, 60 searches, and 1,230 random worlds that the fuzzers move both ways. A processor without AVX2 comes to the same as well: the gate has one in qemu, and a Celeron with Windows was tried. In one strip, without rounds, ten scenes still have the bits of 0.1.0.
+- **Negative** — `src/fours.cyr` is 1.1 MB of numbers for 73 kernels, 160 KB of machine code, by which a program with tawami grows. A kernel can't be debugged in Cyrius.
 - **Negative** — A kernel knows where the fields of a record are. Whoever changes `TawamiSpring`, `TawamiBend`, `TawamiTwist`, `TawamiPatch`, `TawamiPair`, `TawamiHold`, `TawamiClose`, `TawamiLow` or `TawamiTile` changes `scripts/fours.py` as well ([note 016](../architecture/016-what-a-kernel-counts-on.md)).
 - **Negative** — aarch64 gains nothing yet. The same script could write NEON for it, two numbers at a time.
 - **Negative** — The rules of a seam stand in another order, and that costs a little: a cloth of 32 × 32 points that hangs by its edge is 1.70 mm from its exact place while it hasn't learned, and was 1.59. How much too long its threads are is the same, 17.0 parts in a thousand and 17.1. In wrinkles there is no difference to be seen.

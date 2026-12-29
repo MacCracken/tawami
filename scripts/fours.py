@@ -46,6 +46,8 @@ class Kernel:
     SAVE, SPILL = 0, 0                     # set in layout()
 
     def __init__(self, name, args, numbers=(), words=()):
+        """numbers and words: what lies on the desk, in this order. All that the caller keeps there has to be among
+        them, whether the kernel reads it or not: behind them it puts things aside."""
         self.name, self.args, self.numbers, self.words = name, args, numbers, words
         self.nodes, self.seen = [], {}
         self.slots = {}
@@ -252,7 +254,8 @@ def written(k):
         if windows: out.append('    #ifdef CYRIUS_TARGET_WIN')
         out.append('    asm {')
         all = [f'0x{x.upper()};' for b, _ in rows for x in b]
-        for n in range(0, len(all), 18): out.append('        ' + ' '.join(all[n:n + 18]))
+        # Without spaces, as cyrius distlib takes a file of a megabyte and not more.
+        for n in range(0, len(all), 22): out.append('        ' + ''.join(all[n:n + 22]))
         out.append('    }')
         if windows: out.append('    #endif')
     out += ['    #endif', '    return left;', '}']
@@ -1442,6 +1445,61 @@ then `to`.""", ('zero', 'learn'), step=192)
     return k.finish()
 
 
+def ease(shape):
+    """Four contacts whose parts are too near from the beginning of the small step."""
+    numbers = LIE + ('creep', 'lows', 'wanted')
+    k = Lows.__new__(Lows)
+    Kernel.__init__(k, f'_tawami_ease_{shape}_fours', ('rsi', 'rdi', 'rdx'), numbers, ('closes', 'was', 'felts', 'eased'))
+    k.names, k.back, k.shape = ('from', 'places', 'desk'), False, shape
+    near = {'none': 'no body', 'floor': 'a floor', 'disc': 'a disc', 'box': 'a box', 'round': 'a ball or a capsule'}[shape]
+    k.about = f"""
+_tawami_part_ease for one four of contacts in a list, in a world with {near} in it. desk: as for _tawami_lie_all with
+that body, then how far one is moved at most, how much each is too near, below 0, and which of them are meant, as masks.
+`eased`: whether one was moved."""
+    for n in numbers: setattr(k, 'b_' + n if n in BODY else n, k.number(n))
+    k.middle = [k.b_x, k.b_y, k.b_z]
+    k.a, k.b, k.c = ([getattr(k, f'b_{d}{i}') for i in 'xyz'] for d in 'abc')
+    for i, r in enumerate(RECORDS):
+        k.raw(f'mov {r}, [rsi+{8 * i}]')
+        k.raw(f'and {r}, -2')
+        k.raw(f'add {r}, {k.word("closes")}')
+    parts = [k.fields(64)[3]]
+    *more, nx = k.fields(96)
+    parts += more
+    n = [nx] + k.fields(128)[:2]
+    up = k.negative(k.lows)
+    out = k.pick(k.creep > up, up, k.creep)
+    p = [k.rows(24 + 8 * i) for i in range(4)]
+    k.raw(f'mov rcx, {k.word("was")}')
+    q = [k.rows(24 + 8 * i, 'rcx') for i in range(4)]
+    f = None
+    if shape != 'none':
+        k.raw(f'mov rcx, {k.word("felts")}')
+        f = [k.rows(24 + 8 * i, 'rcx') for i in range(4)]
+    gives, light = [], k.zero
+    for i in range(4):
+        g = parts[i] * p[i][3]
+        if f: g = k.without(g, (f[i][3] - q[i][3] < out) & (parts[i] * k.dot(f[i], n) < k.zero))
+        gives.append(g)
+        light = light + parts[i] * g
+    good = k.wanted & (light > k.zero)
+    k.node('vmovmskpd eax, {1}', [good])
+    k.raw(f'mov {k.word("eased")}, rax')
+    for i in range(4):
+        moves = good & k.differs(gives[i], k.zero)
+        go = out * gives[i] / light
+        way = [go * x for x in n]
+        k.put_rows(24 + 8 * i, [k.pick(moves, p[i][j] + way[j], p[i][j]) for j in range(3)] + [p[i][3]])
+        there = [k.pick(moves, q[i][j] + way[j], q[i][j]) for j in range(3)]
+        k.raw(f'mov rcx, {k.word("was")}')
+        k.put_rows(24 + 8 * i, there + [q[i][3]], 'rcx')
+        if f:
+            m, gap = k.gap(there)
+            k.raw(f'mov rcx, {k.word("felts")}')
+            k.put_rows(24 + 8 * i, [k.pick(moves, m[j], f[i][j]) for j in range(3)] + [k.pick(moves, gap, f[i][3])], 'rcx')
+    return k
+
+
 HOLD = LIE + ('hh', 'per', 'hair', 'rub', 'tenth', 'nines', 'small', 'level')
 
 
@@ -1470,7 +1528,8 @@ class Holds(Lows):
     """A loop over fours of holds at one body, as TawamiHold has them. A thread is a face with its last corner at its first,
     which has no part in it. That corner is written first, and what is written after it counts."""
     def __init__(self, name, about, shape):
-        Kernel.__init__(self, name, ('rsi', 'rdi', 'rdx'), HOLD, ('to', 'holds', 'was', 'lows', 'speeds', 'out', 'mask'))
+        Kernel.__init__(self, name, ('rsi', 'rdi', 'rdx'), HOLD,
+                        ('to', 'holds', 'was', 'lows', 'speeds', 'out', 'mask', 'kind', 'body'))
         self.names, self.about, self.back, self.shape = ('from', 'places', 'desk'), about, False, shape
         for n in HOLD: setattr(self, 'b_' + n if n in BODY else n, self.number(n))
         self.middle = [self.b_x, self.b_y, self.b_z]
@@ -1801,6 +1860,34 @@ Puts each f64 from `from` to `to` on a desk four times, one after the other.""",
         jmp 1b""", 0)
 
 
+def copy():
+    return by_hand('_tawami_copy_fours', """
+Copies the words from `from` to `end`, a multiple of four of them, to `to`.""", ('from', 'to', 'end'), """
+        1:
+        lea rax, [rsi+128]
+        cmp rax, rdx
+        ja 2f
+        vmovupd ymm0, [rsi]
+        vmovupd ymm1, [rsi+32]
+        vmovupd ymm2, [rsi+64]
+        vmovupd ymm3, [rsi+96]
+        vmovupd [rdi], ymm0
+        vmovupd [rdi+32], ymm1
+        vmovupd [rdi+64], ymm2
+        vmovupd [rdi+96], ymm3
+        mov rsi, rax
+        add rdi, 128
+        jmp 1b
+        2:
+        cmp rsi, rdx
+        jae 9f
+        vmovupd ymm0, [rsi]
+        vmovupd [rdi], ymm0
+        add rsi, 32
+        add rdi, 32
+        jmp 2b""", 0)
+
+
 def tile_near():
     return by_hand('_tawami_tile_near_fours', """
 Which of the boxes after one, itself among them, are within `wide` of it, in the order in which they begin: how many places
@@ -1914,11 +2001,12 @@ one at `from`. desk: most, four times, `to`, `out`, and that number.""",
 KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
-           lambda: look(0), lambda: look(1), lambda: near(0), lambda: near(1), ask, short, spread, tile_near, scan, broken) + tuple(
+           lambda: look(0), lambda: look(1), lambda: near(0), lambda: near(1), ask, short, spread, copy, tile_near, scan, broken) + tuple(
     (lambda s=s, f=f, n=n: lie(s, f, n)) for s in ('disc', 'round', 'box') for f in (0, 1) for n in (0, 1)) + tuple(
     (lambda s=s, n=n: hold(s, n)) for s in ('disc', 'round', 'box') for n in (0, 1)) + tuple(
     (lambda s=s: hold_again(s)) for s in ('disc', 'round', 'box')) + tuple(
     (lambda s=s: feel(s)) for s in ('floor', 'disc', 'round', 'box')) + (
+    lambda: ease('none'), lambda: ease('floor'), lambda: ease('disc'), lambda: ease('round'), lambda: ease('box'),
     fall, speed_up, start, stirred_all, rush, stirred_most, surprise, come, unmark, touch_again, touch_free, touch_learn)
 
 HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine code for processors with AVX2 (ADR 0026).

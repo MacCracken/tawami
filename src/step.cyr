@@ -12,18 +12,9 @@
 # How many points one task has at least.
 const _TAWAMI_FEW = 128;
 
-# Up to how many points all of them are done by the caller where there are kernels: that takes a microsecond or two, and
-# to wake others for it as long.
-const _TAWAMI_LIGHT = 4096;
-
 # Does job(w, about, task) for all points: the task's points begin at _tawami_first_of(w, task).
 fn _tawami_for_points(w: *TawamiWorld, job, about): i64 {
-    var tasks = _tawami_tasks(tawami_points(w), _TAWAMI_FEW);
-    if (w.fours == 1 && tawami_points(w) <= _TAWAMI_LIGHT) {
-        for (var k = 0; k < tasks; k = k + 1) { fncall3(job, w, about, k); }
-        return 0;
-    }
-    return _tawami_do(w, job, about, tasks);
+    return _tawami_do(w, job, about, _tawami_tasks(tawami_points(w), _TAWAMI_FEW));
 }
 
 # The first point of a task.
@@ -218,6 +209,44 @@ fn _tawami_unmark(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
+# Two jobs over all points that come one after the other are one while nobody sleeps: that is one wait less, and what
+# the first has touched is still at hand. They leave a note in w.ahead that the second is done.
+const _TAWAMI_AHEAD_UNMARKED = 1;
+const _TAWAMI_AHEAD_STARTED = 2;
+const _TAWAMI_AHEAD_STIRRED = 4;
+const _TAWAMI_AHEAD_FELT = 8;
+
+fn _tawami_fall_unmark(w: *TawamiWorld, about, k): i64 {
+    _tawami_fall(w, about, k);
+    return _tawami_unmark(w, about, k);
+}
+fn _tawami_remember_start(w: *TawamiWorld, about, k): i64 {
+    _tawami_touch_remember(w, about, k);
+    return _tawami_start_some(w, about, k);
+}
+fn _tawami_touch_stir(w: *TawamiWorld, about, k): i64 {
+    _tawami_touch(w, about, k);
+    return _tawami_stirred_all(w, about, k);
+}
+fn _tawami_speed_feel(w: *TawamiWorld, about, k): i64 {
+    _tawami_speed_up(w, about, k);
+    return _tawami_feel_some(w, about, k);
+}
+
+# Does `both`, which leaves the note `bit`, or only the first of the two, `one`.
+fn _tawami_for_two(w: *TawamiWorld, one, both, bit, can): i64 {
+    if (can == 0 || w.nappers > 0) { return _tawami_for_awake(w, one, 0); }
+    w.ahead = w.ahead | bit;
+    return _tawami_for_points(w, both, 0);
+}
+
+# 1 when the job that leaves the note `bit` is done already. The note is gone then.
+fn _tawami_was_ahead(w: *TawamiWorld, bit): i64 {
+    if ((w.ahead & bit) == 0) { return 0; }
+    w.ahead = w.ahead - bit;
+    return 1;
+}
+
 # How fast points have become, w.keep of which is left by the drag. A job.
 fn _tawami_speed_up(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_first_of(w, k);
@@ -275,6 +304,12 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (_tawami_desks_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    w.ahead = 0;
+    var starts: *TawamiBuf = _tawami_starts(w);
+    if (w.each == 1 && _tawami_buf_room(starts, tawami_points(w), _TAWAMI_ROW) == 0) {
+        return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+    }
     if (w.nappers > 0 && _tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (touch == 1) {
         _tawami_for_awake(w, &_tawami_feel_some, 0);
@@ -290,22 +325,26 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             if (_tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         }
         if (windy == 1) { _tawami_gust(w); }         # before all others, as it asks how fast things really are
-        if (touch == 1 && (i > 0 || woke == 1)) { _tawami_for_awake(w, &_tawami_feel_some, 0); }
+        if (touch == 1 && (i > 0 || woke == 1) && _tawami_was_ahead(w, _TAWAMI_AHEAD_FELT) == 0) {
+            _tawami_for_awake(w, &_tawami_feel_some, 0);
+        }
         if (touch == 1 && woke == 1 && _tawami_pair_up(w, _tawami_place(w), w.reach) == 0) {
             return _tawami_fail(w, TAWAMI_ERR_MEMORY);
         }
         if (w.knows == 1) { _tawami_for_rules(w, &_tawami_remember_some); }
         if (touch == 1) {
             _tawami_skin_remember(w);
-            _tawami_for_awake(w, &_tawami_touch_remember, 0);
+            _tawami_for_two(w, &_tawami_touch_remember, &_tawami_remember_start, _TAWAMI_AHEAD_STARTED, w.each);
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_for_awake(w, &_tawami_fall, 0);
+        _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
         if (touch == 1) { pressing = _tawami_skin(w, 0); }
         if (w.each == 1) {
-            if (touch == 0) { _tawami_for_points(w, &_tawami_unmark, 0); }
+            if (touch == 0 && _tawami_was_ahead(w, _TAWAMI_AHEAD_UNMARKED) == 0) {
+                _tawami_for_points(w, &_tawami_unmark, 0);
+            }
             pressing = pressing + _tawami_part(w, 0);
         }
         _tawami_for_rules(w, &_tawami_pull);
@@ -317,10 +356,10 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (w.each == 1) { _tawami_part(w, 1); }
         if (touch == 1) {
             if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-            _tawami_for_awake(w, &_tawami_touch, 0);
+            _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, _TAWAMI_AHEAD_STIRRED, w.each);
         }
         if (w.each == 1 && _tawami_apart_again(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_for_awake(w, &_tawami_speed_up, 0);
+        _tawami_for_two(w, &_tawami_speed_up, &_tawami_speed_feel, _TAWAMI_AHEAD_FELT, touch == 1 && i + 1 < count);
     }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }

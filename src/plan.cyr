@@ -492,6 +492,31 @@ fn _tawami_group(w: *TawamiWorld, kind, g): i64 {
 #inline
 fn _tawami_desk_at(room): *i64 { return (room + 63) & (0 - 64); }
 
+# Copies `bytes` bytes, a multiple of 32.
+fn _tawami_copy(w: *TawamiWorld, to, from, bytes): i64 {
+    if (w.fours == 1) { return _tawami_copy_fours(from, to, from + bytes); }
+    return memcpy(to, from, bytes);
+}
+
+# The desks that stay laid while many short rounds are gone through: for contacts between threads and faces, and for
+# those that have to be eased; for holds on bodies, and for the lowest places of their patches. Only the thread that
+# calls works at them, and only where a round is one task.
+const _TAWAMI_DESK_CLOSE = 0;
+const _TAWAMI_DESK_EASE = 1;
+const _TAWAMI_DESK_HOLD = 2;
+const _TAWAMI_DESK_LIE = 3;
+
+# Room for these: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_desks_ready(w: *TawamiWorld): i64 { return _tawami_buf_room(_tawami_desks(w), 4 * (_TAWAMI_DESK + 8), 8); }
+
+# Where the room of one of them begins.
+#inline
+fn _tawami_desk_room(w: *TawamiWorld, which): i64 {
+    var b: *TawamiBuf = _tawami_desks(w);
+    return b.ptr + 8 * which * (_TAWAMI_DESK + 8);
+}
+
 # Puts x on a desk as its number i, four times.
 fn _tawami_put_four(desk: *i64, i, x: f64): i64 {
     var at: *f64 = _tawami_f64s(desk + 4 * i);

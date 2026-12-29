@@ -14,6 +14,14 @@ const _TAWAMI_ROUNDS = 62;
 # of one sort come one after the other.
 struct TawamiCrowd { at; size; ids; points; hue; kind; picks; count; }
 
+# What counts of a contact for that, side by side with that of the others, as all of them are gone through several
+# times: how far it is from the first one, in bytes, its round, its sort, and its points, the last of which stands for
+# those that it doesn't have.
+struct TawamiGuest { from; hue; kind; a; b; c; d; }
+
+#inline
+fn _tawami_as_guests(p): *TawamiGuest { return p; }
+
 fn _tawami_rounds_list(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, list); }
 fn _tawami_rounds_cuts(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, cuts); }
 
@@ -24,51 +32,49 @@ fn _tawami_rounds_drop(r: *TawamiRounds): i64 {
     return _tawami_buf_drop(_tawami_rounds_cuts(r));
 }
 
-# Contact number i of those that take part.
-#inline
-fn _tawami_picked(c: *TawamiCrowd, i): i64 { return c.at + load64(c.picks + 8 * i) * c.size; }
-
-# Gives a round to every contact that has none. `taken` has a word for each point of the world, all 0, and they are 0
-# again afterwards: a bit for each round in which the point is busy. How many found none free.
-fn _tawami_give_rounds(c: *TawamiCrowd, taken: *i64): i64 {
-    var last = 8 * c.points;
-    for (var i = 0; i < c.count; i = i + 1) {
-        var p = _tawami_picked(c, i);
-        var hue = load64(p + c.hue);
-        if (hue < 0 || hue >= _TAWAMI_ROUNDS) { continue; }
-        for (var k = 0; k < last; k = k + 8) {
-            var id = load64(p + c.ids + k);
-            taken[id] = taken[id] | (1 << hue);
+# Gives a round to each of `many` contacts that has none. `taken` has a word for each point of the world, all 0, and
+# they are 0 again afterwards: a bit for each round in which the point is busy. How many found none free.
+fn _tawami_give_rounds(guests: *TawamiGuest, many, taken: *i64): i64 {
+    var g: *TawamiGuest = guests;
+    for (var i = 0; i < many; i = i + 1) {
+        if (g.hue >= 0 && g.hue < _TAWAMI_ROUNDS) {
+            var bit = 1 << g.hue;
+            taken[g.a] = taken[g.a] | bit;
+            taken[g.b] = taken[g.b] | bit;
+            taken[g.c] = taken[g.c] | bit;
+            taken[g.d] = taken[g.d] | bit;
         }
+        g = g + 1;
     }
     var alone = 0;
-    for (var i = 0; i < c.count; i = i + 1) {
-        var p = _tawami_picked(c, i);
-        var hue = load64(p + c.hue);
-        if (hue >= 0) {
-            alone = alone + (hue >= _TAWAMI_ROUNDS);
-            continue;
+    g = guests;
+    for (var i = 0; i < many; i = i + 1) {
+        if (g.hue < 0) {
+            var all = taken[g.a] | taken[g.b] | taken[g.c] | taken[g.d];
+            var hue = 0;
+            while (hue < _TAWAMI_ROUNDS && (all & 1) == 1) {
+                all = all >> 1;
+                hue = hue + 1;
+            }
+            g.hue = hue;
+            if (hue < _TAWAMI_ROUNDS) {
+                var bit = 1 << hue;
+                taken[g.a] = taken[g.a] | bit;
+                taken[g.b] = taken[g.b] | bit;
+                taken[g.c] = taken[g.c] | bit;
+                taken[g.d] = taken[g.d] | bit;
+            }
         }
-        var all = 0;
-        for (var k = 0; k < last; k = k + 8) { all = all | taken[load64(p + c.ids + k)]; }
-        hue = 0;
-        while (hue < _TAWAMI_ROUNDS && (all & 1) == 1) {
-            all = all >> 1;
-            hue = hue + 1;
-        }
-        store64(p + c.hue, hue);
-        if (hue == _TAWAMI_ROUNDS) {
-            alone = alone + 1;
-            continue;
-        }
-        for (var k = 0; k < last; k = k + 8) {
-            var id = load64(p + c.ids + k);
-            taken[id] = taken[id] | (1 << hue);
-        }
+        alone = alone + (g.hue == _TAWAMI_ROUNDS);
+        g = g + 1;
     }
-    for (var i = 0; i < c.count; i = i + 1) {
-        var p = _tawami_picked(c, i);
-        for (var k = 0; k < last; k = k + 8) { taken[load64(p + c.ids + k)] = 0; }
+    g = guests;
+    for (var i = 0; i < many; i = i + 1) {
+        taken[g.a] = 0;
+        taken[g.b] = 0;
+        taken[g.c] = 0;
+        taken[g.d] = 0;
+        g = g + 1;
     }
     return alone;
 }
@@ -81,6 +87,7 @@ fn _tawami_sort_out(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
     var list: *TawamiBuf = _tawami_rounds_list(r);
     var cuts: *TawamiBuf = _tawami_rounds_cuts(r);
     var taken: *TawamiBuf = _tawami_takens(w);
+    var desk: *TawamiBuf = _tawami_seats(w);
     r.many = 0;
     r.count = c.count;
     list.len = 0;
@@ -89,14 +96,39 @@ fn _tawami_sort_out(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
     while (taken.len < tawami_points(w)) {
         if (_tawami_buf_add(taken, tawami_points(w) - taken.len, 8) == 0) { return 0; }
     }
+    if (_tawami_buf_room(desk, c.count, sizeof(TawamiGuest)) == 0) { return 0; }
+    var guests: *TawamiGuest = _tawami_as_guests(desk.ptr);
+    var g: *TawamiGuest = guests;
     var fresh = 0;
-    for (var i = 0; i < c.count; i = i + 1) { fresh = fresh + (load64(_tawami_picked(c, i) + c.hue) < 0); }
+    var last = 8 * (c.points - 1);
+    for (var i = 0; i < c.count; i = i + 1) {
+        g.from = load64(c.picks + 8 * i) * c.size;
+        var p = c.at + g.from;
+        g.hue = load64(p + c.hue);
+        g.kind = load64(p + c.kind);
+        p = p + c.ids;
+        g.a = load64(p);
+        g.b = load64(p + 8);
+        g.c = load64(p + 16);
+        g.d = load64(p + last);
+        fresh = fresh + (g.hue < 0);
+        g = g + 1;
+    }
     if (fresh > 0) {
-        if (_tawami_give_rounds(c, _tawami_i64s(taken.ptr)) > 0) {
+        if (_tawami_give_rounds(guests, c.count, _tawami_i64s(taken.ptr)) > 0) {
             # Somebody has to be alone. Without those that have gone there may be room for all, so everybody begins
             # anew.
-            for (var i = 0; i < c.count; i = i + 1) { store64(_tawami_picked(c, i) + c.hue, -1); }
-            _tawami_give_rounds(c, _tawami_i64s(taken.ptr));
+            g = guests;
+            for (var i = 0; i < c.count; i = i + 1) {
+                g.hue = -1;
+                g = g + 1;
+            }
+            _tawami_give_rounds(guests, c.count, _tawami_i64s(taken.ptr));
+        }
+        g = guests;
+        for (var i = 0; i < c.count; i = i + 1) {
+            store64(c.at + g.from + c.hue, g.hue);
+            g = g + 1;
         }
     }
     # How long each round is, with fours of one sort each, and then where it begins. sorts: that of its last contact.
@@ -106,38 +138,51 @@ fn _tawami_sort_out(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
         ends[h] = 0;
         sorts[h] = -1;
     }
+    g = guests;
     for (var i = 0; i < c.count; i = i + 1) {
-        var h = load64(_tawami_picked(c, i) + c.hue);
-        ends[h] = _tawami_seat(c, i, ends[h], sorts[h]) + 1;
-        sorts[h] = load64(_tawami_picked(c, i) + c.kind);
+        var h = g.hue;
+        if (sorts[h] != g.kind) {                    # a new four begins with each sort
+            ends[h] = (ends[h] + 3) & (0 - 4);
+            sorts[h] = g.kind;
+        }
+        ends[h] = ends[h] + 1;
+        g = g + 1;
     }
-    if (_tawami_buf_add(cuts, _TAWAMI_ROUNDS + 1 + ends[_TAWAMI_ROUNDS], 8) == 0) { return 0; }
+    var most = _TAWAMI_ROUNDS + 1 + ends[_TAWAMI_ROUNDS];
+    if (_tawami_buf_room(cuts, most, 8) == 0) { return 0; }
+    cuts.len = most;
     var at = 0;
     for (var h = 0; h < _TAWAMI_ROUNDS; h = h + 1) {
         if (ends[h] == 0) { continue; }              # rounds without anybody are left out
         store64(cuts.ptr + 8 * r.many, 8 * at);
         r.many = r.many + 1;
-        var long = (ends[h] + 3) & (0 - 4);
+        var places = (ends[h] + 3) & (0 - 4);
         ends[h] = at;
         sorts[h] = -1;
-        at = at + long;
+        at = at + places;
     }
-    if (_tawami_buf_add(list, at + 4 * ends[_TAWAMI_ROUNDS], 8) == 0) { return 0; }
+    var long = at + 4 * ends[_TAWAMI_ROUNDS];
+    if (_tawami_buf_room(list, long, 8) == 0) { return 0; }
+    list.len = long;
     var to: *i64 = _tawami_i64s(list.ptr);
     for (var i = 0; i < list.len; i = i + 1) { to[i] = -1; }
+    g = guests;
     for (var i = 0; i < c.count; i = i + 1) {
-        var h = load64(_tawami_picked(c, i) + c.hue);
-        var place = at;
+        var h = g.hue;
         if (h == _TAWAMI_ROUNDS) {                   # those who are alone have a round each
             store64(cuts.ptr + 8 * r.many, 8 * at);
             r.many = r.many + 1;
+            to[at] = g.from;
             at = at + 4;
         } else {
-            place = _tawami_seat(c, i, ends[h], sorts[h]);
-            ends[h] = place + 1;
-            sorts[h] = load64(_tawami_picked(c, i) + c.kind);
+            if (sorts[h] != g.kind) {
+                ends[h] = (ends[h] + 3) & (0 - 4);
+                sorts[h] = g.kind;
+            }
+            to[ends[h]] = g.from;
+            ends[h] = ends[h] + 1;
         }
-        to[place] = load64(c.picks + 8 * i) * c.size;
+        g = g + 1;
     }
     store64(cuts.ptr + 8 * r.many, 8 * at);
     for (var i = 0; i < list.len; i = i + 1) { if (to[i] < 0) { to[i] = to[i & (0 - 4)] + _TAWAMI_AGAIN; } }
@@ -147,17 +192,10 @@ fn _tawami_sort_out(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
     return 1;
 }
 
-# Where in its round contact i of those that take part goes, behind one of the sort `last` that ends at `end`: a new
-# four begins with each sort.
-fn _tawami_seat(c: *TawamiCrowd, i, end, last): i64 {
-    if (load64(_tawami_picked(c, i) + c.kind) == last) { return end; }
-    return (end + 3) & (0 - 4);
-}
-
 # How many fours of contacts a task has at least: where bodies are touched, and where threads and faces touch each
 # other, which is less work. To hand out a round takes as long as some of these.
 const _TAWAMI_HOLD_FOURS = 3;
-const _TAWAMI_CLOSE_FOURS = 16;
+const _TAWAMI_CLOSE_FOURS = 6;
 
 # Does job(w, about, task) for every round, one after the other, or from the last to the first when `back` is 1. `about`
 # is the round, `last` in its lowest bit, and in the next one `close`, 1 for threads and faces: which contacts the task
@@ -177,6 +215,13 @@ fn _tawami_for_rounds(w: *TawamiWorld, r: *TawamiRounds, job, back, last, close)
 fn _tawami_turn_tasks(many, close): i64 {
     if (close == 1) { return _tawami_tasks(many, _TAWAMI_CLOSE_FOURS); }
     return _tawami_tasks(many, _TAWAMI_HOLD_FOURS);
+}
+
+# 1 when the round that `about` stands for is one task. Then the thread that calls does it.
+#inline
+fn _tawami_turn_alone(about): i64 {
+    var at = about & (0 - 8);
+    return _tawami_turn_tasks((load64(at + 8) - load64(at)) / 32, (about >> 1) & 1) == 1;
 }
 
 # Where in the list task k begins, as an address, of the round that `about` stands for. It ends where the next begins.

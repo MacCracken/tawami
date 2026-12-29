@@ -71,14 +71,16 @@ struct TawamiWorld {
     # there were when it was made.
     plan: TawamiBuf; strips; plan_points; plan_springs; plan_bends; plan_twists;
     fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
+    desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
     crew; notes;                                     # src/crew.cyr: the threads, and what each task has to say
     teach: f64; keep: f64;                           # what the small step going on teaches, and what drag leaves
     pressing;                                        # how many contacts press, in the pass over them that is going on
     quick: f64;                                      # how far a point has come in the small step going on, at most
+    ahead;                                           # which jobs have been done with the one before (src/step.cyr)
     eased;                                           # 1 when a pair has been moved apart in it without a force
     # src/rounds.cyr. taken: a word for each point, 0 while nobody sorts; hold_rounds: the holds; close_rounds: the
-    # pairs. picks: the numbers of who is sorted.
-    taken: TawamiBuf; picks: TawamiBuf; hold_rounds: TawamiRounds; close_rounds: TawamiRounds;
+    # pairs. picks: the numbers of who is sorted, and seats: what counts of them for that.
+    taken: TawamiBuf; picks: TawamiBuf; seats: TawamiBuf; hold_rounds: TawamiRounds; close_rounds: TawamiRounds;
     # src/wind.cyr. air: what the world is filled with; layers: the wind by heights, if it isn't the same everywhere;
     # corners: which patches each point belongs to that feel the air; drafts: what it gives each patch; gales: what it
     # presses with on each point when nothing moves. airy_points, airy_patches: how many there were when the first of
@@ -169,6 +171,10 @@ fn _tawami_takens(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(
 #inline
 fn _tawami_picks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, picks); }
 #inline
+fn _tawami_desks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, desks); }
+#inline
+fn _tawami_seats(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, seats); }
+#inline
 fn _tawami_hold_rounds(w: *TawamiWorld): *TawamiRounds { var p = w; return p + offsetof(TawamiWorld, hold_rounds); }
 #inline
 fn _tawami_close_rounds(w: *TawamiWorld): *TawamiRounds { var p = w; return p + offsetof(TawamiWorld, close_rounds); }
@@ -222,6 +228,8 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_desk(w));
     _tawami_buf_drop(_tawami_takens(w));
     _tawami_buf_drop(_tawami_picks(w));
+    _tawami_buf_drop(_tawami_seats(w));
+    _tawami_buf_drop(_tawami_desks(w));
     _tawami_rounds_drop(_tawami_hold_rounds(w));
     _tawami_rounds_drop(_tawami_close_rounds(w));
     _tawami_buf_drop(_tawami_place(w));

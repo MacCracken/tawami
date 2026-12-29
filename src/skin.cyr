@@ -780,13 +780,20 @@ fn _tawami_skin_remember_ones(w: *TawamiWorld, from, end): i64 {
 }
 
 # The same with kernels.
-fn _tawami_skin_remember_fours(w: *TawamiWorld, from, end): i64 {
+fn _tawami_skin_remember_fours(w: *TawamiWorld, from, end, alone): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var base = _tawami_hold_at(w, 0);
     var room: i64[_TAWAMI_DESK + 8];
     var other: i64[_TAWAMI_DESK + 8];
-    var desk: *i64 = _tawami_hold_desk(w, &room);
-    var lie: *i64 = _tawami_lie_desk(w, &other);
+    var desk: *i64 = 0;
+    var lie: *i64 = 0;
+    if (alone == 1) {                                # _tawami_for_holds has laid both
+        desk = _tawami_desk_at(_tawami_desk_room(w, _TAWAMI_DESK_HOLD));
+        lie = _tawami_desk_at(_tawami_desk_room(w, _TAWAMI_DESK_LIE));
+    } else {
+        desk = _tawami_hold_desk(w, &room);
+        lie = _tawami_lie_desk(w, &other);
+    }
     var lows: i64[16 * _TAWAMI_LOWS];
     while (from < end) {
         var to = _tawami_hold_run(w, from, end, desk);
@@ -892,13 +899,22 @@ fn _tawami_hold_kernel(kind, which): i64 {
 fn _tawami_skin_remember_some(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_turn_from(about, k);
     var end = _tawami_turn_from(about, k + 1);
-    if (w.fours == 1) { return _tawami_skin_remember_fours(w, from, end); }
+    if (w.fours == 1) { return _tawami_skin_remember_fours(w, from, end, _tawami_turn_alone(about)); }
     return _tawami_skin_remember_ones(w, from, end);
+}
+
+# Does a job for all rounds of holds. The desks of the thread that calls are laid once for all of them.
+fn _tawami_for_holds(w: *TawamiWorld, job, last): i64 {
+    if (w.fours == 1) {
+        _tawami_hold_desk(w, _tawami_desk_room(w, _TAWAMI_DESK_HOLD));
+        _tawami_lie_desk(w, _tawami_desk_room(w, _TAWAMI_DESK_LIE));
+    }
+    return _tawami_for_rounds(w, _tawami_hold_rounds(w), job, 0, last, 0);
 }
 
 # The same for all holds.
 fn _tawami_skin_remember(w: *TawamiWorld): i64 {
-    return _tawami_for_rounds(w, _tawami_hold_rounds(w), &_tawami_skin_remember_some, 0, 0, 0);
+    return _tawami_for_holds(w, &_tawami_skin_remember_some, 0);
 }
 
 # How far the point whose rows are p and q has moved from q to p.
@@ -1427,7 +1443,7 @@ fn _tawami_skin_some(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_turn_from(about, k);
     var end = _tawami_turn_from(about, k + 1);
     var touching = 0;
-    if (w.fours == 1) { touching = _tawami_skin_fours(w, from, end, last); }
+    if (w.fours == 1) { touching = _tawami_skin_fours(w, from, end, last, _tawami_turn_alone(about)); }
     else { touching = _tawami_skin_ones(w, from, end, last); }
     if (touching > 0) { atomic_fetch_add(_tawami_pressing_at(w), touching); }
     return 0;
@@ -1459,14 +1475,20 @@ fn _tawami_skin_ones(w: *TawamiWorld, from, end, last): i64 {
 }
 
 # The same with kernels.
-fn _tawami_skin_fours(w: *TawamiWorld, from, end, last): i64 {
+fn _tawami_skin_fours(w: *TawamiWorld, from, end, last, alone): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var base = _tawami_hold_at(w, 0);
     var touching = 0;
     var room: i64[_TAWAMI_DESK + 8];
     var other: i64[_TAWAMI_DESK + 8];
-    var desk: *i64 = _tawami_hold_desk(w, &room);
+    var desk: *i64 = 0;
     var lie: *i64 = 0;
+    if (alone == 1) {
+        desk = _tawami_desk_at(_tawami_desk_room(w, _TAWAMI_DESK_HOLD));
+        lie = _tawami_desk_at(_tawami_desk_room(w, _TAWAMI_DESK_LIE));
+    } else {
+        desk = _tawami_hold_desk(w, &room);
+    }
     var list: i64[_TAWAMI_LOWS + 4];
     var lows: i64[16 * _TAWAMI_LOWS];
     while (from < end) {
@@ -1542,9 +1564,9 @@ fn _tawami_mark(loads: *TawamiBuf, id): i64 {
 # learn. The first marks the points of what touches in the row `load`.
 fn _tawami_skin(w: *TawamiWorld, last): i64 {
     if (last == 1 && _tawami_new_holds(w) == 0) { return -1; }
-    if (last == 0) { _tawami_for_points(w, &_tawami_unmark, 0); }
+    if (last == 0 && _tawami_was_ahead(w, _TAWAMI_AHEAD_UNMARKED) == 0) { _tawami_for_points(w, &_tawami_unmark, 0); }
     w.pressing = 0;
-    _tawami_for_rounds(w, _tawami_hold_rounds(w), &_tawami_skin_some, 0, last, 0);
+    _tawami_for_holds(w, &_tawami_skin_some, last);
     if (last == 1 && _tawami_link_holds(w, 0) == 0) { return -1; }
     return w.pressing;
 }
