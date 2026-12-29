@@ -9,7 +9,7 @@ Towards 0.2.0: real fabrics, in real time.
 ### Added
 - **What doesn't move costs nothing** (`tawami_sleep`, `tawami_asleep`): what has stayed within a millimetre, or as much as you say, for a second falls asleep with all that hangs on it and touches it. It wakes when something touches it, or something is done to it or to the world ([ADR 0023](docs/adr/0023-what-touches-sleeps-together.md)). A frame of 1,024 points on a floor takes
   12.3 ms awake and 0.003 asleep. Nothing sleeps unless you ask for it.
-- **`tawami_rest` works on several threads**, and faster on one ([ADR 0022](docs/adr/0022-packs-for-the-last-calculation.md)). Its decomposition goes in packs along a tree, four numbers at a time where the processor has AVX2. See *Performance*. A program that takes `dist/tawami-model.cyr` needs `"simd"` among its `stdlib` modules now.
+- **`tawami_rest` works on several threads**, and faster on one ([ADR 0022](docs/adr/0022-packs-for-the-last-calculation.md)). Its decomposition goes in packs along a tree, four numbers at a time where the processor has AVX2. See *Performance*.
 - **Wind, and air** (`tawami_air`, `tawami_wind`, `tawami_wind_at`, `tawami_still_air`): the air presses on every face as on a flat plate at that angle, by Hoerner's law, and on every rope as on a cylinder, and rubs along both ([ADR 0021](docs/adr/0021-the-air-meets-plates.md)). Still air slows what falls. The wind may be another one at each height, and
   [pavan](https://github.com/MacCracken/pavan) has it over grass, towns and the sea ([guide](docs/guides/wind.md)). `tawami_unrest` counts the wind, and `tawami_rest` finds the resting place in it. Without `tawami_air` there is none, and nothing changes.
 - An example, a [flag](docs/examples/flag.cyr) in pavan's wind. pavan 2.1.1 is an optional dependency for it and for a suite; no bundle needs it.
@@ -21,7 +21,7 @@ Towards 0.2.0: real fabrics, in real time.
 - **A world of more than some 190 points of cloth, or with contacts of threads and faces, moves by other digits than in 0.1.0**, because its rules are worked through in another order. Its mistakes are the same: all suites hold against the same formulas. Worlds that are smaller and touch at points only, or not at all, keep their bits.
 - **Another search for what is near** (`src/tiles.cyr`, `src/search.cyr`): everything is cut into tiles, and these say who has to ask whom. In a smooth stretch of cloth nobody does, and a search lasts until tiles near each other have moved against each other, whatever the rest does ([ADR 0024](docs/adr/0024-tiles-say-who-is-near.md)). A falling cloth that touches
   itself needs a third fewer instructions for it than with the grid that was there before.
-- The bundles need `thread` from the standard library. `cyrius deps` brings it along.
+- The bundles need `thread` from the standard library, and the second one `simd` as well. `cyrius deps` brings them along.
 - The knot in `tests/knot.tcyr` that has to keep its 3 mm is pulled a little less tight. As it was, 0.1.0 leaves 6 of 24 such knots pressed flat, and the new order 5 ([note 013](docs/architecture/013-one-knot-says-nothing.md)). None goes through itself.
 
 ### Performance

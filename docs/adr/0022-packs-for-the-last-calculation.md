@@ -23,7 +23,7 @@
 - **Positive** — The solution fits the system to a part of 1e-15, and what stops a decomposition is found at the same unknown.
 - **Positive** — Of 128 random cloths and ropes on bodies the same number got to their place as before, 124.
 - **Negative** — With contact it is still slow, and for another reason than the arithmetic: the stool's cloth of 45 × 45 points takes hundreds of turns, most of them for one or two faces that lie across the round rim of the seat, whose props hand their load to and fro ([note 012](../architecture/012-what-keeps-a-place-from-being-found.md)).
-- **Negative** — A program that takes `dist/tawami-model.cyr` needs `simd` among its `stdlib` modules, for the question whether there is AVX2.
+- **Neutral** — The second bundle needs `simd` from the standard library, for the question whether there is AVX2. `cyrius deps` brings it along.
 - **Neutral** — `tawami_rest` ends at other last digits than in 0.1.0.
 
 ## Alternatives considered

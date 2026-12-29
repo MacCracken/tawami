@@ -162,7 +162,11 @@ Run on 2026-12-28 with cyrius 6.7.24, on a Ryzen 7 5800H that had much other wor
 | P3 | Which published measurements of fabrics may be used, and in which units? | **Not settled.** Wang, O'Brien and Ramamoorthi measured ten, from 0.113 to 0.324 kg/m², and [offer](http://graphics.berkeley.edu/papers/Wang-DDE-2011-08) the parameters. No terms of use were found, on that page or in the paper. Four other papers couldn't be read by a program. One cotton of 213 g/m² with 128 mg·cm, which is 1.26e-5 N·m, was found; it is printed with color. See below |
 | P4 | How much slower is pravash's sand in 3D? | **About 2 to 3.5 times**: 3.8 to 7.0 µs for a grain and step in the trial, against 2 µs on pravash's record in 2D. A heap of 1,728 grains spreads as sand does. The angle at which it rests was not measured |
 
-**For P3 there is a way that needs nobody's leave:** the cantilever test (ASTM D1388) takes a ruler, a scale and a strip of cloth. How far it hangs over an edge
+**A candidate for P3, found on 2026-12-29:** Petrak, Mahnić Naglić, Rogale and Geršak, *Analysis of Polygonal Computer Model Parameters and Influence on Fabric Drape Simulation*, [Materials 14(21), 2021, 6259](https://doi.org/10.3390/ma14216259), under CC BY 4.0, as its first page says. Its tables have for **nine woven fabrics**, from 84 to 367 g/m²: the mass and the threads for each centimetre;
+by FAST the stretch along and across at 98.07 N/m, the bending in µN·m, the shear in N/m, and the thickness; the same by KES-F; and **how each of them drapes, measured**: a round of 30 cm on a disc of 18 cm, with coefficients from 0.222 to 0.647. The first part is all that `TawamiFabric` asks for. The last one is no input, so it could judge the whole solver against real cloth, which nothing here does yet.
+Two of its KES-F numbers for bending across (fabrics F6 and F7) are ten times those by FAST and look like misprints. A second paper, [Polymers 17(15), 2025, 2013](https://doi.org/10.3390/polym17152013), CC BY as well, has one more fabric. The data of *Fabric 101* (SIGGRAPH Asia 2026) are under CC BY-NC, which doesn't go with the GPL. Whether to take these is for the maintainer.
+
+**For P3 there is also a way that needs nobody's leave:** the cantilever test (ASTM D1388) takes a ruler, a scale and a strip of cloth. How far it hangs over an edge
 and what it weighs give the bending. A tablecloth, a T-shirt and a pair of jeans measured at home would be fabrics with a source. Stretch and shear need a
 spring balance as well.
 
