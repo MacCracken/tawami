@@ -294,7 +294,8 @@ fn bits(c: *Case, w: *TawamiWorld): i64 {
     _tawami_crew_down(w);
     var low_at: *i64 = words(s.low_at);
     for (var i = 0; i < low_at[s.packs]; i = i + 1) { sum = ((sum << 5) ^ (sum >> 3)) + load64(s.low + 8 * i); }
-    for (var i = 0; i < 3 * c.n; i = i + 1) { sum = ((sum << 5) ^ (sum >> 3)) + load64(x + 8 * i); }
+    var at: *i64 = words(x);
+    for (var i = 0; i < 3 * c.n; i = i + 1) { sum = ((sum << 5) ^ (sum >> 3)) + at[i]; }
     fl_free(x);
     return sum;
 }
