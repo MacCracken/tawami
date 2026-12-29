@@ -17,6 +17,7 @@ enum TawamiErrorCode {
     TAWAMI_ERR_LOST = 8;             # a point flew off to where no place is
     TAWAMI_ERR_BEND = 9;             # a stiffness against bending out of range, or points too close to bend
     TAWAMI_ERR_FABRIC = 10;          # a fabric with a number out of range, or with more shear than its threads allow
+    TAWAMI_ERR_BODY = 11;            # a body whose size, directions or rubbing are out of range
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -35,5 +36,6 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_FABRIC) {
         return "a number of the fabric is out of range, or its shear is too large for such threads or meshes";
     }
+    if (code == TAWAMI_ERR_BODY) { return "a body has a size, a direction or a rubbing that is out of range"; }
     return "unknown error";
 }

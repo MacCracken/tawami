@@ -55,7 +55,7 @@ fn refused(w: *TawamiWorld, code, what: cstring) {
     var v: f64[3];
     tawami_where(w, 1, &p);
     tawami_how_fast(w, 1, &v);
-    var bare = tawami_bends(w) + tawami_twists(w) == 0;
+    var bare = tawami_bends(w) + tawami_twists(w) + tawami_bodies(w) == 0;
     var same = bare && tawami_points(w) == 2 && tawami_springs(w) == 1 && p[0] == 1.0 && p[1] == 1.0 && v[1] == 0.0;
     assert_eq(same, 1, "... and nothing changed");
     var again = tawami_point(w, 0.0, 0.0, 0.0, 1.0);
@@ -161,7 +161,31 @@ fn test_refusals() {
     d[0] = 0.5;
     tawami_cloth(&w, &a, &b, &d, 2, 2, &f);
     refused(&w, TAWAMI_ERR_PLACE, "a cloth without right angles");
-    for (var c = 0; c <= TAWAMI_ERR_FABRIC; c = c + 1) {
+    d[0] = 0.0;
+    d[2] = 0.0;
+    tawami_floor(&w, &a, &d, 0.5);
+    refused(&w, TAWAMI_ERR_BODY, "a floor without an upward direction");
+    d[1] = 1.0;
+    tawami_floor(&w, &a, &d, -0.1);
+    refused(&w, TAWAMI_ERR_BODY, "rubbing below 0");
+    tawami_floor(&w, &a, &d, nan);
+    refused(&w, TAWAMI_ERR_BODY, "rubbing that is no number");
+    tawami_ball(&w, &a, -1.0, 0.5);
+    refused(&w, TAWAMI_ERR_BODY, "a ball smaller than nothing");
+    tawami_capsule(&w, &a, &a, 1.0, 0.5);
+    refused(&w, TAWAMI_ERR_BODY, "a capsule from a place to itself");
+    tawami_disc(&w, &a, &a, 1.0, 0.5);
+    refused(&w, TAWAMI_ERR_BODY, "a disc without a direction");
+    tawami_box(&w, &a, &d, &d, 1.0, 0.5);
+    refused(&w, TAWAMI_ERR_BODY, "a box without right angles");
+    a[0] = nan;
+    tawami_ball(&w, &a, 1.0, 0.5);
+    refused(&w, TAWAMI_ERR_PLACE, "a ball nowhere");
+    tawami_thick(&w, 1, 2, 0.1);
+    refused(&w, TAWAMI_ERR_POINT, "a thickness for a point that isn't there");
+    tawami_thick(&w, 0, 1, -0.1);
+    refused(&w, TAWAMI_ERR_VALUE, "a thickness below 0");
+    for (var c = 0; c <= TAWAMI_ERR_BODY; c = c + 1) {
         assert_eq(streq(tawami_error_text(c), "unknown error"), 0, "every code has a text");
     }
     tawami_drop(&w);

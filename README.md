@@ -3,8 +3,12 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
-> **Status: on the way to 0.1.0.** Ropes, chains and cloths move, bend and come to rest where statics says they should. Contact is next
-> ([roadmap](docs/development/roadmap.md)): so far a cloth falls through everything, itself included. Nothing is released, and names may change.
+> **Status: on the way to 0.1.0.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, and come to rest where statics says they should
+> ([roadmap](docs/development/roadmap.md)). A cloth still falls through itself. Nothing is released, and names may change.
+
+![A red cloth on a stool, from six sides](docs/images/stool-cloth.png)
+
+*A cloth of 90 cm and 162 g that fell on a stool. The seat carries 1.58922 N, which is its weight. Only its points are stopped so far, so the edge of the seat shows between them: that is the next phase.*
 
 ![A blue cloth that hangs from two corners, from six sides](docs/images/hung-cloth.png)
 
@@ -23,10 +27,12 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 ```
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
-cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles.
+cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
+cloth on a round table.
 
 ## What it promises
 
+- **What is outside of a body stays outside**, at any speed and with any number of small steps.
 - **The same bits** on x86_64, aarch64 and Windows, and with any number of threads.
 - **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. `tawami_rest` goes the last part of the way at once. For what moves,
   `tawami_steps_wanted` says how many small steps a mistake of 1 % takes, and more are always allowed.

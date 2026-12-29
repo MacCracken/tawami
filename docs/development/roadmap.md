@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | 1.1, 1.2 and 1.3 done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | 1.1 to 1.4 done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -32,7 +32,8 @@ should, within the stated mistakes.
       `tawami_steps_wanted` says how many small steps it takes.
 - [x] **1.3 The resting place, without contact** (2026-12-28; [ADR 0010](../adr/0010-the-resting-place.md)): `tawami_rest`, Newton's method, in the second bundle. It has a solver of its own and not hisab's
       ([ADR 0013](../adr/0013-a-solver-of-its-own.md)). Chains, strips and cloths in wrinkles end within 1e-10 m of their formulas and of the second calculation, and never on a ridge.
-- [ ] **1.4 Simple bodies**: ball, box, disc, capsule, floor. Contact that adds no speed, and rubbing.
+- [x] **1.4 Simple bodies** (2026-12-28): ball, box, disc, capsule, floor. Contact that adds no speed and lets nothing in, and rubbing ([ADR 0014](../adr/0014-contact-is-a-plane.md)). Slopes, grooves, a rope around a bar and
+      a point that leaves a ball against their formulas. Only the points of a cloth are stopped, so the edge of a seat still shows between them.
 - [ ] **1.5 Contact between the points**: edges and faces of the cloth against the edge of a seat.
 - [ ] **1.6 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.
 - [ ] **2.1 The cloth and itself**: near points, then points against triangles and edges against edges, also when they move fast.

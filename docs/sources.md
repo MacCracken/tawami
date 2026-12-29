@@ -14,6 +14,8 @@ The methods that tawami's code will follow. A function names its source in its c
 | Learning slower than the drag | Routh's rule for equations of the third degree; Åström and Murray, *Feedback Systems*, on integral control | 1.1 |
 | Bending | A beam's and a plate's energy, as in Timoshenko and Woinowsky-Krieger, *Theory of Plates and Shells*, 1959; the rule itself is ours ([ADR 0012](adr/0012-bending-is-a-distance.md)) | 1.2 |
 | Bending, tried and not used | Bergou, Wardetzky, Harmon, Zorin and Grinspun, *A Quadratic Bending Model for Inextensible Surfaces*, SGP 2006 ([note 005](architecture/005-the-usual-rules-of-bending.md)) | 1.2 |
+| Rubbing | Coulomb's law. A rope around a bar: Euler, *Remarques sur l'effet du frottement dans l'équilibre*, Memoirs of the Berlin Academy, 1769: e^(rub·angle), for a rope made of links in the form that statics gives for each of its corners (`tests/touch.tcyr`) | 1.4 |
+| Contact | the plane at the nearest place, as for any two convex bodies; ours in its use here ([ADR 0014](adr/0014-contact-is-a-plane.md)) | 1.4 |
 | Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 | 2.1 |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |
 | Bending of a fabric, measured | ASTM D1388, the cantilever test | 3.2 |

@@ -105,15 +105,19 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var h: f64 = w.small;
     var keep: f64 = ganita_f64_exp_cr(-drag * h);
     if (learn > 0.0) { w.knows = 1; }
+    var touch = tawami_bodies(w) > 0;
+    if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         if (w.knows == 1) {
             _tawami_remember(w);
             _tawami_bend_forces(w, _tawami_speed(w), h, 1, 0);
+            if (touch == 1) { _tawami_touch_remember(w); }
         }
         _tawami_fall(w);
         _tawami_pull(w, learn * h);
         _tawami_straighten(w, learn * h);
         _tawami_flatten(w, learn * h);
+        if (touch == 1) { _tawami_touch(w, learn * h); }
         _tawami_speed_up(w, keep);
     }
     w.done = w.done + count;

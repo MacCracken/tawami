@@ -55,6 +55,61 @@ fn random_fabric(f: *TawamiFabric) {
     return 0;
 }
 
+# Some bodies of every kind, with sizes from 0.1 to 1.1.
+fn random_bodies(w: *TawamiWorld): i64 {
+    for (var i = 1 + below(4); i > 0; i = i - 1) {
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 1.5 * part();
+            b[k] = 0.1 + f64_abs(part());
+            c[k] = 0.0;
+        }
+        var k = below(5);
+        var size: f64 = 0.1 + f64_abs(part());
+        var rub: f64 = 0.25 * f64_from(below(5));
+        if (k == 0) { tawami_floor(w, &a, &b, rub); }
+        if (k == 1) { tawami_ball(w, &a, size, rub); }
+        for (var j = 0; j < 3; j = j + 1) { c[j] = a[j] + b[j]; }
+        if (k == 2) { tawami_capsule(w, &a, &c, size, rub); }
+        if (k == 3) { tawami_disc(w, &a, &c, size, rub); }
+        c[0] = -b[1];
+        c[1] = b[0];
+        c[2] = 0.0;
+        if (k == 4) { tawami_box(w, &a, &b, &c, size, rub); }
+    }
+    if (below(3) == 0) {                             # and sometimes a wedge, down to a hundredth of a degree
+        var a: f64[3];
+        var b: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { a[k] = 1.5 * part(); }
+        b[0] = 1.0;
+        b[1] = 1.0;
+        for (var i = below(14); i > 0; i = i - 1) { b[1] = 0.5 * b[1]; }
+        b[2] = 0.0;
+        tawami_floor(w, &a, &b, 0.0);
+        b[0] = -1.0;
+        tawami_floor(w, &a, &b, 0.25 * f64_from(below(5)));
+    }
+    if (tawami_points(w) > 0) { tawami_thick(w, 0, tawami_points(w), 0.01 * f64_from(below(3))); }
+    return tawami_error(w);
+}
+
+# How deep the deepest point that isn't held is in a body, or 0.0.
+fn deepest(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        for (var j = 0; j < tawami_points(w); j = j + 1) {
+            var n: f64[3];
+            var p: *f64 = _tawami_row(_tawami_place(w), j);
+            var q: *f64 = _tawami_row(_tawami_was(w), j);
+            var deep: f64 = q[3] - _tawami_gap(_tawami_body_at(w, i), p, &n);
+            if (p[3] > 0.0 && deep > most) { most = deep; }
+        }
+    }
+    return most;
+}
+
 # A random world: points, some in one place, springs, some points held. rods: may some springs not give way at all?
 # Returns the world's error.
 fn random_world(w: *TawamiWorld, rods): i64 {

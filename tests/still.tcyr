@@ -251,6 +251,14 @@ fn test_edges() {
     tawami_hold(&w, 0);
     tawami_hold(&w, 1);
     assert(tawami_rest(&w) == 0.0, "a world that is held everywhere rests");
+    tawami_let_go(&w, 0);
+    p[0] = 0.0;
+    p[1] = -1.0;
+    p[2] = 0.0;
+    tawami_ball(&w, &p, 0.5, 0.5);
+    left = tawami_rest(&w);
+    tawami_where(&w, 0, &p);
+    assert(left > 9.0 && p[0] == 0.0 && p[1] == 0.0, "a world with bodies is not for it yet, and it says what is left");
     tawami_hold(&w, 7);
     assert(tawami_rest(&w) == -1.0, "a world with an error is left alone");
     tawami_drop(&w);

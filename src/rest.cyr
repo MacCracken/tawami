@@ -107,6 +107,7 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
     for (var i = 0; i < n; i = i + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), i);
         var l: *f64 = _tawami_row(rows, i);
+        if (p[3] > 0.0 && tawami_bodies(w) > 0) { _tawami_held_back(w, i, l); }
         var f: f64 = f64_sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
         if (p[3] > 0.0 && f > most) { most = f; }
     }

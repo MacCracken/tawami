@@ -49,12 +49,50 @@ fn worlds(): i64 {
     return lost;
 }
 
+# 600 random worlds with bodies, each moved twice from the same start. What begins outside stays outside, and such a
+# world doesn't win energy. Returns how many began outside.
+fn touching(): i64 {
+    var outside = 0;
+    for (var turn = 0; turn < 600; turn = turn + 1) {
+        var w: TawamiWorld;
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            random_world(&w, turn % 2);
+            if (random_bodies(&w) != TAWAMI_ERR_NONE) { broken("a body was refused", turn); }
+            var clear = deepest(&w) == 0.0;
+            var most: f64 = tawami_energy(&w);
+            for (var i = 0; i < 20; i = i + 1) {
+                tawami_frame(&w);
+                if (clear == 1 && turn % 2 == 0 && lively(&w) > most + 0.000001 * (1.0 + f64_abs(most))) {
+                    broken("energy from a body", turn);
+                }
+                if (clear == 1 && deepest(&w) > 0.000001) { broken("a point got into a body", turn); }
+            }
+            if (turn % 3 == 0) {
+                tawami_settle(&w, 0.5);
+                tawami_frame(&w);
+            }
+            if (tawami_error(&w) == TAWAMI_ERR_NONE && f64_is_finite(tawami_unrest(&w)) == 0) {
+                broken("unrest is no number", turn);
+            }
+            if (again == 0) { outside = outside + clear; }
+            if (again == 1 && digest(&w) != sum) { broken("the same world moved in another way", turn); }
+            sum = digest(&w);
+            tawami_drop(&w);
+        }
+    }
+    return outside;
+}
+
 # 3000 random worlds, each with one call that gets odd numbers.
 fn odd_calls() {
     for (var turn = 0; turn < 3000; turn = turn + 1) {
         var w: TawamiWorld;
         random_world(&w, 1);
-        var k = below(15);
+        var k = below(20);
+        if (k > 14) { random_bodies(&w); }
         var i = below(45) - 2;
         var j = below(45) - 2;
         if (k == 0) { tawami_point(&w, odd(), part(), odd(), odd()); }
@@ -99,6 +137,30 @@ fn odd_calls() {
             tawami_cloth(&w, &a, &b, &d, i, j, &f);
         }
         if (k == 14 && (tawami_steps_wanted(&w, odd()) < 0 || tawami_too_long(&w) < 0.0)) { broken("steps", turn); }
+        if (k > 14) {
+            var a: f64[3];
+            var b: f64[3];
+            for (var c = 0; c < 3; c = c + 1) {
+                a[c] = part();
+                b[c] = part();
+            }
+            var which = below(4);
+            if (which == 0) { a[below(3)] = odd(); }
+            if (which == 1) { b[below(3)] = odd(); }
+            var size: f64 = 0.5;
+            if (which == 2) { size = odd(); }
+            var rub: f64 = 0.5;
+            if (which == 3) { rub = odd(); }
+            if (k == 15) { tawami_floor(&w, &a, &b, rub); }
+            if (k == 16) { tawami_ball(&w, &a, size, rub); }
+            if (k == 17) { tawami_capsule(&w, &a, &b, size, rub); }
+            if (k == 18) { tawami_disc(&w, &a, &b, size, rub); }
+            if (k == 19) {
+                tawami_thick(&w, i, j, size);
+                tawami_box(&w, &a, &b, &a, size, rub);
+            }
+            if (tawami_pressure(&w, i, &a) == 1 && i >= tawami_bodies(&w)) { broken("a body that isn't there", turn); }
+        }
         tawami_frame(&w);
         if (tawami_error(&w) == TAWAMI_ERR_NONE && _tawami_all_there(&w) == 0) {
             broken("a point was lost in silence", turn);
@@ -113,9 +175,14 @@ fn main() {
     alloc_init();
     var lost = worlds();
     odd_calls();
+    var outside = touching();
     var what = "fuzz: 600 random worlds, each moved twice, and 3000 odd calls; flown apart, with an error: ";
     var t: u8[32];
     fmt_int_buf(lost, &t);
+    print(what, strlen(what));
+    print(&t, strlen(&t));
+    what = "; 600 with bodies, of which outside to begin with, and to the end: ";
+    fmt_int_buf(outside, &t);
     print(what, strlen(what));
     println(&t);
     return 0;

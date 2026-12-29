@@ -1,0 +1,512 @@
+# touch.tcyr — bodies, and what touches them, against the laws of sliding.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/random.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A slope that falls by 3 in 5 along x, and a point on it. It slides with g·(sin - rub·cos), if that is above 0, and
+# after n small steps it has gone (1 + 1/n) times what that gives for the time.
+fn test_slope() {
+    test_group("a slope");
+    for (var k = 0; k < 4; k = k + 1) {
+        var w: TawamiWorld;
+        var o: f64[3];
+        var up: f64[3];
+        var p: f64[3];
+        set(&o, 0.0, 0.0, 0.0);
+        set(&up, 0.6, 0.8, 0.0);
+        var rub: f64 = 0.25 * f64_from(k);           # it holds from 0.75 on
+        if (k == 3) { rub = 0.7500001; }
+        tawami_init(&w);
+        tawami_floor(&w, &o, &up, rub);
+        tawami_point(&w, 0.0, 0.0, 0.0, 2.0);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        tawami_where(&w, 0, &p);
+        var gone: f64 = 0.8 * p[0] - 0.6 * p[1];
+        var right: f64 = 0.5 * 9.81 * (0.6 - 0.8 * rub) * (1.0 + 1.0 / 1200.0);
+        if (k == 3) { right = 0.0; }
+        told("rubbing", rub);
+        told("  gone in a second, m", gone);
+        told("  force that nothing holds, N", tawami_unrest(&w));
+        assert(f64_abs(gone - right) < 0.00000000001, "as far as the formula says");
+        assert(f64_abs(0.6 * p[0] + 0.8 * p[1]) < 0.000000000001, "neither above the slope nor in it");
+        var pull: f64 = 4.0 * right / (1.0 + 1.0 / 1200.0);
+        assert(f64_abs(tawami_unrest(&w) - pull) < 0.000000000001, "and that is the force that is left");
+        tawami_drop(&w);
+    }
+    # On a level floor it comes to a stop after v²/(2·rub·g). It is short of that by half a small step.
+    for (var steps = 20; steps <= 80; steps = steps * 4) {
+        var w: TawamiWorld;
+        var o: f64[3];
+        var up: f64[3];
+        var p: f64[3];
+        set(&o, 0.0, 0.0, 0.0);
+        set(&up, 0.0, 2.0, 0.0);
+        tawami_init(&w);
+        tawami_rate(&w, 60, steps);
+        tawami_floor(&w, &o, &up, 0.4);
+        tawami_point(&w, 0.0, 0.0, 0.0, 2.0);
+        tawami_push(&w, 0, 1.8, 0.0, -2.4);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        tawami_where(&w, 0, &p);
+        var short: f64 = 9.0 / (0.8 * 9.81) - f64_sqrt(p[0] * p[0] + p[2] * p[2]);
+        told("stops short of the formula by, m", short);
+        assert(f64_abs(short / (1.5 / f64_from(60 * steps)) - 1.0) < 0.01, "by half a small step");
+        assert(f64_abs(p[2] / p[0] + 4.0 / 3.0) < 0.0000000001, "in a straight line");
+        tawami_how_fast(&w, 0, &p);
+        assert(p[0] == 0.0 && p[1] == 0.0 && p[2] == 0.0, "and lies still");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A point that slides off a smooth ball leaves it when its height over the middle is two thirds of what it was at the
+# start. Before that it must not leave, and it must not become faster than its fall makes it.
+fn test_ball() {
+    test_group("off a smooth ball");
+    for (var steps = 20; steps <= 320; steps = steps * 4) {
+        var w: TawamiWorld;
+        var o: f64[3];
+        var p: f64[3];
+        var f: f64[3];
+        set(&o, 0.0, 0.0, 0.0);
+        tawami_init(&w);
+        tawami_rate(&w, 60, steps);
+        tawami_ball(&w, &o, 1.0, 0.0);
+        tawami_point(&w, 0.28, 0.96, 0.0, 0.5);
+        var most: f64 = tawami_energy(&w);
+        var left: f64 = 0.0;
+        var won: f64 = 0.0;
+        for (var i = 0; i < 60 * steps; i = i + 1) {
+            _tawami_steps(&w, 1, 0.0, 0.0);
+            tawami_pressure(&w, 0, &f);
+            if (f[0] * f[0] + f[1] * f[1] == 0.0 && left == 0.0) { left = height(&w, 0); }
+            if (tawami_energy(&w) - most > won) { won = tawami_energy(&w) - most; }
+        }
+        told("leaves at a height of, m", left);
+        told("  energy won, J", won);
+        var off: f64 = left - 0.64;
+        assert(f64_abs(off) < 4.0 / f64_from(60 * steps), "within what it falls in two small steps");
+        assert(won < 0.000000000001, "no energy from nothing");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A rope of rods runs over a capsule and is pulled at both ends by long, soft springs, at one much harder. It slides
+# that way, slowly, until rubbing holds it. Where a rope turns by b at a point, statics lets the pulls on both sides
+# differ by a factor of (1 + rub·tan(b/2))/(1 - rub·tan(b/2)); for many points together that is e^(rub·angle), Euler's
+# law for ropes.
+fn test_rope() {
+    test_group("a rope around a bar");
+    for (var k = 0; k < 2; k = k + 1) {
+        var rub: f64 = 0.2 + 0.2 * f64_from(k);
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        set(&a, 0.0, 0.0, -1.0);
+        set(&b, 0.0, 0.0, 1.0);
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_drag(&w, 300.0);
+        tawami_capsule(&w, &a, &b, 0.1, rub);
+        # 60 points: straight up on the left, 32 of them over the top, and down on the right.
+        var turn: f64 = 3.141592653589793 / 32.0;
+        var link: f64 = 0.2 * ganita_f64_sin_cr(0.5 * turn);
+        for (var i = 0; i < 61; i = i + 1) {
+            var x: f64 = -0.1;
+            var y: f64 = link * f64_from(i - 14);
+            if (i > 14) {
+                x = -0.1 * ganita_f64_cos_cr(turn * f64_from(i - 14));
+                y = 0.1 * ganita_f64_sin_cr(turn * f64_from(i - 14));
+            }
+            if (i > 46) {
+                x = 0.1;
+                y = -link * f64_from(i - 46);
+            }
+            tawami_point(&w, x, y, 0.0, 0.001);
+            if (i > 0) { tawami_spring(&w, i - 1, i, link, 0x7FF0000000000000); }
+        }
+        var left = tawami_point(&w, -0.1, -2.0, 0.0, 1.0);
+        var right = tawami_point(&w, 0.1, -2.0, 0.0, 1.0);
+        tawami_hold(&w, left);
+        tawami_hold(&w, right);
+        # 1 N on the left, and 6 or 9 N on the right, so that it slides for a while before it is held.
+        tawami_spring(&w, left, 0, 1.95 - 14.0 * link, 20.0);
+        tawami_spring(&w, 60, right, 1.7 - 14.0 * link - 0.15 * f64_from(k), 20.0);
+        tawami_settle(&w, 12.0);
+        var weak: f64 = tawami_tension(&w, 60);
+        var strong: f64 = tawami_tension(&w, 61);
+        # What statics allows for the angles that the rope has now.
+        var law: f64 = 1.0;
+        var angle: f64 = 0.0;
+        for (var i = 1; i < 60; i = i + 1) {
+            var p: f64[3];
+            var q: f64[3];
+            var r: f64[3];
+            tawami_where(&w, i - 1, &p);
+            tawami_where(&w, i, &q);
+            tawami_where(&w, i + 1, &r);
+            for (var c = 0; c < 3; c = c + 1) {
+                p[c] = q[c] - p[c];
+                r[c] = r[c] - q[c];
+            }
+            var bend: f64 = ganita_f64_atan2_cr(p[1] * r[0] - p[0] * r[1], p[0] * r[0] + p[1] * r[1]);
+            if (bend > 0.000001) {
+                var half: f64 = rub * ganita_f64_sin_cr(0.5 * bend) / ganita_f64_cos_cr(0.5 * bend);
+                law = law * (1.0 + half) / (1.0 - half);
+                angle = angle + bend;
+            }
+        }
+        told("rubbing", rub);
+        told("  pulls, N", weak);
+        told("  and, N", strong);
+        told("  their ratio", strong / weak);
+        told("  by statics", law);
+        told("  by Euler's law", ganita_f64_exp_cr(rub * angle));
+        told("  force that nothing holds, N", tawami_unrest(&w));
+        assert(f64_abs(strong / weak / law - 1.0) < 0.001, "as much as rubbing can hold, within a thousandth");
+        assert(tawami_unrest(&w) < 0.000001, "and it holds");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Is p in the body? Worked out from how the body was described, not from its distances.
+fn within(k, p: *f64, o: *f64, u: *f64, v: *f64, x: *f64): i64 {
+    var i: f64 = 0.0;
+    var j: f64 = 0.0;
+    var l: f64 = 0.0;
+    for (var c = 0; c < 3; c = c + 1) {
+        i = i + (p[c] - o[c]) * u[c];
+        j = j + (p[c] - o[c]) * v[c];
+        l = l + (p[c] - o[c]) * x[c];
+    }
+    var side: f64 = j * j + l * l;
+    if (k == 0) { return i < 0.0; }
+    if (k == 1) { return i * i + side < 0.25; }
+    if (k == 2) {
+        if (i >= 0.0 && i <= 0.7 && side < 0.09) { return 1; }
+        return i * i + side < 0.09 || (i - 0.7) * (i - 0.7) + side < 0.09;
+    }
+    if (k == 3) { return f64_abs(i) < 0.2 && side < 0.36; }
+    return f64_abs(i) < 0.5 && f64_abs(j) < 0.3 && f64_abs(l) < 0.4;
+}
+
+# For 300 places around each body, turned anyhow: a ball around the place that is as large as the distance touches the
+# surface, and none of 40 places in it is on the other side.
+fn test_gaps() {
+    test_group("how far it is to a body");
+    var w: TawamiWorld;
+    var o: f64[3];
+    var u: f64[3];
+    var v: f64[3];
+    var x: f64[3];
+    var e: f64[3];
+    set(&o, 0.1, -0.2, 0.3);
+    set(&u, 0.48, 0.6, 0.64);
+    set(&v, 0.8, 0.0, -0.6);
+    set(&x, -0.36, 0.8, -0.48);                      # u × v
+    tawami_init(&w);
+    tawami_floor(&w, &o, &u, 0.0);
+    tawami_ball(&w, &o, 0.5, 0.0);
+    set(&e, o[0] + 0.7 * u[0], o[1] + 0.7 * u[1], o[2] + 0.7 * u[2]);
+    tawami_capsule(&w, &o, &e, 0.3, 0.0);
+    var a: f64[3];
+    set(&a, o[0] - 0.2 * u[0], o[1] - 0.2 * u[1], o[2] - 0.2 * u[2]);
+    set(&e, o[0] + 0.2 * u[0], o[1] + 0.2 * u[1], o[2] + 0.2 * u[2]);
+    tawami_disc(&w, &a, &e, 0.6, 0.0);
+    set(&a, 0.5 * u[0], 0.5 * u[1], 0.5 * u[2]);
+    set(&e, 0.3 * v[0], 0.3 * v[1], 0.3 * v[2]);
+    tawami_box(&w, &o, &a, &e, 0.4, 0.0);
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "all five are there");
+    for (var k = 0; k < 5; k = k + 1) {
+        var wrong = 0;
+        var inside = 0;
+        for (var i = 0; i < 300; i = i + 1) {
+            var p: f64[3];
+            var n: f64[3];
+            var q: f64[3];
+            for (var c = 0; c < 3; c = c + 1) { p[c] = o[c] + 0.9 * part(); }
+            var gap: f64 = _tawami_gap(_tawami_body_at(&w, k), &p, &n);
+            var in_it = within(k, &p, &o, &u, &v, &x);
+            inside = inside + in_it;
+            if ((gap < 0.0) != in_it) { wrong = wrong + 1; }
+            if (f64_abs(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0) > 0.000000000001) { wrong = wrong + 1; }
+            # A little further than the distance is on the other side, a little less is not.
+            var beyond: f64 = gap + 0.000000001 * (1.0 - 2.0 * f64_from(in_it));
+            for (var c = 0; c < 3; c = c + 1) { q[c] = p[c] - beyond * n[c]; }
+            if (within(k, &q, &o, &u, &v, &x) == in_it) { wrong = wrong + 1; }
+            for (var j = 0; j < 40; j = j + 1) {
+                var far: f64 = 0.0;
+                for (var c = 0; c < 3; c = c + 1) {
+                    q[c] = part();
+                    far = far + q[c] * q[c];
+                }
+                far = f64_abs(gap) * 0.999999999 / f64_sqrt(far);
+                for (var c = 0; c < 3; c = c + 1) { q[c] = p[c] + far * q[c]; }
+                if (within(k, &q, &o, &u, &v, &x) != in_it) { wrong = wrong + 1; }
+            }
+        }
+        told("places inside, of 300", f64_from(inside));
+        assert_eq(wrong, 0, "every distance and direction is right");
+        assert(inside > 10 && inside < 290, "and there were some inside and some outside");
+    }
+    tawami_drop(&w);
+    return 0;
+}
+
+# What rests on bodies: the forces that nothing holds are gone, and what presses on the bodies is the weight.
+fn rests(w: *TawamiWorld, weight: f64) {
+    var f: f64[3];
+    var sum: f64[3];
+    set(&sum, 0.0, 0.0, 0.0);
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        tawami_pressure(w, i, &f);
+        for (var c = 0; c < 3; c = c + 1) { sum[c] = sum[c] + f[c]; }
+    }
+    told("  force that nothing holds, N", tawami_unrest(w));
+    told("  presses on the bodies, N", -sum[1]);
+    told("  and sideways, N", f64_sqrt(sum[0] * sum[0] + sum[2] * sum[2]));
+    assert(tawami_unrest(w) < 0.000001, "nothing pulls that isn't held");
+    assert(f64_abs(-sum[1] / weight - 1.0) < 0.0000001, "the bodies carry the weight");
+    assert(f64_abs(sum[0]) + f64_abs(sum[2]) < 0.0000001 * weight, "and nothing sideways");
+    return 0;
+}
+
+# A chain over a smooth bar, a cloth over a ball, and a point in the corner between a slope and a wall.
+fn test_rest() {
+    test_group("at rest on bodies");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, -1.0);
+    set(&b, 0.0, 0.0, 1.0);
+    tawami_init(&w);
+    tawami_capsule(&w, &a, &b, 0.05, 0.3);
+    set(&a, -0.2, 0.06, 0.0);
+    set(&b, 0.22, 0.06, 0.0);
+    tawami_rope(&w, &a, &b, 42, 0.1, 100.0);
+    tawami_settle(&w, 12.0);
+    told("a rope over a bar: its ends hang at, m", height(&w, 0));
+    told("  and, m", height(&w, 42));
+    rests(&w, 0.1 * 9.81);
+    tawami_drop(&w);
+    var f: TawamiFabric;
+    cotton(&f);
+    var c: f64[3];
+    tawami_init(&w);
+    set(&a, 0.0, 0.0, 0.0);
+    tawami_ball(&w, &a, 0.1, 0.4);
+    set(&c, -0.12, 0.103, -0.12);
+    set(&a, 0.24, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.24);
+    tawami_rate(&w, 60, 40);
+    tawami_cloth(&w, &c, &a, &b, 8, 8, &f);
+    tawami_thick(&w, 0, 81, 0.002);
+    tawami_settle(&w, 12.0);
+    told("a cloth on a ball: its corner hangs at, m", height(&w, 0));
+    rests(&w, 0.15 * 0.24 * 0.24 * 9.81);
+    var p: f64[3];
+    tawami_where(&w, 40, &p);
+    assert(f64_abs(f64_sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 0.102) < 0.000000001, "it keeps its distance");
+    tawami_drop(&w);
+    # On the slope the point presses with N, on the wall with M: N·0.8 = m·g and M = N·0.6.
+    tawami_init(&w);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.6, 0.8, 0.0);
+    tawami_floor(&w, &a, &b, 0.0);
+    set(&a, 1.0, 0.0, 0.0);
+    set(&b, -1.0, 0.0, 0.0);
+    tawami_floor(&w, &a, &b, 0.0);
+    tawami_point(&w, 0.9, 0.0, 0.0, 1.0);
+    tawami_settle(&w, 8.0);
+    told("a point in a corner, height in m", height(&w, 0));
+    rests(&w, 9.81);
+    tawami_pressure(&w, 1, &a);
+    told("  presses on the wall, N", a[0]);
+    assert(f64_abs(a[0] - 9.81 * 0.75) < 0.0000001, "as statics says");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Two slopes that meet in the line x = y = 0, each at `half` from upright.
+fn groove(w: *TawamiWorld, half: f64, rub: f64) {
+    var o: f64[3];
+    var up: f64[3];
+    set(&o, 0.0, 0.0, 0.0);
+    set(&up, ganita_f64_cos_cr(half), ganita_f64_sin_cr(half), 0.0);
+    tawami_init(w);
+    tawami_floor(w, &o, &up, rub);
+    up[0] = -up[0];
+    tawami_floor(w, &o, &up, rub);
+    return 0;
+}
+
+# Where two bodies meet. In a groove each side is pressed by m·g·cos/(2·sin(half)), so what slides down along it has
+# g·(sin - rub·cos/sin(half)). And a point that is shot into a wedge stays out of both sides, however narrow it is,
+# and is held at the bottom.
+fn test_groove() {
+    test_group("between two bodies");
+    for (var k = 0; k < 2; k = k + 1) {
+        var half: f64 = 3.141592653589793 / (4.0 + 2.0 * f64_from(k));       # 45 and 30 degrees
+        var w: TawamiWorld;
+        var p: f64[3];
+        groove(&w, half, 0.2);
+        tawami_gravity(&w, 0.0, -0.8 * 9.81, 0.6 * 9.81);
+        tawami_point(&w, 0.0, 0.0, 0.0, 0.7);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        tawami_where(&w, 0, &p);
+        var right: f64 = 0.5 * 9.81 * (0.6 - 0.2 * 0.8 / ganita_f64_sin_cr(half)) * (1.0 + 1.0 / 1200.0);
+        told("slides along a groove, m", p[2]);
+        told("  by the formula", right);
+        assert(f64_abs(p[2] / right - 1.0) < 0.000001, "as far as the formula says");
+        tawami_drop(&w);
+    }
+    for (var k = 0; k < 6; k = k + 1) {
+        var half: f64 = 0.35;
+        if (k % 3 == 1) { half = 0.05; }
+        if (k % 3 == 2) { half = 0.002; }
+        var w: TawamiWorld;
+        groove(&w, half, 0.5 * f64_from(k / 3));
+        tawami_point(&w, 0.0001, 0.5, 0.0, 1.0);
+        tawami_push(&w, 0, 1.0, -30.0, 0.0);
+        var deep: f64 = 0.0;
+        for (var i = 0; i < 120; i = i + 1) {
+            tawami_frame(&w);
+            deep = worse(deep, deepest(&w));
+        }
+        told("half a wedge, rad", half);
+        told("  deepest in a side, m", deep);
+        told("  force that nothing holds, N", tawami_unrest(&w));
+        assert(deep < 0.00000000001, "it stays out of both sides");
+        assert(f64_abs(height(&w, 0)) < 0.00000001 && tawami_unrest(&w) < 0.000001, "and is held at the bottom");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# The energy of motion and height (tests/motion.tcyr says why the springs' is left out).
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 9.81 * height(w, i));
+    }
+    return e;
+}
+
+# A cloth falls on the edge of a round table without rubbing, and from there on a floor with some. It only loses
+# energy, and no point is ever inside.
+fn test_fall() {
+    test_group("a cloth that falls");
+    var f: TawamiFabric;
+    cotton(&f);
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    tawami_init(&w);
+    set(&a, 0.0, 0.17, 0.0);
+    set(&b, 0.0, 0.2, 0.0);
+    tawami_disc(&w, &a, &b, 0.15, 0.0);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &a, &b, 0.3);
+    set(&c, 0.05, 0.3, -0.1);
+    set(&a, 0.24, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.24);
+    tawami_cloth(&w, &c, &a, &b, 8, 8, &f);
+    tawami_thick(&w, 0, 81, 0.001);
+    var before: f64 = lively(&w);
+    var start: f64 = before;
+    var won: f64 = 0.0;
+    var deep: f64 = 0.0;
+    for (var i = 0; i < 180; i = i + 1) {
+        tawami_frame(&w);
+        won = worse(won, _tawami_more(lively(&w) - start, 0.0));
+        for (var j = 0; j < 162; j = j + 1) {
+            var n: f64[3];
+            var gap: f64 = _tawami_gap(_tawami_body_at(&w, j % 2), _tawami_row(_tawami_place(&w), j / 2), &n) - 0.001;
+            if (gap < 0.0) { deep = worse(deep, gap); }
+        }
+    }
+    told("energy at the start, J", start);
+    told("and after 3 s", lively(&w));
+    told("won", won);
+    told("deepest in a body, m", deep);
+    assert(won == 0.0, "nothing is won");
+    assert(deep < 0.000000000001, "and nothing gets in");
+    assert(height(&w, 80) < 0.0011 && height(&w, 8) < 0.0011, "it has slid down to the floor");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A plate of half a millimetre is hit by a point at 3 km/s, which goes 2.5 m in a small step. It stops there and
+# doesn't bounce. A point that is inside a box to begin with comes out at the nearest side, slowly, and stays there.
+fn test_hard() {
+    test_group("hard cases");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    var p: f64[3];
+    tawami_init(&w);
+    set(&a, 0.0, -0.0005, 0.0);
+    set(&b, 0.0, 0.0, 0.0);
+    tawami_disc(&w, &a, &b, 1.0, 0.0);
+    tawami_point(&w, 0.0, 10.0, 0.0, 1.0);
+    tawami_push(&w, 0, 0.0, -3000.0, 0.0);
+    var high: f64 = 0.0;
+    for (var i = 0; i < 30; i = i + 1) {
+        tawami_frame(&w);
+        if (i > 0) { high = worse(high, height(&w, 0)); }
+    }
+    told("after the hit it is off the plate by, m", high);
+    assert(high < 0.000000000001, "it stops on the plate");
+    tawami_drop(&w);
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.3, 0.0, 0.0);
+    set(&p, 0.0, 0.2, 0.0);
+    tawami_box(&w, &a, &b, &p, 0.5, 0.5);
+    tawami_point(&w, 0.05, 0.18, 0.1, 1.0);
+    tawami_frame(&w);
+    told("out of a box in a frame by, m", height(&w, 0) - 0.18);
+    assert(f64_abs(height(&w, 0) - 0.18 - 0.1 / 60.0) < 0.000000000001, "a tenth of a metre a second");
+    tawami_how_fast(&w, 0, &p);
+    assert(f64_abs(p[1]) < 0.000000000001, "which is no speed of its own");
+    tawami_pressure(&w, 0, &p);
+    assert(f64_abs(p[1]) < 0.000000001, "and no pressure");
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    assert(f64_abs(height(&w, 0) - 0.2) < 0.000000000001, "and it stays where it comes out");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_slope();
+    test_ball();
+    test_rope();
+    test_gaps();
+    test_rest();
+    test_groove();
+    test_fall();
+    test_hard();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

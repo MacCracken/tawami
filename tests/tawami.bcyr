@@ -66,6 +66,14 @@ fn main(): i64 {
     frames("frame/cloth_32x32", &w, 10);
     tawami_settle(&w, 0.2);
     frames("frame/cloth_32x32_that_has_learned", &w, 10);
+    var o: f64[3];
+    o[0] = 0.45;
+    o[1] = -0.3;
+    o[2] = 0.45;
+    tawami_ball(&w, &o, 0.2, 0.4);
+    frames("frame/cloth_32x32_that_has_learned_and_a_ball", &w, 10);
+    tawami_drop(&w);
+    cloth(&w, 32);
     tawami_move(&w, 31, 0.66, 0.0, 0.0);
     tawami_settle(&w, 4.0);
     resting("rest/cloth_32x32_in_wrinkles", &w);

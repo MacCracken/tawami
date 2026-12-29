@@ -5,18 +5,20 @@
 
 # What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
 # - place: x, y, z, and one over its mass, or 0 while it is held fast;
-# - was: where it was before the small step that is going on;
+# - was: where it was before the small step that is going on, and how far it keeps away from bodies;
 # - speed: in m/s, and its mass;
 # - load: a scratch row for forces.
 struct TawamiWorld {
     place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
     bends: TawamiBuf; twists: TawamiBuf;
+    bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     gx: f64; gy: f64; gz: f64;                       # gravity, in m/s²
     drag: f64;                                       # how fast speed is lost, for each second
     frames; steps;                                   # frames in a second, and small steps in a frame
     small: f64;                                      # a small step, in seconds: 1 over their product
     done; past: f64;                                 # small steps since the rate was set, and seconds before that
     knows;                                           # 1 once the springs know the pull they have at rest
+    wide;                                            # how many points there were when `touches` was made
     error;
 }
 
@@ -33,6 +35,8 @@ fn _tawami_load(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(Ta
 fn _tawami_springs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, springs); }
 fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bends); }
 fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
+fn _tawami_bodies(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bodies); }
+fn _tawami_touches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, touches); }
 
 # Row `b` of point `id`, which is in range.
 fn _tawami_row(b: *TawamiBuf, id): *f64 { return _tawami_f64s(b.ptr + id * _TAWAMI_ROW); }
@@ -61,6 +65,8 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_springs(w));
     _tawami_buf_drop(_tawami_bends(w));
     _tawami_buf_drop(_tawami_twists(w));
+    _tawami_buf_drop(_tawami_bodies(w));
+    _tawami_buf_drop(_tawami_touches(w));
     return tawami_init(w);
 }
 
@@ -161,6 +167,7 @@ fn tawami_point(w: *TawamiWorld, x: f64, y: f64, z: f64, mass: f64): i64 {
     q[0] = x;
     q[1] = y;
     q[2] = z;
+    q[3] = 0.0;
     v[3] = mass;
     l[3] = 0.0;
     return id;

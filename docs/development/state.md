@@ -13,13 +13,15 @@
 
 - **M0 is done**: the repository, the decisions, and the probes' answers.
 - **Phase 1.1 is done**: points, springs, ropes, small steps, and settling. A hanging tape, chains and nets rest within 1e-10 m of where they should.
-- **Phase 1.2 is done**: bending, twist, and cloths with the numbers of a fabric. A beam sinks as its formula says, with a mistake of 1/n² for n links. No contact yet:
-  a cloth falls through everything, itself included.
+- **Phase 1.2 is done**: bending, twist, and cloths with the numbers of a fabric. A beam sinks as its formula says, with a mistake of 1/n² for n links.
 - **Phase 1.3 is done**: `tawami_rest`, the last calculation, in the second bundle. It takes a world that has settled a little to its exact resting place: 1e-13 N is left on a cloth, also on
   one in wrinkles that never rests by small steps.
+- **Phase 1.4 is done**: floor, ball, capsule, disc and box, which stand still. A point that is outside stays outside, at any speed; rubbing follows Coulomb's law; what lies on something rests exactly.
+  Only points are stopped: between them a cloth cuts through edges, and through itself anyway.
 - **Known limits**: with too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
   In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
-- **Next is phase 1.4**, simple bodies and contact.
+  `tawami_rest` leaves a world with bodies as it is (phase 2.2). In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
+- **Next is phase 1.5**, contact between the points: the edge of a seat.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); where the numbers of fabrics come from (P3), which can wait until 0.2.0; and whether `tawami_rest` should be in the first bundle too, as it needs
@@ -31,18 +33,19 @@
 
 ## Tests
 
-- 8 suites with 263 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 154 numbers, is the same on all of them to
+- 9 suites with 367 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 235 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
-- two fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, each moved twice, and 3,000 calls with odd numbers; and 400 random worlds brought to rest, each twice.
+- two fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, each moved twice, 600 more with bodies, and 3,000 calls with odd numbers; and 400 random worlds brought to rest, each twice.
   40 of these are not reached; more than 60 would be an error
-- three examples with the output they must print
-- `bash scripts/gates.sh` runs all of it in under a minute
+- four examples with the output they must print
+- `bash scripts/gates.sh` runs all of it in about a minute
 
 ## Speed
 
 `cyrius bench tests`, a frame of 20 small steps on one core of a Ryzen 7 5800H, which was nearly idle: a cloth of 32 × 32 points 8.8 ms, the same once it has learned 17.5 ms, a rope of
-1,000 links 1.3 ms. That cloth has 3,906 springs, 1,920 bends and 961 twists. In phase 1.1, with other work on the machine, its springs alone took 5.3 and 8.8 ms.
+1,000 links 1.3 ms. That cloth has 3,906 springs, 1,920 bends and 961 twists. In phase 1.1, with other work on the machine, its springs alone took 5.3 and 8.8 ms. A ball under
+the cloth adds 5 to 7 %.
 
 `tawami_rest` for a cloth of 32 × 32 points in wrinkles that has settled for 4 seconds: 0.46 s. One of 61 × 61 that had settled for 2 seconds took about 20 s.
 
