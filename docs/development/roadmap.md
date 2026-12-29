@@ -52,7 +52,9 @@ should, within the stated mistakes.
 *Done when* 1,024 points with 20 small steps take 4 ms or less on eight cores, contact included, with the same bits as on one; and six fabrics have numbers with a
 source.
 
-- [ ] **3.1 Strips and seams** for any mesh, and threads. A record of the time on a quiet machine, first of all.
+- [x] **3.1 Strips and seams** (2026-12-29) for any mesh, and threads: `tawami_threads`. One way to cut for cloths of every shape, ropes and nets numbered at random ([ADR 0006](../adr/0006-strips-for-threads.md)), a crew that waits for tasks and not for threads
+      ([ADR 0019](../adr/0019-a-crew-that-waits-for-tasks.md)), and contacts in rounds ([ADR 0020](../adr/0020-contacts-in-rounds.md)). Beyond the plan: one core is faster, too: 1.2 to 1.5 times without cloth on cloth, and twice with it, from tighter loops and a new search. That part was held against 0.1.0 bit by bit
+      ([note 013](../architecture/013-one-knot-says-nothing.md)). What is missing for the 4 ms is in [`state.md`](state.md#speed).
 - [ ] **3.2 Fabrics**: mass, stretch along both threads, shear, bending. Their sources are to be settled before (P3).
 - [ ] **3.3 Wind**, through pavan's fields.
 - [ ] **3.4 Rest**: what doesn't move costs nothing. And `tawami_rest` with a decomposition that works on blocks and on several cores: it takes one to two minutes for a cloth of 45 × 45 points on a stool.

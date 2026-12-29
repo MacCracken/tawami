@@ -48,6 +48,15 @@ The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
 cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, and the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth.
 
+## Several threads
+
+```cyrius
+tawami_threads(&w, 8);                                          # from now on, until tawami_drop
+```
+
+What comes out has the same bits as with one, so a game can choose by the machine it runs on. Take no more than there are cores free: a thread that loses its core holds up the others. For fewer than some two hundred points more
+threads bring nothing. How fast it is stands in [state.md](docs/development/state.md#speed).
+
 ## What it promises
 
 - **What is outside of a body stays outside**, at any speed and with any number of small steps.

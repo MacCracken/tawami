@@ -14,6 +14,7 @@ struct TawamiFabric { mass: f64; along: f64; across: f64; shear: f64; bend_along
 # sides are while nothing pulls, in metres.
 struct TawamiCloth { first; m; n; long: f64; deep: f64; }
 
+#inline
 fn _tawami_as_cloths(p): *TawamiCloth { return p; }
 
 # The cloth whose first point is `first`, or 0.

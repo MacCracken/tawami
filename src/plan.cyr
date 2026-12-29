@@ -1,0 +1,383 @@
+# plan.cyr — how springs, bends and twists are cut into strips and seams, so that several threads can work on them
+# (ADR 0006).
+#
+# All points stand in a row, in some order. The row is cut into strips. A rule whose points lie in one strip belongs to
+# that strip, and one that reaches over a cut belongs to the seam there. All strips can be done at once, and then all
+# seams, if no rule reaches over two cuts, and no point is reached by two seams. Whether a cut may be made somewhere
+# follows from how far the rules reach over it, whatever the mesh looks like.
+#
+# In which order the points stand decides how good that is. A cloth is numbered row by row, and that is the best there
+# is for it. For a mesh with another numbering, or a cloth much wider than long, the order is by levels: from a point at
+# the edge, each a step further away. Both are tried, and the better one is taken.
+#
+# What is small is one strip, and then the rules are worked through as they were made. The plan depends on who is joined
+# to whom and on nothing else, least of all on how many threads there are.
+
+# The three sorts of rules. In each of them the points come first, two, three and four of them.
+const _TAWAMI_SPRINGS = 0;
+const _TAWAMI_BENDS = 1;
+const _TAWAMI_TWISTS = 2;
+
+# How much work a rule of each sort is, roughly, and how much a strip has at least: that of 125 points of a cloth.
+const _TAWAMI_SPRING_WORK = 2;
+const _TAWAMI_BEND_WORK = 4;
+const _TAWAMI_TWIST_WORK = 5;
+const _TAWAMI_STRIP_WORK = 2200;
+
+# The most strips. More than this many threads don't make it faster, and every seam is a place where a pull has to wait
+# for the next small step.
+const _TAWAMI_STRIPS = 32;
+
+# One sort of rules: where they are, how long each is, how many points it has and how much work it is.
+struct TawamiSort { at; count; size; points; work; }
+
+# A row of points that is being cut.
+# - n: how many. place: for each point where in the row it stands. all: the work of all rules.
+# - load: for each place the work of the rules that begin there, which is where the first of their points stands.
+# - far: how far those reach that begin at a place or before it. near: where those begin that end at a place or behind
+#   it. over: the work of those that reach over the cut before a place.
+# - cuts: where each strip begins, and at the end n. strips: how many there are. worst: the work of the largest strip
+#   and of the largest seam together, which is what nobody can do faster.
+struct TawamiRowPlan { n; place; all; load; far; near; over; cuts; strips; worst; }
+
+# The three sorts, into the record at `s`.
+fn _tawami_sort_of(w: *TawamiWorld, kind, s: *TawamiSort): i64 {
+    var b: *TawamiBuf = _tawami_springs(w);
+    s.size = sizeof(TawamiSpring);
+    s.points = 2;
+    s.work = _TAWAMI_SPRING_WORK;
+    if (kind == _TAWAMI_BENDS) {
+        b = _tawami_bends(w);
+        s.size = sizeof(TawamiBend);
+        s.points = 3;
+        s.work = _TAWAMI_BEND_WORK;
+    }
+    if (kind == _TAWAMI_TWISTS) {
+        b = _tawami_twists(w);
+        s.size = sizeof(TawamiTwist);
+        s.points = 4;
+        s.work = _TAWAMI_TWIST_WORK;
+    }
+    s.at = b.ptr;
+    s.count = b.len;
+    return 0;
+}
+
+# The points of part `id` that can be reached from `root`, level by level, into `queue`: how many. `level` gets the
+# level of each. `seen` is a scratch row in which `stamp` has not been used yet. start and near are the neighbours:
+# those of point v are near[start[v]] up to, but without, near[start[v + 1]].
+fn _tawami_levels(start: *i64, near: *i64, part: *i64, id, root, queue: *i64, level: *i64, seen: *i64, stamp): i64 {
+    queue[0] = root;
+    level[root] = 0;
+    seen[root] = stamp;
+    var count = 1;
+    for (var i = 0; i < count; i = i + 1) {
+        var v = queue[i];
+        for (var p = start[v]; p < start[v + 1]; p = p + 1) {
+            var u = near[p];
+            if (part[u] == id && seen[u] != stamp) {
+                seen[u] = stamp;
+                level[u] = level[v] + 1;
+                queue[count] = u;
+                count = count + 1;
+            }
+        }
+    }
+    return count;
+}
+
+# Where the first and the last point of the rule at `rule` stand, into the two words at `ends`.
+fn _tawami_ends(place: *i64, rule, points, ends: *i64): i64 {
+    var ids: *i64 = _tawami_i64s(rule);
+    var low = place[ids[0]];
+    var high = low;
+    for (var k = 1; k < points; k = k + 1) {
+        var x = place[ids[k]];
+        if (x < low) { low = x; }
+        if (x > high) { high = x; }
+    }
+    ends[0] = low;
+    ends[1] = high;
+    return 0;
+}
+
+# The strip in which place x is.
+fn _tawami_strip_of(r: *TawamiRowPlan, x): i64 {
+    var cuts: *i64 = _tawami_i64s(r.cuts);
+    var low = 0;
+    var high = r.strips;
+    while (high - low > 1) {
+        var middle = (low + high) / 2;
+        if (cuts[middle] <= x) { low = middle; } else { high = middle; }
+    }
+    return low;
+}
+
+# Looks how far the rules reach, for the order in r.place.
+fn _tawami_spans(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
+    var n = r.n;
+    var load: *i64 = _tawami_i64s(r.load);
+    var far: *i64 = _tawami_i64s(r.far);
+    var near: *i64 = _tawami_i64s(r.near);
+    var over: *i64 = _tawami_i64s(r.over);
+    for (var i = 0; i < n; i = i + 1) {
+        load[i] = 0;
+        far[i] = i;
+        near[i] = i;
+        over[i] = 0;
+    }
+    over[n] = 0;
+    r.all = 0;
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var s: TawamiSort;
+        _tawami_sort_of(w, kind, &s);
+        for (var i = 0; i < s.count; i = i + 1) {
+            var ends: i64[2];
+            _tawami_ends(r.place, s.at + i * s.size, s.points, &ends);
+            var low = ends[0];
+            var high = ends[1];
+            load[low] = load[low] + s.work;
+            if (high > far[low]) { far[low] = high; }
+            if (low < near[high]) { near[high] = low; }
+            over[low + 1] = over[low + 1] + s.work;
+            over[high + 1] = over[high + 1] - s.work;
+        }
+        r.all = r.all + s.count * s.work;
+    }
+    for (var i = 1; i < n; i = i + 1) {
+        if (far[i - 1] > far[i]) { far[i] = far[i - 1]; }
+        over[i] = over[i] + over[i - 1];
+    }
+    for (var i = n - 2; i >= 0; i = i - 1) { if (near[i + 1] < near[i]) { near[i] = near[i + 1]; } }
+    return 0;
+}
+
+# Cuts the row. Each strip gets a share of the work or a little more, and ends where the least reaches over.
+fn _tawami_cut(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
+    _tawami_spans(w, r);
+    var n = r.n;
+    var load: *i64 = _tawami_i64s(r.load);
+    var far: *i64 = _tawami_i64s(r.far);
+    var near: *i64 = _tawami_i64s(r.near);
+    var over: *i64 = _tawami_i64s(r.over);
+    var cuts: *i64 = _tawami_i64s(r.cuts);
+    var share = _TAWAMI_STRIP_WORK;
+    if (r.all / _TAWAMI_STRIPS > share) { share = r.all / _TAWAMI_STRIPS; }
+    var left = r.all;
+    var held = -1;                                   # how far the seam before this strip reaches into it
+    cuts[0] = 0;
+    r.strips = 1;
+    while (r.strips < _TAWAMI_STRIPS) {
+        var best = -1;
+        var before = 0;                              # the work before the best place to cut
+        var sum = 0;
+        for (var b = cuts[r.strips - 1] + 1; b < n; b = b + 1) {
+            sum = sum + load[b - 1];
+            if (sum < share) { continue; }
+            if (best >= 0 && sum > share + 3 * share / 10) { break; }
+            # The rules over this cut begin at near[b] or later. That has to lie behind what the last seam reaches.
+            if (near[b] > held && b > held && (best < 0 || over[b] < over[best])) {
+                best = b;
+                before = sum;
+            }
+        }
+        if (best < 0 || left - before < share / 2) { break; }
+        left = left - before;
+        held = far[best - 1];
+        cuts[r.strips] = best;
+        r.strips = r.strips + 1;
+    }
+    cuts[r.strips] = n;
+    # How good is it?
+    var work: i64[_TAWAMI_STRIPS];
+    var seams: i64[_TAWAMI_STRIPS];
+    for (var i = 0; i < r.strips; i = i + 1) {
+        work[i] = 0;
+        seams[i] = 0;
+    }
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var s: TawamiSort;
+        _tawami_sort_of(w, kind, &s);
+        for (var i = 0; i < s.count; i = i + 1) {
+            var ends: i64[2];
+            _tawami_ends(r.place, s.at + i * s.size, s.points, &ends);
+            var a = _tawami_strip_of(r, ends[0]);
+            if (ends[1] < cuts[a + 1]) { work[a] = work[a] + s.work; } else { seams[a] = seams[a] + s.work; }
+        }
+    }
+    var most = 0;
+    var wide = 0;
+    for (var i = 0; i < r.strips; i = i + 1) {
+        if (work[i] > most) { most = work[i]; }
+        if (seams[i] > wide) { wide = seams[i]; }
+    }
+    r.worst = most + wide;
+    return 0;
+}
+
+# Puts the points in a row by levels: r.place. Each part of the world that hangs together comes after the one before.
+# 1, or 0 when memory is refused.
+#must_use
+fn _tawami_by_levels(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
+    var n = r.n;
+    var joined = 2 * tawami_springs(w) + 6 * tawami_bends(w) + 12 * tawami_twists(w);
+    var work = fl_alloc(8 * (5 * n + 1 + joined));
+    if (work == 0) { return 0; }
+    var start: *i64 = _tawami_i64s(work);
+    var near: *i64 = _tawami_i64s(work + 8 * (n + 1));
+    var part: *i64 = _tawami_i64s(work + 8 * (n + 1 + joined));
+    var queue: *i64 = _tawami_i64s(work + 8 * (2 * n + 1 + joined));
+    var level: *i64 = _tawami_i64s(work + 8 * (3 * n + 1 + joined));
+    var seen: *i64 = _tawami_i64s(work + 8 * (4 * n + 1 + joined));
+    for (var i = 0; i < n; i = i + 1) {
+        start[i] = 0;
+        part[i] = 0;
+        seen[i] = 0;
+    }
+    start[n] = 0;
+    # Who is joined to whom: first how many, then who.
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var kind = 0; kind < 3; kind = kind + 1) {
+            var s: TawamiSort;
+            _tawami_sort_of(w, kind, &s);
+            for (var i = 0; i < s.count; i = i + 1) {
+                var ids: *i64 = _tawami_i64s(s.at + i * s.size);
+                for (var k = 0; k < s.points; k = k + 1) {
+                    var v = ids[k];
+                    if (turn == 0) {
+                        start[v] = start[v] + s.points - 1;
+                        continue;
+                    }
+                    for (var l = 0; l < s.points; l = l + 1) {
+                        if (l == k) { continue; }
+                        start[v] = start[v] - 1;
+                        near[start[v]] = ids[l];
+                    }
+                }
+            }
+        }
+        # Where the neighbours of each end. The second round fills them in from there, backwards.
+        for (var i = 1; i <= n && turn == 0; i = i + 1) { start[i] = start[i] + start[i - 1]; }
+    }
+    var place: *i64 = _tawami_i64s(r.place);
+    var stamp = 0;
+    var done = 0;
+    for (var v = 0; v < n; v = v + 1) {
+        if (part[v] != 0) { continue; }
+        # From a point at the edge: the last one that is reached, and again while that makes it deeper.
+        var root = v;
+        var deep = -1;
+        var count = 0;
+        for (var turn = 0; turn < 7; turn = turn + 1) {
+            stamp = stamp + 1;
+            count = _tawami_levels(start, near, part, 0, root, queue, level, seen, stamp);
+            var last = queue[count - 1];
+            if (level[last] <= deep) { break; }
+            deep = level[last];
+            root = last;
+        }
+        for (var i = 0; i < count; i = i + 1) {
+            place[queue[i]] = done + i;
+            part[queue[i]] = 1;
+        }
+        done = done + count;
+    }
+    fl_free(work);
+    return 1;
+}
+
+# Writes down which rules are worked through together: w.plan has for each sort where the list of each strip begins,
+# then of each seam, and where the last one ends, as addresses, and behind that the lists, in which each rule stands
+# with how far it is from the first one, in bytes. In each list the rules stand as they were made. 1, or 0 when memory
+# is refused.
+#must_use
+fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
+    var plan: *TawamiBuf = _tawami_plans(w);
+    var groups = 2 * r.strips - 1;
+    var rules = tawami_springs(w) + tawami_bends(w) + tawami_twists(w);
+    plan.len = 0;
+    if (_tawami_buf_add(plan, 3 * (groups + 1) + rules, 8) == 0) { return 0; }
+    var cuts: *i64 = _tawami_i64s(r.cuts);
+    var to = plan.ptr + 24 * (groups + 1);
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var s: TawamiSort;
+        _tawami_sort_of(w, kind, &s);
+        var starts: *i64 = _tawami_i64s(plan.ptr + 8 * kind * (groups + 1));
+        for (var turn = 0; turn < 2; turn = turn + 1) {
+            for (var i = 0; i < s.count; i = i + 1) {
+                var ends: i64[2];
+                _tawami_ends(r.place, s.at + i * s.size, s.points, &ends);
+                var g = _tawami_strip_of(r, ends[0]);
+                if (ends[1] >= cuts[g + 1]) { g = r.strips + g; }
+                if (turn == 1) { store64(starts[g], i * s.size); }
+                starts[g] = starts[g] + 8;
+            }
+            # After the first round: where each list begins. After the second they stand where they end: back again.
+            var at = to;
+            for (var g = 0; g < groups && turn == 0; g = g + 1) {
+                var long = starts[g];
+                starts[g] = at;
+                at = at + long;
+            }
+            for (var g = groups; g > 0 && turn == 1; g = g - 1) { starts[g] = starts[g - 1]; }
+        }
+        starts[0] = to;
+        to = to + 8 * s.count;
+    }
+    w.strips = r.strips;
+    return 1;
+}
+
+# Makes the plan, if anything has been added since the last one: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_lay_out(w: *TawamiWorld): i64 {
+    var n = tawami_points(w);
+    if (w.strips > 0 && w.plan_points == n && w.plan_springs == tawami_springs(w)
+      && w.plan_bends == tawami_bends(w) && w.plan_twists == tawami_twists(w)) {
+        return 1;
+    }
+    w.strips = 0;
+    # Two rows, of which the better one is taken. They share all but the order and the cuts.
+    var block = fl_alloc(8 * (6 * n + 2 * (_TAWAMI_STRIPS + 1) + 1));
+    if (block == 0) { return 0; }
+    var one: TawamiRowPlan;
+    var two: TawamiRowPlan;
+    one.n = n;
+    one.place = block;
+    one.load = block + 16 * n;
+    one.far = block + 24 * n;
+    one.near = block + 32 * n;
+    one.over = block + 40 * n;
+    one.cuts = block + 48 * n + 8;
+    two = one;
+    two.place = block + 8 * n;
+    two.cuts = one.cuts + 8 * (_TAWAMI_STRIPS + 1);
+    var place: *i64 = _tawami_i64s(one.place);
+    for (var i = 0; i < n; i = i + 1) { place[i] = i; }
+    _tawami_cut(w, &one);
+    var ok = 1;
+    var best: *TawamiRowPlan = &one;
+    # Is it worth another try? Not when it is small, nor when eight threads would have little to wait for.
+    if (one.all > 2 * _TAWAMI_STRIP_WORK && one.worst > one.all / 6) {
+        ok = _tawami_by_levels(w, &two);
+        if (ok == 1) {
+            _tawami_cut(w, &two);
+            if (two.worst < one.worst) { best = &two; }
+        }
+    }
+    if (ok == 1) { ok = _tawami_list(w, best); }
+    fl_free(block);
+    if (ok == 0) { return 0; }
+    w.plan_points = n;
+    w.plan_springs = tawami_springs(w);
+    w.plan_bends = tawami_bends(w);
+    w.plan_twists = tawami_twists(w);
+    return 1;
+}
+
+# Where the list of group g of a sort begins. It ends where that of g + 1 begins. The groups are the strips, and then
+# the seams.
+fn _tawami_group(w: *TawamiWorld, kind, g): i64 {
+    var plan: *TawamiBuf = _tawami_plans(w);
+    return load64(plan.ptr + 8 * (kind * 2 * w.strips + g));
+}

@@ -17,6 +17,9 @@ modules = [
     "src/error.cyr",
     "src/buf.cyr",
     "src/world.cyr",
+    "src/crew.cyr",
+    "src/plan.cyr",
+    "src/rounds.cyr",
     "src/spring.cyr",
     "src/bend.cyr",
     "src/cloth.cyr",
@@ -24,6 +27,7 @@ modules = [
     "src/touch.cyr",
     "src/skin.cyr",
     "src/close.cyr",
+    "src/search.cyr",
     "src/step.cyr",
     "src/rest.cyr",
     "src/enough.cyr",
@@ -36,6 +40,9 @@ modules = [
     "src/error.cyr",
     "src/buf.cyr",
     "src/world.cyr",
+    "src/crew.cyr",
+    "src/plan.cyr",
+    "src/rounds.cyr",
     "src/spring.cyr",
     "src/bend.cyr",
     "src/cloth.cyr",
@@ -43,6 +50,7 @@ modules = [
     "src/touch.cyr",
     "src/skin.cyr",
     "src/close.cyr",
+    "src/search.cyr",
     "src/step.cyr",
     "src/rest.cyr",
     "src/enough.cyr",
@@ -54,7 +62,7 @@ modules = [
 ]
 
 [deps]
-stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist"]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "thread"]
 
 # For the second bundle only (src/katachi.cyr): katachi 0.1.0, which brings hisab 3.6.0. It is resolved when the feature
 # asks, so a game never gets it. lib/ holds both, so that the suites need no flag. A program that calls tawami_to_katachi

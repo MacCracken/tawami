@@ -52,5 +52,15 @@ fn _tawami_buf_add(b: *TawamiBuf, n, size): i64 {
 }
 
 # The address `p` as a pointer to f64s, or to words.
+#inline
 fn _tawami_f64s(p): *f64 { return p; }
+#inline
 fn _tawami_i64s(p): *i64 { return p; }
+
+# Four f64s by name: what a row has for a point (src/world.cyr), or a direction and a distance. The compiler reads a
+# field with half the instructions of an element, so the loops that run for everything in every small step use this.
+struct TawamiFour { x: f64; y: f64; z: f64; w: f64; }
+
+# The address `p` as a pointer to such four.
+#inline
+fn _tawami_fours(p): *TawamiFour { return p; }

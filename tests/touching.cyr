@@ -27,9 +27,9 @@ fn fastest(w: *TawamiWorld): f64 {
 }
 
 # Random worlds of ropes, cloths and bodies; each: 1 when they touch each other as well (src/close.cyr). Those that
-# begin outside of all bodies are moved for a second, twice from the same start, and stay outside: points always,
-# threads and faces but for a tenth of a millimetre, unless something moved more than 3 cm in a small step. They win no
-# energy. Of the others, one in eight is moved, too. Returns how many began outside.
+# begin outside of all bodies are moved for a second, twice from the same start, the second time by several threads,
+# and stay outside: points always, threads and faces but for a tenth of a millimetre, unless something moved more than
+# 3 cm in a small step. They win no energy. Of the others, one in eight is moved, too. Returns how many began outside.
 fn touching(worlds, each): i64 {
     var outside = 0;
     for (var turn = 0; turn < worlds; turn = turn + 1) {
@@ -41,6 +41,7 @@ fn touching(worlds, each): i64 {
             if (random_things(&w) != TAWAMI_ERR_NONE) { broken("a rope or a cloth was refused", turn); }
             if (random_bodies(&w) != TAWAMI_ERR_NONE) { broken("a body was refused", turn); }
             if (each == 1) { tawami_each_other(&w, 0.3); }
+            if (again == 1) { tawami_threads(&w, 2 + turn % 3); }              # which must make no difference
             var clear = deepest(&w) == 0.0 && deepest_patch(&w, 8) == 0.0;
             if (clear == 0 && turn % 8 != 0) {
                 tawami_drop(&w);

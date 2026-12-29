@@ -39,3 +39,5 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0016](0016-a-cloth-in-a-model.md) | A cloth in a model has the triangles that touched, and its layers stay within its thickness | — |
 | [0017](0017-cloth-on-cloth.md) | One direction that separates two parts keeps them from passing | — |
 | [0018](0018-props.md) | What holds a cloth up is a prop, which learns its force | — |
+| [0019](0019-a-crew-that-waits-for-tasks.md) | The threads wait for tasks, not for each other | — |
+| [0020](0020-contacts-in-rounds.md) | Contacts are done in rounds, and each keeps its own | — |

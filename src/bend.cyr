@@ -23,14 +23,18 @@ struct TawamiBend {
 struct TawamiTwist { a; b; c; d; soft: f64; knows: f64; force: f64; }
 
 # The address `p` as a pointer to bends, or to twists.
+#inline
 fn _tawami_as_bends(p): *TawamiBend { return p; }
+#inline
 fn _tawami_as_twists(p): *TawamiTwist { return p; }
 
 # Bend `i`, or twist `i`, which is in range.
+#inline
 fn _tawami_bend_at(w: *TawamiWorld, i): *TawamiBend {
     var b: *TawamiBuf = _tawami_bends(w);
     return b.ptr + i * sizeof(TawamiBend);
 }
+#inline
 fn _tawami_twist_at(w: *TawamiWorld, i): *TawamiTwist {
     var b: *TawamiBuf = _tawami_twists(w);
     return b.ptr + i * sizeof(TawamiTwist);
@@ -108,23 +112,27 @@ fn _tawami_twist(w: *TawamiWorld, a, b, c, d, stiffness: f64): i64 {
     return id;
 }
 
-# Every bend in turn moves its middle point towards the line, and the line towards it. `learn` as in _tawami_pull.
-fn _tawami_straighten(w: *TawamiWorld, learn: f64): i64 {
+# Every bend of a group in turn moves its middle point towards the line, and the line towards it. The groups are as in
+# _tawami_pull_some.
+fn _tawami_straighten(w: *TawamiWorld, g): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var at = place.ptr;
-    var s: *TawamiBend = _tawami_bend_at(w, 0);
+    var base = _tawami_bend_at(w, 0);
+    var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    for (var n = tawami_bends(w); n > 0; n = n - 1) {
-        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
-        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
-        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
-        var ex: f64 = c[0] - a[0];
-        var ey: f64 = c[1] - a[1];
-        var ez: f64 = c[2] - a[2];
-        var ux: f64 = b[0] - a[0];
-        var uy: f64 = b[1] - a[1];
-        var uz: f64 = b[2] - a[2];
+    var end = _tawami_group(w, _TAWAMI_BENDS, g + 1);
+    for (var i = _tawami_group(w, _TAWAMI_BENDS, g); i < end; i = i + 8) {
+        var s: *TawamiBend = _tawami_as_bends(base + load64(i));
+        var a: *TawamiFour = _tawami_fours(at + s.a * _TAWAMI_ROW);
+        var b: *TawamiFour = _tawami_fours(at + s.b * _TAWAMI_ROW);
+        var c: *TawamiFour = _tawami_fours(at + s.c * _TAWAMI_ROW);
+        var ex: f64 = c.x - a.x;
+        var ey: f64 = c.y - a.y;
+        var ez: f64 = c.z - a.z;
+        var ux: f64 = b.x - a.x;
+        var uy: f64 = b.y - a.y;
+        var uz: f64 = b.z - a.z;
         var ee: f64 = ex * ex + ey * ey + ez * ez;
         var ue: f64 = ux * ex + uy * ey + uz * ez;
         var fx: f64 = s.knows;
@@ -141,24 +149,24 @@ fn _tawami_straighten(w: *TawamiWorld, learn: f64): i64 {
             fz = fz - gone * ez;
         }
         var r: f64 = 1.0 - t;
-        var wa: f64 = a[3] * r;
-        var wb: f64 = b[3];
-        var wc: f64 = c[3] * t;
+        var wa: f64 = a.w * r;
+        var wb: f64 = b.w;
+        var wc: f64 = c.w * t;
         var whole: f64 = wa * r + wb + wc * t + s.soft * hh;
         if (whole > 0.0) {                           # above 0 unless all three are held and the bend is hard
             var give: f64 = -1.0 / whole;
             var x: f64 = (ux - t * ex + s.soft * fx) * give;
             var y: f64 = (uy - t * ey + s.soft * fy) * give;
             var z: f64 = (uz - t * ez + s.soft * fz) * give;
-            a[0] = a[0] - wa * x;
-            a[1] = a[1] - wa * y;
-            a[2] = a[2] - wa * z;
-            b[0] = b[0] + wb * x;
-            b[1] = b[1] + wb * y;
-            b[2] = b[2] + wb * z;
-            c[0] = c[0] - wc * x;
-            c[1] = c[1] - wc * y;
-            c[2] = c[2] - wc * z;
+            a.x = a.x - wa * x;
+            a.y = a.y - wa * y;
+            a.z = a.z - wa * z;
+            b.x = b.x + wb * x;
+            b.y = b.y + wb * y;
+            b.z = b.z + wb * z;
+            c.x = c.x - wc * x;
+            c.y = c.y - wc * y;
+            c.z = c.z - wc * z;
             s.force = fx + x * hh;
             s.force_y = fy + y * hh;
             s.force_z = fz + z * hh;
@@ -166,25 +174,27 @@ fn _tawami_straighten(w: *TawamiWorld, learn: f64): i64 {
             s.knows_y = fy + learn * (y * hh);
             s.knows_z = fz + learn * (z * hh);
         }
-        s = s + 1;
     }
     return 0;
 }
 
+# How two lines pass each other, as _tawami_pass finds out.
+struct TawamiPass { x: f64; y: f64; z: f64; apart: f64; t: f64; u: f64; }
+
 # How two lines pass each other: the one from a to d and the one from b to c, all four rows of f64s. Into `out`: the
-# direction from the second to the first where they are nearest (three f64s of length 1), how far they are apart in
-# that direction, and how far along each of them that is, from 0 at a to 1 at d, and from 0 at b to 1 at c. 1, or 0
-# when they run side by side or have no length.
-fn _tawami_pass(a: *f64, b: *f64, c: *f64, d: *f64, out: *f64): i64 {
-    var px: f64 = d[0] - a[0];
-    var py: f64 = d[1] - a[1];
-    var pz: f64 = d[2] - a[2];
-    var qx: f64 = c[0] - b[0];
-    var qy: f64 = c[1] - b[1];
-    var qz: f64 = c[2] - b[2];
-    var rx: f64 = a[0] - b[0];
-    var ry: f64 = a[1] - b[1];
-    var rz: f64 = a[2] - b[2];
+# direction from the second to the first where they are nearest, of length 1, how far they are apart in that direction,
+# and how far along each of them that is, t from 0 at a to 1 at d, and u from 0 at b to 1 at c. 1, or 0 when they run
+# side by side or have no length.
+fn _tawami_pass(a: *TawamiFour, b: *TawamiFour, c: *TawamiFour, d: *TawamiFour, out: *TawamiPass): i64 {
+    var px: f64 = d.x - a.x;
+    var py: f64 = d.y - a.y;
+    var pz: f64 = d.z - a.z;
+    var qx: f64 = c.x - b.x;
+    var qy: f64 = c.y - b.y;
+    var qz: f64 = c.z - b.z;
+    var rx: f64 = a.x - b.x;
+    var ry: f64 = a.y - b.y;
+    var rz: f64 = a.z - b.z;
     var nx: f64 = py * qz - pz * qy;
     var ny: f64 = pz * qx - px * qz;
     var nz: f64 = px * qy - py * qx;
@@ -196,61 +206,69 @@ fn _tawami_pass(a: *f64, b: *f64, c: *f64, d: *f64, out: *f64): i64 {
     var pr: f64 = px * rx + py * ry + pz * rz;
     var qr: f64 = qx * rx + qy * ry + qz * rz;
     var one: f64 = 1.0 / f64_sqrt(nn);
-    out[0] = nx * one;
-    out[1] = ny * one;
-    out[2] = nz * one;
-    out[3] = (nx * rx + ny * ry + nz * rz) * one;
-    out[4] = (pq * qr - qq * pr) / nn;
-    out[5] = (pp * qr - pq * pr) / nn;
+    out.x = nx * one;
+    out.y = ny * one;
+    out.z = nz * one;
+    out.apart = (nx * rx + ny * ry + nz * rz) * one;
+    out.t = (pq * qr - qq * pr) / nn;
+    out.u = (pp * qr - pq * pr) / nn;
     return 1;
 }
 
-# Every mesh in turn moves its diagonals towards each other. `learn` as in _tawami_pull.
-fn _tawami_flatten(w: *TawamiWorld, learn: f64): i64 {
+# Every mesh of a group in turn moves its diagonals towards each other. The groups are as in _tawami_pull_some.
+fn _tawami_flatten(w: *TawamiWorld, g): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var at = place.ptr;
-    var s: *TawamiTwist = _tawami_twist_at(w, 0);
+    var base = _tawami_twist_at(w, 0);
+    var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    var o: f64[6];
-    for (var n = tawami_twists(w); n > 0; n = n - 1) {
-        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
-        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
-        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
-        var d: *f64 = _tawami_f64s(at + s.d * _TAWAMI_ROW);
+    var o: TawamiPass;
+    var end = _tawami_group(w, _TAWAMI_TWISTS, g + 1);
+    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g); i < end; i = i + 8) {
+        var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
+        var a: *TawamiFour = _tawami_fours(at + s.a * _TAWAMI_ROW);
+        var b: *TawamiFour = _tawami_fours(at + s.b * _TAWAMI_ROW);
+        var c: *TawamiFour = _tawami_fours(at + s.c * _TAWAMI_ROW);
+        var d: *TawamiFour = _tawami_fours(at + s.d * _TAWAMI_ROW);
         if (_tawami_pass(a, b, c, d, &o) == 1) {
-            var t: f64 = o[4];
-            var u: f64 = o[5];
+            var t: f64 = o.t;
+            var u: f64 = o.u;
             var r: f64 = 1.0 - t;
             var v: f64 = 1.0 - u;
-            var wa: f64 = a[3] * r;
-            var wb: f64 = b[3] * v;
-            var wc: f64 = c[3] * u;
-            var wd: f64 = d[3] * t;
+            var wa: f64 = a.w * r;
+            var wb: f64 = b.w * v;
+            var wc: f64 = c.w * u;
+            var wd: f64 = d.w * t;
             var give: f64 = wa * r + wb * v + wc * u + wd * t + s.soft * hh;
-            var more: f64 = -(o[3] + s.soft * s.knows) / give;
-            var x: f64 = more * o[0];
-            var y: f64 = more * o[1];
-            var z: f64 = more * o[2];
-            a[0] = a[0] + wa * x;
-            a[1] = a[1] + wa * y;
-            a[2] = a[2] + wa * z;
-            b[0] = b[0] - wb * x;
-            b[1] = b[1] - wb * y;
-            b[2] = b[2] - wb * z;
-            c[0] = c[0] - wc * x;
-            c[1] = c[1] - wc * y;
-            c[2] = c[2] - wc * z;
-            d[0] = d[0] + wd * x;
-            d[1] = d[1] + wd * y;
-            d[2] = d[2] + wd * z;
+            var more: f64 = -(o.apart + s.soft * s.knows) / give;
+            var x: f64 = more * o.x;
+            var y: f64 = more * o.y;
+            var z: f64 = more * o.z;
+            a.x = a.x + wa * x;
+            a.y = a.y + wa * y;
+            a.z = a.z + wa * z;
+            b.x = b.x - wb * x;
+            b.y = b.y - wb * y;
+            b.z = b.z - wb * z;
+            c.x = c.x - wc * x;
+            c.y = c.y - wc * y;
+            c.z = c.z - wc * z;
+            d.x = d.x + wd * x;
+            d.y = d.y + wd * y;
+            d.z = d.z + wd * z;
             var newtons: f64 = more * hh;
             s.force = s.knows + newtons;
             s.knows = s.knows + learn * newtons;
         }
-        s = s + 1;
     }
     return 0;
+}
+
+# The bends of a group, and then its twists. A job.
+fn _tawami_bend_some(w: *TawamiWorld, about, k): i64 {
+    _tawami_straighten(w, about + k);
+    return _tawami_flatten(w, about + k);
 }
 
 # How far along the piece from a to c, 0 to 1, the place is that is nearest to b.
@@ -267,79 +285,152 @@ fn _tawami_beside(a: *f64, b: *f64, c: *f64): f64 {
 }
 
 # Adds `f` times the direction at `n`, times `part`, to the three f64s at v.
-fn _tawami_add(v: *f64, n: *f64, f: f64): i64 {
-    v[0] = v[0] + f * n[0];
-    v[1] = v[1] + f * n[1];
-    v[2] = v[2] + f * n[2];
+#inline
+fn _tawami_add(v: *TawamiFour, n: *TawamiFour, f: f64): i64 {
+    v.x = v.x + f * n.x;
+    v.y = v.y + f * n.y;
+    v.z = v.z + f * n.z;
     return 0;
 }
 
-# Adds what every bend and every twist does to its points to the rows of `rows`, each point's part times `h`, and
-# times one over its mass when `light` is 1. With what = 0 it is the force they have learned, with 1 the one that
-# their softness gives for where the points are.
-fn _tawami_bend_forces(w: *TawamiWorld, rows: *TawamiBuf, h: f64, light, what): i64 {
+# Adds what a bend does to its points to the rows of `rows`, in newtons: the force that its softness gives for where the
+# points are.
+fn _tawami_bend_force(w: *TawamiWorld, rows: *TawamiBuf, s: *TawamiBend): i64 {
     var place: *TawamiBuf = _tawami_place(w);
+    var a: *TawamiFour = _tawami_row(place, s.a);
+    var b: *TawamiFour = _tawami_row(place, s.b);
+    var c: *TawamiFour = _tawami_row(place, s.c);
+    var t: f64 = _tawami_beside(a, b, c);
+    var f: TawamiFour;
+    f.x = (a.x - b.x + t * (c.x - a.x)) / s.soft;
+    f.y = (a.y - b.y + t * (c.y - a.y)) / s.soft;
+    f.z = (a.z - b.z + t * (c.z - a.z)) / s.soft;
+    _tawami_add(_tawami_row(rows, s.a), &f, t - 1.0);
+    _tawami_add(_tawami_row(rows, s.b), &f, 1.0);
+    _tawami_add(_tawami_row(rows, s.c), &f, -t);
+    return 0;
+}
+
+# The same for a twist.
+fn _tawami_twist_force(w: *TawamiWorld, rows: *TawamiBuf, s: *TawamiTwist): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var a: *TawamiFour = _tawami_row(place, s.a);
+    var b: *TawamiFour = _tawami_row(place, s.b);
+    var o: TawamiPass;
+    if (_tawami_pass(a, b, _tawami_row(place, s.c), _tawami_row(place, s.d), &o) == 0) { return 0; }
+    var n: *TawamiFour = _tawami_fours(&o);
+    var f: f64 = -o.apart / s.soft;
+    _tawami_add(_tawami_row(rows, s.a), n, f * (1.0 - o.t));
+    _tawami_add(_tawami_row(rows, s.b), n, f * (o.u - 1.0));
+    _tawami_add(_tawami_row(rows, s.c), n, -f * o.u);
+    _tawami_add(_tawami_row(rows, s.d), n, f * o.t);
+    return 0;
+}
+
+# The same for all that is bent or twisted.
+fn _tawami_bend_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
+    for (var i = 0; i < tawami_bends(w); i = i + 1) { _tawami_bend_force(w, rows, _tawami_bend_at(w, i)); }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) { _tawami_twist_force(w, rows, _tawami_twist_at(w, i)); }
+    return 0;
+}
+
+# What the bends of a group have learned gives their points a speed, in a small step. The force counts only as far as it
+# still points away from the line. This runs for all of them in every small step, so it is written out.
+fn _tawami_bend_remember(w: *TawamiWorld, g): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var speed: *TawamiBuf = _tawami_speed(w);
     var at = place.ptr;
-    for (var i = 0; i < tawami_bends(w); i = i + 1) {
-        var s: *TawamiBend = _tawami_bend_at(w, i);
-        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
-        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
-        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
-        var t: f64 = _tawami_beside(a, b, c);
-        var f: f64[3];
-        f[0] = s.knows;
-        f[1] = s.knows_y;
-        f[2] = s.knows_z;
-        if (what == 1) {
-            for (var k = 0; k < 3; k = k + 1) { f[k] = (a[k] - b[k] + t * (c[k] - a[k])) / s.soft; }
-        }
-        if (what == 0 && t > 0.0 && t < 1.0) {
-            var ee: f64 = 0.0;
-            var fe: f64 = 0.0;
-            for (var k = 0; k < 3; k = k + 1) {
-                ee = ee + (c[k] - a[k]) * (c[k] - a[k]);
-                fe = fe + f[k] * (c[k] - a[k]);
+    var fast = speed.ptr;
+    var h: f64 = w.small;
+    var base = _tawami_bend_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_BENDS, g + 1);
+    for (var i = _tawami_group(w, _TAWAMI_BENDS, g); i < end; i = i + 8) {
+        var s: *TawamiBend = _tawami_as_bends(base + load64(i));
+        var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
+        var b: *TawamiFour = _tawami_fours(at + (s.b << 5));
+        var c: *TawamiFour = _tawami_fours(at + (s.c << 5));
+        var ax: f64 = a.x;
+        var ay: f64 = a.y;
+        var az: f64 = a.z;
+        var ex: f64 = c.x - ax;
+        var ey: f64 = c.y - ay;
+        var ez: f64 = c.z - az;
+        var ee: f64 = ex * ex + ey * ey + ez * ez;
+        var ue: f64 = (b.x - ax) * ex + (b.y - ay) * ey + (b.z - az) * ez;
+        var fx: f64 = s.knows;
+        var fy: f64 = s.knows_y;
+        var fz: f64 = s.knows_z;
+        var t: f64 = 0.0;
+        if (ue > 0.0) {
+            t = 1.0;
+            if (ue < ee) {
+                t = ue / ee;
+                var gone: f64 = (fx * ex + fy * ey + fz * ez) / ee;
+                fx = fx - gone * ex;
+                fy = fy - gone * ey;
+                fz = fz - gone * ez;
             }
-            for (var k = 0; k < 3; k = k + 1) { f[k] = f[k] - fe / ee * (c[k] - a[k]); }
         }
-        var ma: f64 = h;
-        var mb: f64 = h;
-        var mc: f64 = h;
-        if (light == 1) {
-            ma = h * a[3];
-            mb = h * b[3];
-            mc = h * c[3];
-        }
-        _tawami_add(_tawami_row(rows, s.a), &f, (t - 1.0) * ma);
-        _tawami_add(_tawami_row(rows, s.b), &f, mb);
-        _tawami_add(_tawami_row(rows, s.c), &f, -t * mc);
+        var ma: f64 = (t - 1.0) * (h * a.w);
+        var mb: f64 = h * b.w;
+        var mc: f64 = -t * (h * c.w);
+        a = _tawami_fours(fast + (s.a << 5));
+        b = _tawami_fours(fast + (s.b << 5));
+        c = _tawami_fours(fast + (s.c << 5));
+        a.x = a.x + ma * fx;
+        a.y = a.y + ma * fy;
+        a.z = a.z + ma * fz;
+        b.x = b.x + mb * fx;
+        b.y = b.y + mb * fy;
+        b.z = b.z + mb * fz;
+        c.x = c.x + mc * fx;
+        c.y = c.y + mc * fy;
+        c.z = c.z + mc * fz;
     }
-    for (var i = 0; i < tawami_twists(w); i = i + 1) {
-        var s: *TawamiTwist = _tawami_twist_at(w, i);
-        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
-        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
-        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
-        var d: *f64 = _tawami_f64s(at + s.d * _TAWAMI_ROW);
-        var o: f64[6];
-        if (_tawami_pass(a, b, c, d, &o) == 1) {
-            var f: f64 = s.knows;
-            if (what == 1) { f = -o[3] / s.soft; }
-            f = f * h;
-            var ma: f64 = 1.0;
-            var mb: f64 = 1.0;
-            var mc: f64 = 1.0;
-            var md: f64 = 1.0;
-            if (light == 1) {
-                ma = a[3];
-                mb = b[3];
-                mc = c[3];
-                md = d[3];
-            }
-            _tawami_add(_tawami_row(rows, s.a), &o, f * (1.0 - o[4]) * ma);
-            _tawami_add(_tawami_row(rows, s.b), &o, f * (o[5] - 1.0) * mb);
-            _tawami_add(_tawami_row(rows, s.c), &o, -f * o[5] * mc);
-            _tawami_add(_tawami_row(rows, s.d), &o, f * o[4] * md);
-        }
+    return 0;
+}
+
+# The same for the twists of a group.
+fn _tawami_twist_remember(w: *TawamiWorld, g): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var at = place.ptr;
+    var fast = speed.ptr;
+    var h: f64 = w.small;
+    var o: TawamiPass;
+    var base = _tawami_twist_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_TWISTS, g + 1);
+    for (var i = _tawami_group(w, _TAWAMI_TWISTS, g); i < end; i = i + 8) {
+        var s: *TawamiTwist = _tawami_as_twists(base + load64(i));
+        var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
+        var b: *TawamiFour = _tawami_fours(at + (s.b << 5));
+        var c: *TawamiFour = _tawami_fours(at + (s.c << 5));
+        var d: *TawamiFour = _tawami_fours(at + (s.d << 5));
+        if (_tawami_pass(a, b, c, d, &o) == 0) { continue; }
+        var f: f64 = s.knows * h;
+        var ma: f64 = f * (1.0 - o.t) * a.w;
+        var mb: f64 = f * (o.u - 1.0) * b.w;
+        var mc: f64 = -f * o.u * c.w;
+        var md: f64 = f * o.t * d.w;
+        var x: f64 = o.x;
+        var y: f64 = o.y;
+        var z: f64 = o.z;
+        a = _tawami_fours(fast + (s.a << 5));
+        b = _tawami_fours(fast + (s.b << 5));
+        c = _tawami_fours(fast + (s.c << 5));
+        d = _tawami_fours(fast + (s.d << 5));
+        a.x = a.x + ma * x;
+        a.y = a.y + ma * y;
+        a.z = a.z + ma * z;
+        b.x = b.x + mb * x;
+        b.y = b.y + mb * y;
+        b.z = b.z + mb * z;
+        c.x = c.x + mc * x;
+        c.y = c.y + mc * y;
+        c.z = c.z + mc * z;
+        d.x = d.x + md * x;
+        d.y = d.y + md * y;
+        d.z = d.z + md * z;
     }
     return 0;
 }
@@ -358,11 +449,11 @@ fn _tawami_bent(row: *TawamiBuf, s: *TawamiBend): f64 {
     return 0.5 * sum / s.soft;
 }
 fn _tawami_twisted(row: *TawamiBuf, s: *TawamiTwist): f64 {
-    var o: f64[6];
+    var o: TawamiPass;
     var a: *f64 = _tawami_row(row, s.a);
     var b: *f64 = _tawami_row(row, s.b);
     if (_tawami_pass(a, b, _tawami_row(row, s.c), _tawami_row(row, s.d), &o) == 0) { return 0.0; }
-    return 0.5 * o[3] * o[3] / s.soft;
+    return 0.5 * o.apart * o.apart / s.soft;
 }
 
 # The energy of everything that is bent or twisted, in joules.

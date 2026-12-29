@@ -14,36 +14,40 @@
 # The least drag with which a world settles, for each second.
 const _TAWAMI_CALM = 5;
 
-# Every spring gives its points the speed that the force it has learned gives them in a small step.
-fn _tawami_remember(w: *TawamiWorld): i64 {
+# Every spring of a group gives its points the speed that the force it has learned gives them in a small step, and so
+# does what is bent. The groups are the strips from `about` on, or the seams (src/plan.cyr). A job.
+fn _tawami_remember_some(w: *TawamiWorld, about, k): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
     var at = place.ptr;
     var fast = speed.ptr;
-    var s: *TawamiSpring = _tawami_spring_at(w, 0);
+    var base = _tawami_spring_at(w, 0);
     var h: f64 = w.small;
-    for (var n = tawami_springs(w); n > 0; n = n - 1) {
-        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
-        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
-        var va: *f64 = _tawami_f64s(fast + s.a * _TAWAMI_ROW);
-        var vb: *f64 = _tawami_f64s(fast + s.b * _TAWAMI_ROW);
-        var x: f64 = a[0] - b[0];
-        var y: f64 = a[1] - b[1];
-        var z: f64 = a[2] - b[2];
+    var end = _tawami_group(w, _TAWAMI_SPRINGS, about + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, about + k); i < end; i = i + 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        var a: *TawamiFour = _tawami_fours(at + s.a * _TAWAMI_ROW);
+        var b: *TawamiFour = _tawami_fours(at + s.b * _TAWAMI_ROW);
+        var x: f64 = a.x - b.x;
+        var y: f64 = a.y - b.y;
+        var z: f64 = a.z - b.z;
         var far: f64 = f64_sqrt(x * x + y * y + z * z);
         if (far > 0.0) {
+            var va: *TawamiFour = _tawami_fours(fast + s.a * _TAWAMI_ROW);
+            var vb: *TawamiFour = _tawami_fours(fast + s.b * _TAWAMI_ROW);
             var f: f64 = h * s.knows / far;
-            var fa: f64 = a[3] * f;
-            var fb: f64 = b[3] * f;
-            va[0] = va[0] + fa * x;
-            va[1] = va[1] + fa * y;
-            va[2] = va[2] + fa * z;
-            vb[0] = vb[0] - fb * x;
-            vb[1] = vb[1] - fb * y;
-            vb[2] = vb[2] - fb * z;
+            var fa: f64 = a.w * f;
+            var fb: f64 = b.w * f;
+            va.x = va.x + fa * x;
+            va.y = va.y + fa * y;
+            va.z = va.z + fa * z;
+            vb.x = vb.x - fb * x;
+            vb.y = vb.y - fb * y;
+            vb.z = vb.z - fb * z;
         }
-        s = s + 1;
     }
+    _tawami_bend_remember(w, about + k);
+    _tawami_twist_remember(w, about + k);
     return 0;
 }
 
@@ -55,10 +59,12 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
     var drag: f64 = f64_from(_TAWAMI_CALM);
     if (w.drag > drag) { drag = w.drag; }
     var frames = f64_to(seconds * f64_from(w.frames) + 0.5);
-    for (var i = 0; i < frames; i = i + 1) {
-        if (_tawami_steps(w, w.steps, drag, drag * 0.5) != TAWAMI_ERR_NONE) { return w.error; }
+    _tawami_crew_up(w);
+    for (var i = 0; i < frames && w.error == TAWAMI_ERR_NONE; i = i + 1) {
+        _tawami_steps(w, w.steps, drag, drag * 0.5);
     }
-    return TAWAMI_ERR_NONE;
+    _tawami_crew_down(w);
+    return w.error;
 }
 
 # Adds up all that pulls at each point from within, in newtons, in its row of `load`: its weight, the springs and what
@@ -68,11 +74,11 @@ fn _tawami_add_within(w: *TawamiWorld): i64 {
     var n = tawami_points(w);
     var rows: *TawamiBuf = _tawami_load(w);
     for (var i = 0; i < n; i = i + 1) {
-        var l: *f64 = _tawami_row(rows, i);
-        var v: *f64 = _tawami_row(_tawami_speed(w), i);
-        l[0] = v[3] * w.gx;
-        l[1] = v[3] * w.gy;
-        l[2] = v[3] * w.gz;
+        var l: *TawamiFour = _tawami_row(rows, i);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        l.x = v.w * w.gx;
+        l.y = v.w * w.gy;
+        l.z = v.w * w.gz;
     }
     for (var i = 0; i < tawami_springs(w); i = i + 1) {
         var s: *TawamiSpring = _tawami_spring_at(w, i);
@@ -92,7 +98,7 @@ fn _tawami_add_within(w: *TawamiWorld): i64 {
             }
         }
     }
-    _tawami_bend_forces(w, rows, 1.0, 0, 1);
+    _tawami_bend_forces(w, rows);
     return 0;
 }
 
@@ -115,11 +121,11 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
     var rows: *TawamiBuf = _tawami_load(w);
     _tawami_add_up(w);
     for (var i = 0; i < n; i = i + 1) {
-        var p: *f64 = _tawami_row(_tawami_place(w), i);
-        var l: *f64 = _tawami_row(rows, i);
-        if (p[3] > 0.0 && tawami_bodies(w) > 0) { _tawami_held_back(w, i, l); }
-        var f: f64 = f64_sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
-        if (p[3] > 0.0 && f > most) { most = f; }
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var l: *TawamiFour = _tawami_row(rows, i);
+        if (p.w > 0.0 && tawami_bodies(w) > 0) { _tawami_held_back(w, i, l); }
+        var f: f64 = f64_sqrt(l.x * l.x + l.y * l.y + l.z * l.z);
+        if (p.w > 0.0 && f > most) { most = f; }
     }
     return most;
 }
@@ -132,11 +138,11 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
 fn tawami_energy(w: *TawamiWorld): f64 {
     var e: f64 = 0.0;
     for (var i = 0; i < tawami_points(w); i = i + 1) {
-        var p: *f64 = _tawami_row(_tawami_place(w), i);
-        var v: *f64 = _tawami_row(_tawami_speed(w), i);
-        var moving: f64 = 0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-        var high: f64 = w.gx * p[0] + w.gy * p[1] + w.gz * p[2];
-        e = e + v[3] * (moving - high);
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        var moving: f64 = 0.5 * (v.x * v.x + v.y * v.y + v.z * v.z);
+        var high: f64 = w.gx * p.x + w.gy * p.y + w.gz * p.z;
+        e = e + v.w * (moving - high);
     }
     for (var i = 0; i < tawami_springs(w); i = i + 1) {
         var s: *TawamiSpring = _tawami_spring_at(w, i);

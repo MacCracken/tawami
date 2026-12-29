@@ -28,9 +28,11 @@ struct TawamiBody {
 }
 
 # The address `p` as a pointer to bodies.
+#inline
 fn _tawami_as_bodies(p): *TawamiBody { return p; }
 
 # Body `i`, which is in range.
+#inline
 fn _tawami_body_at(w: *TawamiWorld, i): *TawamiBody {
     var b: *TawamiBuf = _tawami_bodies(w);
     return b.ptr + i * sizeof(TawamiBody);
@@ -49,9 +51,9 @@ fn _tawami_unit(v: *f64): f64 {
 }
 
 # Adds a body with its first direction along `a` and its second near `b` (0: anyhow). Its number, or -1.
-fn _tawami_body(w: *TawamiWorld, kind, place: *f64, a: *f64, b, round: f64, long: f64, rub: f64): i64 {
+fn _tawami_body(w: *TawamiWorld, kind, place: *TawamiFour, a: *f64, b, round: f64, long: f64, rub: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
-    if (_tawami_near(place[0], place[1], place[2]) == 0) { _tawami_fail(w, TAWAMI_ERR_PLACE); return -1; }
+    if (_tawami_near(place.x, place.y, place.z) == 0) { _tawami_fail(w, TAWAMI_ERR_PLACE); return -1; }
     var u: f64[3];
     var v: f64[3];
     for (var k = 0; k < 3; k = k + 1) { u[k] = a[k]; v[k] = 0.0; }
@@ -77,9 +79,9 @@ fn _tawami_body(w: *TawamiWorld, kind, place: *f64, a: *f64, b, round: f64, long
     var s: *TawamiBody = _tawami_as_bodies(_tawami_buf_add(_tawami_bodies(w), 1, sizeof(TawamiBody)));
     if (s == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
     s.kind = kind;
-    s.x = place[0];
-    s.y = place[1];
-    s.z = place[2];
+    s.x = place.x;
+    s.y = place.y;
+    s.z = place.z;
     s.ax = u[0];
     s.ay = u[1];
     s.az = u[2];
@@ -156,10 +158,10 @@ fn tawami_box(w: *TawamiWorld, middle: *f64, right: *f64, up: *f64, deep: f64, r
 
 # The place of a body that is furthest in the direction n (three f64s of length 1), into `out`. Of a whole line or
 # side that is as far, its middle. A floor has none, and isn't asked.
-fn _tawami_furthest(s: *TawamiBody, n: *f64, out: *f64): i64 {
-    var i: f64 = n[0] * s.ax + n[1] * s.ay + n[2] * s.az;
-    var j: f64 = n[0] * s.bx + n[1] * s.by + n[2] * s.bz;
-    var k: f64 = n[0] * s.cx + n[1] * s.cy + n[2] * s.cz;
+fn _tawami_furthest(s: *TawamiBody, n: *TawamiFour, out: *TawamiFour): i64 {
+    var i: f64 = n.x * s.ax + n.y * s.ay + n.z * s.az;
+    var j: f64 = n.x * s.bx + n.y * s.by + n.z * s.bz;
+    var k: f64 = n.x * s.cx + n.y * s.cy + n.z * s.cz;
     var x: f64 = 0.0;
     var y: f64 = 0.0;
     var z: f64 = 0.0;
@@ -190,105 +192,150 @@ fn _tawami_furthest(s: *TawamiBody, n: *f64, out: *f64): i64 {
         y = s.round * j;
         z = s.round * k;
     }
-    out[0] = s.x + x * s.ax + y * s.bx + z * s.cx;
-    out[1] = s.y + x * s.ay + y * s.by + z * s.cy;
-    out[2] = s.z + x * s.az + y * s.bz + z * s.cz;
+    out.x = s.x + x * s.ax + y * s.bx + z * s.cx;
+    out.y = s.y + x * s.ay + y * s.by + z * s.cy;
+    out.z = s.z + x * s.az + y * s.bz + z * s.cz;
     return 0;
 }
 
 # The larger of a and b.
+#inline
 fn _tawami_more(a: f64, b: f64): f64 {
     if (a > b) { return a; }
     return b;
 }
 
+# The smaller of a and b.
+#inline
+fn _tawami_less(a: f64, b: f64): f64 {
+    if (a < b) { return a; }
+    return b;
+}
+
 # How far the place p (three f64s) is from the surface of a body, below 0 inside, and into n the direction in which
-# that grows fastest: away from the nearest place on the surface.
-fn _tawami_gap(s: *TawamiBody, p: *f64, n: *f64): f64 {
-    var x: f64 = p[0] - s.x;
-    var y: f64 = p[1] - s.y;
-    var z: f64 = p[2] - s.z;
-    var i: f64 = x * s.ax + y * s.ay + z * s.az;     # how far along the first direction
-    if (s.kind == _TAWAMI_FLOOR) {
-        n[0] = s.ax;
-        n[1] = s.ay;
-        n[2] = s.az;
-        return i;
+# that grows fastest: away from the nearest place on the surface. This is asked for every point in every small step, and
+# many times on the way to the lowest place of a thread, so there is a function for each kind.
+fn _tawami_gap(s: *TawamiBody, p: *TawamiFour, n: *TawamiFour): f64 {
+    var kind = s.kind;
+    if (kind == _TAWAMI_DISC) { return _tawami_gap_disc(s, p, n); }
+    if (kind == _TAWAMI_BOX) { return _tawami_gap_box(s, p, n); }
+    if (kind != _TAWAMI_FLOOR) { return _tawami_gap_round(s, p, n, kind); }
+    var x: f64 = s.ax;
+    var y: f64 = s.ay;
+    var z: f64 = s.az;
+    n.x = x;
+    n.y = y;
+    n.z = z;
+    return (p.x - s.x) * x + (p.y - s.y) * y + (p.z - s.z) * z;
+}
+
+# The same for a box.
+fn _tawami_gap_box(s: *TawamiBody, p: *TawamiFour, n: *TawamiFour): f64 {
+    var x: f64 = p.x - s.x;
+    var y: f64 = p.y - s.y;
+    var z: f64 = p.z - s.z;
+    var i: f64 = x * s.ax + y * s.ay + z * s.az;     # how far along each direction
+    var j: f64 = x * s.bx + y * s.by + z * s.bz;
+    var k: f64 = x * s.cx + y * s.cy + z * s.cz;
+    var di: f64 = f64_abs(i) - s.long;
+    var dj: f64 = f64_abs(j) - s.wide;
+    var dk: f64 = f64_abs(k) - s.deep;
+    var gap: f64 = dj;
+    if (dk > gap) { gap = dk; }
+    if (di > gap) { gap = di; }
+    if (gap > 0.0) {                                 # outside: a side, an edge or a corner is nearest
+        if (!(di > 0.0)) { di = 0.0; }
+        if (!(dj > 0.0)) { dj = 0.0; }
+        if (!(dk > 0.0)) { dk = 0.0; }
+        gap = f64_sqrt(di * di + dj * dj + dk * dk);
+        di = di / gap;
+        dj = dj / gap;
+        dk = dk / gap;
+    } else {                                         # inside: the nearest side, one of them if several are
+        var first = di == gap;
+        var second = first == 0 && dj == gap;
+        di = f64_from(first);
+        dj = f64_from(second);
+        dk = f64_from(1 - first - second);
     }
-    if (s.kind == _TAWAMI_BOX) {
-        var j: f64 = x * s.bx + y * s.by + z * s.bz;
-        var k: f64 = x * s.cx + y * s.cy + z * s.cz;
-        var di: f64 = f64_abs(i) - s.long;
-        var dj: f64 = f64_abs(j) - s.wide;
-        var dk: f64 = f64_abs(k) - s.deep;
-        var gap: f64 = _tawami_more(di, _tawami_more(dj, dk));
-        if (gap > 0.0) {                             # outside: a side, an edge or a corner is nearest
-            di = _tawami_more(di, 0.0);
-            dj = _tawami_more(dj, 0.0);
-            dk = _tawami_more(dk, 0.0);
-            gap = f64_sqrt(di * di + dj * dj + dk * dk);
-            di = di / gap;
-            dj = dj / gap;
-            dk = dk / gap;
-        } else {                                     # inside: the nearest side, one of them if several are
-            var first = di == gap;
-            var second = first == 0 && dj == gap;
-            di = f64_from(first);
-            dj = f64_from(second);
-            dk = f64_from(1 - first - second);
-        }
-        if (i < 0.0) { di = -di; }
-        if (j < 0.0) { dj = -dj; }
-        if (k < 0.0) { dk = -dk; }
-        n[0] = di * s.ax + dj * s.bx + dk * s.cx;
-        n[1] = di * s.ay + dj * s.by + dk * s.cy;
-        n[2] = di * s.az + dj * s.bz + dk * s.cz;
-        return gap;
-    }
-    # The round ones. From the nearest place on the line inside, which is a point in a ball.
-    var near: f64 = 0.0;
-    if (s.kind == _TAWAMI_DISC) { near = i; }
-    if (s.kind == _TAWAMI_CAPSULE) {
-        near = i;
+    if (i < 0.0) { di = -di; }
+    if (j < 0.0) { dj = -dj; }
+    if (k < 0.0) { dk = -dk; }
+    n.x = di * s.ax + dj * s.bx + dk * s.cx;
+    n.y = di * s.ay + dj * s.by + dk * s.cy;
+    n.z = di * s.az + dj * s.bz + dk * s.cz;
+    return gap;
+}
+
+# The same for a ball and a capsule: from the nearest place on the line inside, which is a point in a ball.
+fn _tawami_gap_round(s: *TawamiBody, p: *TawamiFour, n: *TawamiFour, kind): f64 {
+    var x: f64 = p.x - s.x;
+    var y: f64 = p.y - s.y;
+    var z: f64 = p.z - s.z;
+    if (kind == _TAWAMI_CAPSULE) {
+        var near: f64 = x * s.ax + y * s.ay + z * s.az;
         if (near < 0.0) { near = 0.0; }
         if (near > s.long) { near = s.long; }
+        x = x - near * s.ax;
+        y = y - near * s.ay;
+        z = z - near * s.az;
     }
-    x = x - near * s.ax;
-    y = y - near * s.ay;
-    z = z - near * s.az;
     var far: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (far > 0.0) {
+        n.x = x / far;
+        n.y = y / far;
+        n.z = z / far;
+    } else {                                         # on the line: every way out is as near
+        n.x = s.bx;
+        n.y = s.by;
+        n.z = s.bz;
+    }
+    return far - s.round;
+}
+
+# The same for a disc.
+fn _tawami_gap_disc(s: *TawamiBody, p: *TawamiFour, n: *TawamiFour): f64 {
+    var x: f64 = p.x - s.x;
+    var y: f64 = p.y - s.y;
+    var z: f64 = p.z - s.z;
+    var ax: f64 = s.ax;
+    var ay: f64 = s.ay;
+    var az: f64 = s.az;
+    var i: f64 = x * ax + y * ay + z * az;           # how far along the line through it, and then away from that
+    x = x - i * ax;
+    y = y - i * ay;
+    z = z - i * az;
+    var far: f64 = f64_sqrt(x * x + y * y + z * z);
+    var gap: f64 = far - s.round;
+    var flat: f64 = f64_abs(i) - s.long;
+    var side: f64 = 1.0;
+    if (i < 0.0) { side = -1.0; }
+    if (flat > gap && !(flat > 0.0 && gap > 0.0)) {  # over one of its flat sides, or nearer to that than to the rim
+        n.x = side * ax;
+        n.y = side * ay;
+        n.z = side * az;
+        return flat;
+    }
     if (far > 0.0) {
         x = x / far;
         y = y / far;
         z = z / far;
-    } else {                                         # on the line: every way out is as near
+    } else {
         x = s.bx;
         y = s.by;
         z = s.bz;
     }
-    var gap: f64 = far - s.round;
-    if (s.kind == _TAWAMI_DISC) {
-        var flat: f64 = f64_abs(i) - s.long;
-        var side: f64 = 1.0;
-        if (i < 0.0) { side = -1.0; }
-        if (flat > 0.0 && gap > 0.0) {               # the edge is nearest
-            far = f64_sqrt(flat * flat + gap * gap);
-            side = side * (flat / far);
-            gap = gap / far;
-            n[0] = gap * x + side * s.ax;
-            n[1] = gap * y + side * s.ay;
-            n[2] = gap * z + side * s.az;
-            return far;
-        }
-        if (flat > gap) {
-            n[0] = side * s.ax;
-            n[1] = side * s.ay;
-            n[2] = side * s.az;
-            return flat;
-        }
+    if (flat > 0.0 && gap > 0.0) {                   # the edge is nearest
+        far = f64_sqrt(flat * flat + gap * gap);
+        side = side * (flat / far);
+        gap = gap / far;
+        n.x = gap * x + side * ax;
+        n.y = gap * y + side * ay;
+        n.z = gap * z + side * az;
+        return far;
     }
-    n[0] = x;
-    n[1] = y;
-    n[2] = z;
+    n.x = x;
+    n.y = y;
+    n.z = z;
     return gap;
 }

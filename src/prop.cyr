@@ -38,6 +38,7 @@ struct TawamiProp {
 }
 
 # The address `p` as a pointer to props.
+#inline
 fn _tawami_as_props(p): *TawamiProp { return p; }
 
 # Prop `i` of the list, which is in range.
@@ -474,7 +475,7 @@ fn _tawami_props_look(w: *TawamiWorld, list: *TawamiBuf): i64 {
         var b: *TawamiBuf = _tawami_closes(w);
         for (var i = 0; i < b.len; i = i + 1) {
             var o: *TawamiClose = _tawami_close_at(w, i);
-            if (o.awake == 1 || o.inner == 0 || o.dist >= o.thick + near || !(_tawami_lights(w, o) > 0.0)) { continue; }
+            if (o.awake == 1 || o.inner == 0 || o.dist >= o.thick + near || _tawami_stuck(w, o) == 1) { continue; }
             if (_tawami_prop_pair(w, list, o) == 0) { return -1; }
         }
     }
@@ -699,7 +700,9 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
             var o: *TawamiClose = _tawami_close_at(w, i);
             var o0 = o;
             memset(o0 + offsetof(TawamiClose, knows), 0, 80);    # what it knows, its force, its slip
+            o.hue = -1;
         }
+        w.anew = 0;                                  # who knows a force is awake, and that is all
     }
     for (var i = 0; i < list.len; i = i + 1) {
         var r: *TawamiProp = _tawami_prop_at(list, i);
@@ -716,6 +719,8 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
             h.patch = r.patch;
             h.body = r.body;
             h.next = -1;
+            h.pair = -1;
+            h.hue = -1;
             h.a = r.a;
             h.b = r.b;
             h.c = r.c;
@@ -734,7 +739,13 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
             o.wb = r.wb;
             o.wc = r.wc;
             o.wd = r.wd;
-            o.awake = 1;                             # so that tawami_unrest counts it
+            if (o.awake == 0) {                      # so that tawami_unrest counts it
+                var note = _tawami_buf_add(_tawami_awake(w), 1, 8);
+                if (note == 0) { return 0; }
+                store64(note, _tawami_close_number(w, o));
+                store64(_tawami_slack_at(w, _tawami_close_number(w, o)), _tawami_never());
+                o.awake = 1;
+            }
             var o0 = o;
             to = o0 + offsetof(TawamiClose, knows);
         }

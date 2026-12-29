@@ -6,9 +6,11 @@
 struct TawamiSpring { a; b; length: f64; soft: f64; knows: f64; force: f64; }
 
 # The address `p` as a pointer to springs.
+#inline
 fn _tawami_as_springs(p): *TawamiSpring { return p; }
 
 # Spring `i`, which is in range.
+#inline
 fn _tawami_spring_at(w: *TawamiWorld, i): *TawamiSpring {
     var b: *TawamiBuf = _tawami_springs(w);
     return b.ptr + i * sizeof(TawamiSpring);
@@ -17,11 +19,11 @@ fn _tawami_spring_at(w: *TawamiWorld, i): *TawamiSpring {
 # How far points a and b are apart.
 #must_use
 fn _tawami_apart(w: *TawamiWorld, a, b): f64 {
-    var p: *f64 = _tawami_row(_tawami_place(w), a);
-    var q: *f64 = _tawami_row(_tawami_place(w), b);
-    var x: f64 = p[0] - q[0];
-    var y: f64 = p[1] - q[1];
-    var z: f64 = p[2] - q[2];
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), a);
+    var q: *TawamiFour = _tawami_row(_tawami_place(w), b);
+    var x: f64 = p.x - q.x;
+    var y: f64 = p.y - q.y;
+    var z: f64 = p.z - q.z;
     var r: f64 = f64_sqrt(x * x + y * y + z * z);
     return r;
 }

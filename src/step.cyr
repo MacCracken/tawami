@@ -6,92 +6,133 @@
 # turn moves its two points along the line between them, by as much as its force would in h². How fast a point is, is
 # how far it came.
 #
-# Everything in the loops is + - * / and a square root, so the bits are the same on every target (note 003).
+# Everything in the loops is + - * / and a square root, so the bits are the same on every target (note 003). They are
+# the same for any number of threads, too: what is done at once has no point in common (src/crew.cyr, src/plan.cyr).
 
-# Every point moves for a small step as if nothing held it.
-fn _tawami_fall(w: *TawamiWorld): i64 {
-    var p: *f64 = _tawami_row(_tawami_place(w), 0);
-    var q: *f64 = _tawami_row(_tawami_was(w), 0);
-    var v: *f64 = _tawami_row(_tawami_speed(w), 0);
+# How many points one task has at least.
+const _TAWAMI_FEW = 128;
+
+# Does job(w, about, task) for all points: the task's points begin at _tawami_first_of(w, task).
+fn _tawami_for_points(w: *TawamiWorld, job, about): i64 {
+    return _tawami_do(w, job, about, _tawami_tasks(tawami_points(w), _TAWAMI_FEW));
+}
+
+# The first point of a task.
+#must_use
+fn _tawami_first_of(w: *TawamiWorld, k): i64 {
+    var points = tawami_points(w);
+    return _tawami_part_of(points, _tawami_tasks(points, _TAWAMI_FEW), k);
+}
+
+# Does job(w, g, 0) for every group g of rules: first all strips, then all seams.
+fn _tawami_for_rules(w: *TawamiWorld, job): i64 {
+    _tawami_do(w, job, 0, w.strips);
+    return _tawami_do(w, job, w.strips, w.strips - 1);
+}
+
+# Points move for a small step as if nothing held them. A job.
+fn _tawami_fall(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
     var h: f64 = w.small;
     var x: f64 = w.gx * h;
     var y: f64 = w.gy * h;
     var z: f64 = w.gz * h;
-    for (var n = tawami_points(w); n > 0; n = n - 1) {
-        q[0] = p[0];
-        q[1] = p[1];
-        q[2] = p[2];
-        if (p[3] > 0.0) {
-            p[0] = p[0] + h * (v[0] + x);
-            p[1] = p[1] + h * (v[1] + y);
-            p[2] = p[2] + h * (v[2] + z);
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        q.x = p.x;
+        q.y = p.y;
+        q.z = p.z;
+        if (p.w > 0.0) {
+            p.x = p.x + h * (v.x + x);
+            p.y = p.y + h * (v.y + y);
+            p.z = p.z + h * (v.z + z);
         }
-        p = p + 4;
-        q = q + 4;
-        v = v + 4;
+        p = p + 1;
+        q = q + 1;
+        v = v + 1;
     }
     return 0;
 }
 
-# Every spring in turn pulls its points together or pushes them apart. `learn` is the part of a second that this small
-# step teaches them (src/rest.cyr), or 0.
-fn _tawami_pull(w: *TawamiWorld, learn: f64): i64 {
+# Every spring of a group in turn pulls its points together or pushes them apart. The groups are the strips from `about`
+# on, or the seams (src/plan.cyr). w.teach is the part of a second that this small step teaches them (src/rest.cyr), or
+# 0. A job.
+fn _tawami_pull(w: *TawamiWorld, about, k): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var at = place.ptr;
-    var s: *TawamiSpring = _tawami_spring_at(w, 0);
+    var base = _tawami_spring_at(w, 0);
+    var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    for (var n = tawami_springs(w); n > 0; n = n - 1) {
-        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
-        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
-        var x: f64 = a[0] - b[0];
-        var y: f64 = a[1] - b[1];
-        var z: f64 = a[2] - b[2];
-        var wa: f64 = a[3];
-        var wb: f64 = b[3];
+    var end = _tawami_group(w, _TAWAMI_SPRINGS, about + k + 1);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, about + k); i < end; i = i + 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
+        var b: *TawamiFour = _tawami_fours(at + (s.b << 5));
+        var x: f64 = a.x - b.x;
+        var y: f64 = a.y - b.y;
+        var z: f64 = a.z - b.z;
+        var wa: f64 = a.w;
+        var wb: f64 = b.w;
         var far: f64 = f64_sqrt(x * x + y * y + z * z);
-        var give: f64 = wa + wb + s.soft * hh;
+        var soft: f64 = s.soft;
+        var give: f64 = wa + wb + soft * hh;
         if (far > 0.0 && give > 0.0) {               # two points in one place have no line between them
-            var more: f64 = (s.length - far - s.soft * s.knows) / give;
+            var knows: f64 = s.knows;
+            var more: f64 = (s.length - far - soft * knows) / give;
             var f: f64 = more / far;
             var fa: f64 = wa * f;
             var fb: f64 = wb * f;
-            a[0] = a[0] + fa * x;
-            a[1] = a[1] + fa * y;
-            a[2] = a[2] + fa * z;
-            b[0] = b[0] - fb * x;
-            b[1] = b[1] - fb * y;
-            b[2] = b[2] - fb * z;
+            a.x = a.x + fa * x;
+            a.y = a.y + fa * y;
+            a.z = a.z + fa * z;
+            b.x = b.x - fb * x;
+            b.y = b.y - fb * y;
+            b.z = b.z - fb * z;
             var newtons: f64 = more * hh;
-            s.force = s.knows + newtons;
-            s.knows = s.knows + learn * newtons;
+            s.force = knows + newtons;
+            s.knows = knows + learn * newtons;
         }
-        s = s + 1;
     }
     return 0;
 }
 
-# The springs that hold a point of a thread or a face which touches a body (marked in the row `load`), once more, from
-# the last to the first. One pass in one direction feeds what can roll on a body, and it would never come to rest
-# (note 009).
-fn _tawami_pull_back(w: *TawamiWorld, learn: f64): i64 {
+# The springs of a group that hold a point of something that touches (marked in the row `load`), once more, from the
+# last to the first. One pass in one direction feeds what can roll on a body, and it would never come to rest (note
+# 009). A job.
+fn _tawami_pull_back(w: *TawamiWorld, about, k): i64 {
     var place: *TawamiBuf = _tawami_place(w);
-    var mark: *f64 = _tawami_row(_tawami_load(w), 0);
+    var loads: *TawamiBuf = _tawami_load(w);
+    var at = place.ptr;
+    var mark = loads.ptr + offsetof(TawamiFour, w);
+    var base = _tawami_spring_at(w, 0);
+    var learn: f64 = w.teach;
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    for (var i = tawami_springs(w) - 1; i >= 0; i = i - 1) {
-        var s: *TawamiSpring = _tawami_spring_at(w, i);
-        if (mark[4 * s.a + 3] == 0.0 && mark[4 * s.b + 3] == 0.0) { continue; }
-        var a: *f64 = _tawami_row(place, s.a);
-        var b: *f64 = _tawami_row(place, s.b);
-        var far: f64 = _tawami_apart(w, s.a, s.b);
-        var give: f64 = a[3] + b[3] + s.soft * hh;
+    var first = _tawami_group(w, _TAWAMI_SPRINGS, about + k);
+    for (var i = _tawami_group(w, _TAWAMI_SPRINGS, about + k + 1) - 8; i >= first; i = i - 8) {
+        var s: *TawamiSpring = _tawami_as_springs(base + load64(i));
+        # A mark is 1.0, and none is 0.0, whose bits are 0.
+        if ((load64(mark + (s.a << 5)) | load64(mark + (s.b << 5))) == 0) { continue; }
+        var a: *TawamiFour = _tawami_fours(at + (s.a << 5));
+        var b: *TawamiFour = _tawami_fours(at + (s.b << 5));
+        var x: f64 = a.x - b.x;
+        var y: f64 = a.y - b.y;
+        var z: f64 = a.z - b.z;
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        var give: f64 = a.w + b.w + s.soft * hh;
         if (far > 0.0 && give > 0.0) {
             var more: f64 = (s.length - far - s.soft * s.force) / give;
-            var u: f64[3];
-            for (var k = 0; k < 3; k = k + 1) { u[k] = a[k] - b[k]; }
-            _tawami_add(a, &u, a[3] * more / far);
-            _tawami_add(b, &u, -b[3] * more / far);
+            var fa: f64 = a.w * more / far;
+            var fb: f64 = -b.w * more / far;
+            a.x = a.x + fa * x;
+            a.y = a.y + fa * y;
+            a.z = a.z + fa * z;
+            b.x = b.x + fb * x;
+            b.y = b.y + fb * y;
+            b.z = b.z + fb * z;
             s.force = s.force + more * hh;
             s.knows = s.knows + learn * (more * hh);
         }
@@ -99,26 +140,31 @@ fn _tawami_pull_back(w: *TawamiWorld, learn: f64): i64 {
     return 0;
 }
 
-# Forgets which points belong to something that touches (_tawami_pull_back).
-fn _tawami_unmark(w: *TawamiWorld): i64 {
-    var mark: *f64 = _tawami_row(_tawami_load(w), 0);
-    for (var i = 0; i < tawami_points(w); i = i + 1) { mark[4 * i + 3] = 0.0; }
+# Forgets which points belong to something that touches (_tawami_pull_back). A job.
+fn _tawami_unmark(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        l.w = 0.0;
+        l = l + 1;
+    }
     return 0;
 }
 
-# How fast every point has become, `keep` of which is left by the drag.
-fn _tawami_speed_up(w: *TawamiWorld, keep: f64): i64 {
-    var p: *f64 = _tawami_row(_tawami_place(w), 0);
-    var q: *f64 = _tawami_row(_tawami_was(w), 0);
-    var v: *f64 = _tawami_row(_tawami_speed(w), 0);
-    var back: f64 = keep / w.small;
-    for (var n = tawami_points(w); n > 0; n = n - 1) {
-        v[0] = (p[0] - q[0]) * back;
-        v[1] = (p[1] - q[1]) * back;
-        v[2] = (p[2] - q[2]) * back;
-        p = p + 4;
-        q = q + 4;
-        v = v + 4;
+# How fast points have become, w.keep of which is left by the drag. A job.
+fn _tawami_speed_up(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var back: f64 = w.keep / w.small;
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        v.x = (p.x - q.x) * back;
+        v.y = (p.y - q.y) * back;
+        v.z = (p.z - q.z) * back;
+        p = p + 1;
+        q = q + 1;
+        v = v + 1;
     }
     return 0;
 }
@@ -126,10 +172,10 @@ fn _tawami_speed_up(w: *TawamiWorld, keep: f64): i64 {
 # 1 when every point still is somewhere.
 #must_use
 fn _tawami_all_there(w: *TawamiWorld): i64 {
-    var p: *f64 = _tawami_row(_tawami_place(w), 0);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), 0);
     for (var n = tawami_points(w); n > 0; n = n - 1) {
-        if (_tawami_near(p[0], p[1], p[2]) == 0) { return 0; }
-        p = p + 4;
+        if (_tawami_near(p.x, p.y, p.z) == 0) { return 0; }
+        p = p + 1;
     }
     return 1;
 }
@@ -137,8 +183,10 @@ fn _tawami_all_there(w: *TawamiWorld): i64 {
 # `count` small steps with a drag, and a rate of learning for each second. An error code.
 fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (tawami_points(w) == 0) { w.done = w.done + count; return TAWAMI_ERR_NONE; }
+    if (_tawami_notes_ready(w) == 0 || _tawami_lay_out(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     var h: f64 = w.small;
-    var keep: f64 = ganita_f64_exp_cr(-drag * h);
+    w.keep = ganita_f64_exp_cr(-drag * h);
+    w.teach = learn * h;
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -147,35 +195,35 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     }
     for (var i = 0; i < count; i = i + 1) {
+        w.eased = 0;
         if (touch == 1 && i > 0) { _tawami_feel(w); }
-        if (w.knows == 1) {
-            _tawami_remember(w);
-            _tawami_bend_forces(w, _tawami_speed(w), h, 1, 0);
-        }
+        if (w.knows == 1) { _tawami_for_rules(w, &_tawami_remember_some); }
         if (touch == 1) {
             _tawami_skin_remember(w);
-            _tawami_touch_remember(w);
+            _tawami_for_points(w, &_tawami_touch_remember, 0);
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_fall(w);
+        _tawami_for_points(w, &_tawami_fall, 0);
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
-        if (touch == 1) { pressing = _tawami_skin(w, 0.0, 0); }
+        if (touch == 1) { pressing = _tawami_skin(w, 0); }
         if (w.each == 1) {
-            if (touch == 0) { _tawami_unmark(w); }
-            pressing = pressing + _tawami_part(w, 0.0, 0);
+            if (touch == 0) { _tawami_for_points(w, &_tawami_unmark, 0); }
+            pressing = pressing + _tawami_part(w, 0);
         }
-        _tawami_pull(w, learn * h);
-        if (pressing > 0) { _tawami_pull_back(w, learn * h); }
-        _tawami_straighten(w, learn * h);
-        _tawami_flatten(w, learn * h);
-        if (w.each == 1) { _tawami_part(w, learn * h, 1); }
+        _tawami_for_rules(w, &_tawami_pull);
+        if (pressing > 0) {                          # backwards, so the seams come first
+            _tawami_do(w, &_tawami_pull_back, w.strips, w.strips - 1);
+            _tawami_do(w, &_tawami_pull_back, 0, w.strips);
+        }
+        _tawami_for_rules(w, &_tawami_bend_some);
+        if (w.each == 1) { _tawami_part(w, 1); }
         if (touch == 1) {
-            if (_tawami_skin(w, learn * h, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-            _tawami_touch(w, learn * h);
+            if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+            _tawami_for_points(w, &_tawami_touch, 0);
         }
         if (w.each == 1 && _tawami_apart_again(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_speed_up(w, keep);
+        _tawami_for_points(w, &_tawami_speed_up, 0);
     }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }
@@ -185,5 +233,8 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
-    return _tawami_steps(w, w.steps, w.drag, 0.0);
+    _tawami_crew_up(w);
+    _tawami_steps(w, w.steps, w.drag, 0.0);
+    _tawami_crew_down(w);
+    return w.error;
 }

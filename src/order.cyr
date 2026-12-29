@@ -4,33 +4,10 @@
 # problems", 1978): from a point at the edge, the others lie in levels, each a step further away. A small level near
 # the middle cuts the rest in two, which have nothing to do with each other. The two halves come first, each cut in
 # the same way, and the level last. It only asks who is joined to whom, so a rope, a cloth and a cloth on a rope are
-# all the same to it.
+# all the same to it. The levels come from src/plan.cyr.
 
 # Parts of this many points or fewer aren't cut.
 const _TAWAMI_WHOLE = 24;
-
-# The points of part `id` that can be reached from `root`, level by level, into `queue`: how many. `level` gets the
-# level of each. `seen` is a scratch row in which `stamp` has not been used yet. start and near are the neighbours:
-# those of point v are near[start[v]] up to, but without, near[start[v + 1]].
-fn _tawami_levels(start: *i64, near: *i64, part: *i64, id, root, queue: *i64, level: *i64, seen: *i64, stamp): i64 {
-    queue[0] = root;
-    level[root] = 0;
-    seen[root] = stamp;
-    var count = 1;
-    for (var i = 0; i < count; i = i + 1) {
-        var v = queue[i];
-        for (var p = start[v]; p < start[v + 1]; p = p + 1) {
-            var u = near[p];
-            if (part[u] == id && seen[u] != stamp) {
-                seen[u] = stamp;
-                level[u] = level[v] + 1;
-                queue[count] = u;
-                count = count + 1;
-            }
-        }
-    }
-    return count;
-}
 
 # Puts the numbers 0 to n - 1 into `list` in the order in which to work. `work` has room for 7·n + 2 words.
 fn _tawami_order(n, start: *i64, near: *i64, list: *i64, work: *i64): i64 {

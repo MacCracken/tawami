@@ -1,0 +1,306 @@
+# crew.cyr — several threads that work on one world.
+#
+# A frame is made of many short jobs, hundreds of them, one after the other. A job is a function and a number of tasks,
+# which have nothing to do with each other, so it doesn't matter who does which, or when: the bits are the same for
+# any number of threads (ADR 0004). How a job is cut into tasks must never depend on how many threads there are.
+#
+# Each thread has a share of the tasks, always the same one, as what it needs is still in its core then. Who has done
+# its own takes from the others'. So nobody waits for a thread that has lost its core before it began: the others do its
+# share, and in the end the caller all of it (ADR 0019).
+#
+# Between the jobs of a frame the threads wait awake, as it takes a hundred times as long to wake one up. Between frames
+# they sleep.
+
+# The most threads that work on a world.
+const _TAWAMI_CREW_MAX = 64;
+
+# The most tasks of a job. As many notes there are in a world.
+const _TAWAMI_TASKS = 256;
+
+# How often a thread looks for work before it lets others have the core: for some 10 microseconds.
+const _TAWAMI_PATIENCE = 500;
+
+# The threads of a world. They read each other's words all the time, so what is written by different ones lies in
+# different lines of 64 bytes, behind this record: what there is to do, how many tasks the others have done since the
+# beginning, whether a frame is going on, and a word for each thread's share.
+# - many: how many threads, the caller among them. block: the memory of all this. hands, bells: for each thread but the
+#   caller how to wait for its end, and what wakes it up.
+# - turn: the number of the last job. want: how many tasks the others will have done when it is over.
+struct TawamiCrew { many; block; turn; want; hands; bells; }
+
+# What there is to do: job(world, about, task) for so many tasks. post is written last: the number of the job · 2^16 +
+# how many tasks it has.
+struct TawamiPost { post; job; world; about; }
+
+# What a task notes: a list, three numbers, a count, and 1 when it was refused memory. One for each task, 64 bytes.
+struct TawamiNote { list: TawamiBuf; x: f64; y: f64; z: f64; count; bad; }
+
+fn _tawami_as_crew(p): *TawamiCrew { return p; }
+
+# The lines behind the record. A share is a word: the number of the job for which it was last touched · 2^16 + the next
+# task in it. So nobody has to prepare it for a new job.
+#inline
+fn _tawami_post_of(c: *TawamiCrew): *TawamiPost { var p = c; return p + 64; }
+#inline
+fn _tawami_done_at(c: *TawamiCrew): i64 { var p = c; return p + 128; }
+#inline
+fn _tawami_awake_at(c: *TawamiCrew): i64 { var p = c; return p + 192; }
+#inline
+fn _tawami_share_at(c: *TawamiCrew, i): i64 { var p = c; return p + 256 + 64 * i; }
+
+# Tells the processor that this thread is only waiting.
+fn _tawami_breathe(): i64 {
+    #ifdef CYRIUS_ARCH_X86
+    asm {
+        0xF3; 0x90;                    # pause
+    }
+    #endif
+    #ifdef CYRIUS_ARCH_AARCH64
+    asm {
+        0x3F; 0x20; 0x03; 0xD5;        # yield
+    }
+    #endif
+    return 0;
+}
+
+# Lets another program have the core for a moment.
+fn _tawami_yield(): i64 {
+    #ifdef CYRIUS_TARGET_LINUX
+    return sys_sched_yield();
+    #endif
+    #ifndef CYRIUS_TARGET_LINUX
+    return sleep_ms(0);
+    #endif
+}
+
+# Does what is left of the job that `post` stands for: first the share of thread `me`, then those of the others. How
+# many tasks it was.
+fn _tawami_help(c: *TawamiCrew, me, post): i64 {
+    var p: *TawamiPost = _tawami_post_of(c);
+    var turn = post >> 16;
+    var tasks = post & 65535;
+    var did = 0;
+    for (var k = 0; k < c.many; k = k + 1) {
+        var who = (me + k) % c.many;
+        var to = (who + 1) * tasks / c.many;
+        var at = _tawami_share_at(c, who);
+        while (1 == 1) {
+            var share = atomic_load_acquire(at);
+            if ((share >> 16) > turn) { return did; }          # this job is over, and another one going on
+            var next = who * tasks / c.many;
+            if ((share >> 16) == turn) { next = share & 65535; }
+            if (next >= to) { break; }
+            # Until this task is done the job can't end, so it is safe to read what the job is.
+            if (atomic_cas(at, share, (turn << 16) + next + 1) == 1) {
+                fncall3(p.job, p.world, p.about, next);
+                did = did + 1;
+            }
+        }
+    }
+    return did;
+}
+
+# What a thread does: sleeps until a frame begins, and helps with one job after the other until it ends. `arg` is its
+# word in `hands`, which has the crew, and then its number.
+fn _tawami_hand(arg): i64 {
+    var c: *TawamiCrew = _tawami_as_crew(load64(arg));
+    var me = load64(arg + 8);
+    var bell = load64(c.bells + 8 * me);
+    var mine = 0;
+    while (chan_recv(bell) != 0) {
+        var tries = 0;
+        while (atomic_load_acquire(_tawami_awake_at(c)) == 1) {
+            var post = atomic_load_acquire(_tawami_post_of(c));
+            if (post != mine) {
+                mine = post;
+                tries = 0;
+                var did = _tawami_help(c, me, post);
+                if (did > 0) { atomic_fetch_add(_tawami_done_at(c), did); }
+                continue;
+            }
+            _tawami_breathe();
+            tries = tries + 1;
+            if (tries > _TAWAMI_PATIENCE) {
+                _tawami_yield();
+                tries = 0;
+            }
+        }
+    }
+    return 0;
+}
+
+# Does job(w, about, task) for every task from 0 to tasks - 1, at most _TAWAMI_TASKS, and ends when all are done. The
+# tasks may not touch what another one changes.
+fn _tawami_do(w: *TawamiWorld, job, about, tasks): i64 {
+    var c: *TawamiCrew = _tawami_as_crew(w.crew);
+    if (c == 0 || tasks < 2) {
+        for (var k = 0; k < tasks; k = k + 1) { fncall3(job, w, about, k); }
+        return 0;
+    }
+    var p: *TawamiPost = _tawami_post_of(c);
+    c.turn = c.turn + 1;
+    p.job = job;
+    p.world = w;
+    p.about = about;
+    var post = (c.turn << 16) + tasks;
+    atomic_store_release(p, post);
+    c.want = c.want + tasks - _tawami_help(c, 0, post);
+    var tries = 0;
+    while (atomic_load_acquire(_tawami_done_at(c)) != c.want) {
+        _tawami_breathe();
+        tries = tries + 1;
+        if (tries > _TAWAMI_PATIENCE) {
+            _tawami_yield();
+            tries = 0;
+        }
+    }
+    return 0;
+}
+
+# In how many tasks `many` things are to be done, `few` or more in each. It depends on nothing else.
+#must_use
+#inline
+fn _tawami_tasks(many, few): i64 {
+    var n = (many + few - 1) / few;
+    if (n > _TAWAMI_TASKS) { return _TAWAMI_TASKS; }
+    return n;
+}
+
+# Where task k of `tasks` begins among `many` things. It ends where the next one begins.
+#must_use
+#inline
+fn _tawami_part_of(many, tasks, k): i64 { return many * k / tasks; }
+
+# The note of task k.
+#inline
+fn _tawami_note(w: *TawamiWorld, k): *TawamiNote { return w.notes + k * sizeof(TawamiNote); }
+
+# The list in a note.
+#inline
+fn _tawami_note_list(n: *TawamiNote): *TawamiBuf { var p = n; return p + offsetof(TawamiNote, list); }
+
+# Room for the notes: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_notes_ready(w: *TawamiWorld): i64 {
+    if (w.notes != 0) { return 1; }
+    w.notes = fl_alloc(_TAWAMI_TASKS * sizeof(TawamiNote));
+    if (w.notes == 0) { return 0; }
+    memset(w.notes, 0, _TAWAMI_TASKS * sizeof(TawamiNote));
+    return 1;
+}
+
+# Empties the notes of `tasks` tasks. Their lists keep their memory.
+fn _tawami_notes_clear(w: *TawamiWorld, tasks): i64 {
+    var n: *TawamiNote = _tawami_note(w, 0);
+    for (var k = 0; k < tasks; k = k + 1) {
+        n.list.len = 0;
+        n.count = 0;
+        n.bad = 0;
+        n = n + 1;
+    }
+    return 0;
+}
+
+# Adds the lists of `tasks` tasks to `to`, one after the other, elements of `size` bytes: 1, or 0 when memory is
+# refused, or was refused to one of the tasks.
+#must_use
+fn _tawami_gather_lists(w: *TawamiWorld, tasks, to: *TawamiBuf, size): i64 {
+    var sum = to.len;
+    var n: *TawamiNote = _tawami_note(w, 0);
+    for (var k = 0; k < tasks; k = k + 1) {
+        if (n.bad == 1) { return 0; }
+        sum = sum + n.list.len;
+        n = n + 1;
+    }
+    if (_tawami_buf_room(to, sum, size) == 0) { return 0; }
+    n = _tawami_note(w, 0);
+    for (var k = 0; k < tasks; k = k + 1) {
+        memcpy(to.ptr + to.len * size, n.list.ptr, n.list.len * size);
+        to.len = to.len + n.list.len;
+        n = n + 1;
+    }
+    return 1;
+}
+
+# Frees the notes.
+fn _tawami_notes_drop(w: *TawamiWorld): i64 {
+    if (w.notes == 0) { return 0; }
+    for (var k = 0; k < _TAWAMI_TASKS; k = k + 1) {
+        _tawami_buf_drop(_tawami_note_list(_tawami_note(w, k)));
+    }
+    fl_free(w.notes);
+    w.notes = 0;
+    return 0;
+}
+
+# Wakes the crew up for a frame, or several.
+fn _tawami_crew_up(w: *TawamiWorld): i64 {
+    var c: *TawamiCrew = _tawami_as_crew(w.crew);
+    if (c == 0) { return 0; }
+    atomic_store_release(_tawami_awake_at(c), 1);
+    # Who hasn't heard the last bell yet will hear that one.
+    for (var i = 1; i < c.many; i = i + 1) { chan_try_send(load64(c.bells + 8 * i), 1); }
+    return 0;
+}
+
+# Lets the crew sleep.
+fn _tawami_crew_down(w: *TawamiWorld): i64 {
+    var c: *TawamiCrew = _tawami_as_crew(w.crew);
+    if (c != 0) { atomic_store_release(_tawami_awake_at(c), 0); }
+    return 0;
+}
+
+# Sends the crew home and frees it.
+fn _tawami_crew_drop(w: *TawamiWorld): i64 {
+    var c: *TawamiCrew = _tawami_as_crew(w.crew);
+    if (c == 0) { return 0; }
+    atomic_store_release(_tawami_awake_at(c), 0);
+    for (var i = 1; i < c.many; i = i + 1) { chan_close(load64(c.bells + 8 * i)); }
+    for (var i = 1; i < c.many; i = i + 1) {
+        thread_join(load64(c.hands + 24 * i + 16));
+        chan_free(load64(c.bells + 8 * i));
+    }
+    fl_free(c.block);
+    w.crew = 0;
+    return 0;
+}
+
+# Lets `count` threads work on this world from now on, the caller's own among them: 1 to 64. A world begins with 1.
+# More than there are cores is slower. What comes out has the same bits for any number. Where the system starts
+# fewer, those that there are do all of it. They sleep between two calls, and end with tawami_drop, or when this is
+# called with 1. An error code.
+fn tawami_threads(w: *TawamiWorld, count): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (count < 1 || count > _TAWAMI_CREW_MAX) { return _tawami_fail(w, TAWAMI_ERR_COUNT); }
+    _tawami_crew_drop(w);
+    if (count == 1 || THREADS_CONCURRENT == 0 || CHAN_BLOCKING == 0) { return TAWAMI_ERR_NONE; }
+    # The record, three lines and a share for each, then three words and a bell for each.
+    var size = 64 + 256 + (64 + 24 + 8) * count;
+    var block = fl_alloc(size);
+    if (block == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    memset(block, 0, size);
+    var c: *TawamiCrew = _tawami_as_crew((block + 63) & (0 - 64));
+    c.block = block;
+    c.many = 1;
+    c.hands = _tawami_share_at(c, count);
+    c.bells = c.hands + 24 * count;
+    w.crew = c;
+    for (var i = 1; i < count; i = i + 1) {
+        var bell = chan_new(1);
+        if (bell == 0) { break; }
+        var arg = c.hands + 24 * i;
+        store64(c.bells + 8 * i, bell);
+        store64(arg, c);
+        store64(arg + 8, i);
+        # It sleeps until the first bell, so `many` may still change.
+        var hand = thread_create(&_tawami_hand, arg);
+        if (hand == 0) {
+            chan_free(bell);
+            break;
+        }
+        store64(arg + 16, hand);
+        c.many = i + 1;
+    }
+    if (c.many == 1) { _tawami_crew_drop(w); }
+    return TAWAMI_ERR_NONE;
+}

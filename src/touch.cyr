@@ -16,16 +16,15 @@
 # it still pushes.
 
 # How fast a point comes out of a body that it was inside of to begin with, in m/s.
+#inline
 fn _tawami_creep(): f64 { return 0.1; }
 
 # What a contact is, for each body and each point: the force it has learned, and that of the last small step, both on
 # the point. They lie body by body, and a point's number says where.
 struct TawamiTouch { knows: f64; knows_y: f64; knows_z: f64; force: f64; force_y: f64; force_z: f64; }
 
-# The address `p` as a pointer to contacts.
-fn _tawami_as_touches(p): *TawamiTouch { return p; }
-
 # The contacts of body `i`, that of point 0 first.
+#inline
 fn _tawami_touches_of(w: *TawamiWorld, i): *TawamiTouch {
     var b: *TawamiBuf = _tawami_touches(w);
     return b.ptr + i * w.wide * sizeof(TawamiTouch);
@@ -40,8 +39,8 @@ fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
     }
     if (!(far >= 0.0 && far <= 1000.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
     for (var i = 0; i < count; i = i + 1) {
-        var q: *f64 = _tawami_row(_tawami_was(w), first + i);
-        q[3] = far;
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), first + i);
+        q.w = far;
     }
     w.horizon = 0.0;                                 # for src/close.cyr
     return TAWAMI_ERR_NONE;
@@ -72,20 +71,22 @@ fn _tawami_touch_ready(w: *TawamiWorld): i64 {
     return 1;
 }
 
-# Every contact gives its point the speed that the force it has learned gives it in a small step.
-fn _tawami_touch_remember(w: *TawamiWorld): i64 {
+# Every contact of some points gives its point the speed that the force it has learned gives it in a small step. A job.
+fn _tawami_touch_remember(w: *TawamiWorld, about, k): i64 {
     var h: f64 = w.small;
+    var from = _tawami_first_of(w, k);
+    var many = _tawami_first_of(w, k + 1) - from;
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
-        var t: *TawamiTouch = _tawami_touches_of(w, i);
-        var p: *f64 = _tawami_row(_tawami_place(w), 0);
-        var v: *f64 = _tawami_row(_tawami_speed(w), 0);
-        for (var n = tawami_points(w); n > 0; n = n - 1) {
-            var f: f64 = h * p[3];
-            v[0] = v[0] + f * t.knows;
-            v[1] = v[1] + f * t.knows_y;
-            v[2] = v[2] + f * t.knows_z;
-            p = p + 4;
-            v = v + 4;
+        var t: *TawamiTouch = _tawami_touches_of(w, i) + from;
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+        for (var n = many; n > 0; n = n - 1) {
+            var f: f64 = h * p.w;
+            v.x = v.x + f * t.knows;
+            v.y = v.y + f * t.knows_y;
+            v.z = v.z + f * t.knows_z;
+            p = p + 1;
+            v = v + 1;
             t = t + 1;
         }
     }
@@ -96,21 +97,22 @@ fn _tawami_touch_remember(w: *TawamiWorld): i64 {
 # way out of it; least: how far that way the point has to have gone at least, below 0 when there is room. p: where the
 # point is; q: where it was; stiff: its mass over h²: newtons for each metre that it is moved in a small step. What
 # the contact has already done to the point in this small step is in `force`, and is put right.
-fn _tawami_meet(rub: f64, least: f64, n: *f64, t: *TawamiTouch, p: *f64, q: *f64, stiff: f64): i64 {
-    var x: f64 = p[0] - q[0];
-    var y: f64 = p[1] - q[1];
-    var z: f64 = p[2] - q[2];
-    var into: f64 = x * n[0] + y * n[1] + z * n[2];
-    var held: f64 = t.force * n[0] + t.force_y * n[1] + t.force_z * n[2];
+fn _tawami_meet(rub: f64, least: f64, n: *TawamiFour, t: *TawamiTouch, p: *TawamiFour, q: *TawamiFour,
+  stiff: f64): i64 {
+    var x: f64 = p.x - q.x;
+    var y: f64 = p.y - q.y;
+    var z: f64 = p.z - q.z;
+    var into: f64 = x * n.x + y * n.y + z * n.z;
+    var held: f64 = t.force * n.x + t.force_y * n.y + t.force_z * n.z;
     var push: f64 = held + stiff * (least - into);
     var fx: f64 = 0.0;
     var fy: f64 = 0.0;
     var fz: f64 = 0.0;
     if (push > 0.0) {
         # Sideways: all that it moved, if the pressure is enough for that.
-        fx = t.force - held * n[0] - stiff * (x - into * n[0]);
-        fy = t.force_y - held * n[1] - stiff * (y - into * n[1]);
-        fz = t.force_z - held * n[2] - stiff * (z - into * n[2]);
+        fx = t.force - held * n.x - stiff * (x - into * n.x);
+        fy = t.force_y - held * n.y - stiff * (y - into * n.y);
+        fz = t.force_z - held * n.z - stiff * (z - into * n.z);
         var most: f64 = rub * push;
         var pull: f64 = fx * fx + fy * fy + fz * fz;
         if (pull > most * most) {
@@ -119,13 +121,13 @@ fn _tawami_meet(rub: f64, least: f64, n: *f64, t: *TawamiTouch, p: *f64, q: *f64
             fy = fy * part;
             fz = fz * part;
         }
-        fx = fx + push * n[0];
-        fy = fy + push * n[1];
-        fz = fz + push * n[2];
+        fx = fx + push * n.x;
+        fy = fy + push * n.y;
+        fz = fz + push * n.z;
     }
-    p[0] = p[0] + (fx - t.force) / stiff;
-    p[1] = p[1] + (fy - t.force_y) / stiff;
-    p[2] = p[2] + (fz - t.force_z) / stiff;
+    p.x = p.x + (fx - t.force) / stiff;
+    p.y = p.y + (fy - t.force_y) / stiff;
+    p.z = p.z + (fz - t.force_z) / stiff;
     t.force = fx;
     t.force_y = fy;
     t.force_z = fz;
@@ -133,12 +135,12 @@ fn _tawami_meet(rub: f64, least: f64, n: *f64, t: *TawamiTouch, p: *f64, q: *f64
 }
 
 # The part of its way from q to p that a point can go before it is in a body: 1.0 when it can go all of it.
-fn _tawami_clear(w: *TawamiWorld, p: *f64, q: *f64): f64 {
+fn _tawami_clear(w: *TawamiWorld, p: *TawamiFour, q: *TawamiFour): f64 {
     var part: f64 = 1.0;
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
         var n: f64[3];
-        var gap: f64 = _tawami_more(_tawami_gap(_tawami_body_at(w, i), q, &n) - q[3], 0.0);
-        var into: f64 = (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1] + (p[2] - q[2]) * n[2];
+        var gap: f64 = _tawami_more(_tawami_gap(_tawami_body_at(w, i), q, &n) - q.w, 0.0);
+        var into: f64 = (p.x - q.x) * n[0] + (p.y - q.y) * n[1] + (p.z - q.z) * n[2];
         if (gap + into < -0.000000000001 && gap < -into * part) { part = gap / -into; }
     }
     return part;
@@ -150,7 +152,7 @@ fn _tawami_clear(w: *TawamiWorld, p: *f64, q: *f64): f64 {
 fn _tawami_between(w: *TawamiWorld, j, hh: f64): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), j);
     var q: *f64 = _tawami_row(_tawami_was(w), j);
-    var v: *f64 = _tawami_row(_tawami_speed(w), j);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), j);
     var reach: f64 = f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
     var gaps: f64[8];
     var ways: f64[24];
@@ -171,7 +173,7 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64): i64 {
         for (var k = 0; k < many; k = k + 1) {
             var s: *TawamiBody = _tawami_body_at(w, ids[k]);
             var t: *TawamiTouch = _tawami_touches_of(w, ids[k]);
-            _tawami_meet(s.rub, -_tawami_more(gaps[k], 0.0), &ways + 24 * k, t + j, p, q, v[3] * hh);
+            _tawami_meet(s.rub, -_tawami_more(gaps[k], 0.0), &ways + 24 * k, t + j, p, q, v.w * hh);
         }
         var moved: f64 = f64_abs(p[0] - x) + f64_abs(p[1] - y) + f64_abs(p[2] - z);
         var far: f64 = f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
@@ -182,67 +184,66 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64): i64 {
     return 0;
 }
 
-# Every body in turn stops the points that would get into it. `learn` as in _tawami_pull.
-fn _tawami_touch(w: *TawamiWorld, learn: f64): i64 {
+# Every body in turn stops those of some points that would get into it. w.teach as in _tawami_pull. A job.
+fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    var points = tawami_points(w);
+    var learn: f64 = w.teach;
     var bodies = tawami_bodies(w);
-    # What the contacts have learned is already in the places (_tawami_touch_remember).
-    var t: *TawamiTouch = _tawami_touches_of(w, 0);
-    for (var n = bodies * points; n > 0; n = n - 1) {
-        t.force = t.knows;
-        t.force_y = t.knows_y;
-        t.force_z = t.knows_z;
-        t = t + 1;
-    }
+    var from = _tawami_first_of(w, k);
+    var many = _tawami_first_of(w, k + 1) - from;
     for (var i = 0; i < bodies; i = i + 1) {
         var s: *TawamiBody = _tawami_body_at(w, i);
-        t = _tawami_touches_of(w, i);
-        var p: *f64 = _tawami_row(_tawami_place(w), 0);
-        var q: *f64 = _tawami_row(_tawami_was(w), 0);
-        var v: *f64 = _tawami_row(_tawami_speed(w), 0);
-        var l: *f64 = _tawami_row(_tawami_load(w), 0);
-        var n: *f64 = _tawami_felt(w, i, 0);
-        for (var left = points; left > 0; left = left - 1) {
-            if (i == 0) { l[3] = 0.0; }
-            if (p[3] > 0.0) {
-                var gap: f64 = n[3] - q[3];
+        var t: *TawamiTouch = _tawami_touches_of(w, i) + from;
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+        var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
+        var n: *TawamiFour = _tawami_felt(w, i, from);
+        for (var left = many; left > 0; left = left - 1) {
+            # What the contact has learned is already in the place (_tawami_touch_remember).
+            t.force = t.knows;
+            t.force_y = t.knows_y;
+            t.force_z = t.knows_z;
+            if (i == 0) { l.w = 0.0; }
+            if (p.w > 0.0) {
+                var gap: f64 = n.w - q.w;
                 # Not into the body, or not further than it was.
-                if (_tawami_meet(s.rub, -_tawami_more(gap, 0.0), n, t, p, q, v[3] * hh) == 1) { l[3] = 1.0; }
+                if (_tawami_meet(s.rub, -_tawami_more(gap, 0.0), n, t, p, q, v.w * hh) == 1) { l.w = 1.0; }
                 if (gap < 0.0) {                     # inside: out of the body, without a speed
                     var out: f64 = _tawami_creep() * h;
                     if (out > -gap) { out = -gap; }
-                    for (var k = 0; k < 3; k = k + 1) {
-                        p[k] = p[k] + out * n[k];
-                        q[k] = q[k] + out * n[k];
-                    }
+                    _tawami_add(p, n, out);
+                    _tawami_add(q, n, out);
                 }
             }
-            p = p + 4;
-            q = q + 4;
-            v = v + 4;
-            l = l + 4;
-            n = n + 4;
+            p = p + 1;
+            q = q + 1;
+            v = v + 1;
+            l = l + 1;
+            n = n + 1;
             t = t + 1;
         }
     }
-    for (var j = 0; bodies > 1 && j < points; j = j + 1) {
-        var l: *f64 = _tawami_row(_tawami_load(w), j);
-        if (l[3] > 0.0) { _tawami_between(w, j, hh); }
+    var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
+    for (var j = 0; bodies > 1 && j < many; j = j + 1) {
+        if (l.w > 0.0) { _tawami_between(w, from + j, hh); }
+        l = l + 1;
     }
-    t = _tawami_touches_of(w, 0);
-    for (var n = bodies * points; n > 0; n = n - 1) {
-        if (t.force == 0.0 && t.force_y == 0.0 && t.force_z == 0.0) {
-            t.knows = 0.0;
-            t.knows_y = 0.0;
-            t.knows_z = 0.0;
-        } elif (learn > 0.0) {
-            t.knows = t.knows + learn * (t.force - t.knows);
-            t.knows_y = t.knows_y + learn * (t.force_y - t.knows_y);
-            t.knows_z = t.knows_z + learn * (t.force_z - t.knows_z);
+    for (var i = 0; i < bodies; i = i + 1) {
+        var t: *TawamiTouch = _tawami_touches_of(w, i) + from;
+        for (var n = many; n > 0; n = n - 1) {
+            if (t.force == 0.0 && t.force_y == 0.0 && t.force_z == 0.0) {
+                t.knows = 0.0;
+                t.knows_y = 0.0;
+                t.knows_z = 0.0;
+            } elif (learn > 0.0) {
+                t.knows = t.knows + learn * (t.force - t.knows);
+                t.knows_y = t.knows_y + learn * (t.force_y - t.knows_y);
+                t.knows_z = t.knows_z + learn * (t.force_z - t.knows_z);
+            }
+            t = t + 1;
         }
-        t = t + 1;
     }
     return 0;
 }
@@ -274,12 +275,13 @@ fn tawami_pressure(w: *TawamiWorld, i, out: *f64): i64 {
 }
 
 # How near a point has to be to a body to be held by it, in metres.
+#inline
 fn _tawami_touching(): f64 { return 0.000001; }
 
 # What is left of the force f when the bodies with the directions a, b and c (three f64s each) push against it as hard
 # as they like, but don't rub: into `out`, and its square is returned. b or c may be 0. -1.0 when one of them would
 # have to pull, or when they are too much alike to tell them apart.
-fn _tawami_left_by(f: *f64, a: *f64, b, c, out: *f64): f64 {
+fn _tawami_left_by(f: *f64, a: *TawamiFour, b, c, out: *f64): f64 {
     var n: f64[9];
     var many = 1 + (b != 0) + (c != 0);
     memcpy(&n, a, 24);
@@ -352,16 +354,16 @@ fn _tawami_edges(s: *TawamiBody, p: *f64, n: *f64, many): i64 {
 # whatever more would. The better answer counts. Only the first eight bodies at a point are asked.
 fn _tawami_held_back(w: *TawamiWorld, id, f: *f64): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), id);
-    var q: *f64 = _tawami_row(_tawami_was(w), id);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
     var n: f64[24];
     var rub: f64[8];
     var many = 0;
     for (var i = 0; i < tawami_bodies(w) && many < 8; i = i + 1) {
         var s: *TawamiBody = _tawami_body_at(w, i);
-        if (_tawami_gap(s, p, &n + 24 * many) - q[3] <= _tawami_touching()) {
+        if (_tawami_gap(s, p, &n + 24 * many) - q.w <= _tawami_touching()) {
             var from = many;
             many = many + 1;
-            if (q[3] <= _tawami_touching()) { many = _tawami_edges(s, p, &n, many); }
+            if (q.w <= _tawami_touching()) { many = _tawami_edges(s, p, &n, many); }
             for (var k = from; k < many; k = k + 1) { rub[k] = s.rub; }
         }
     }

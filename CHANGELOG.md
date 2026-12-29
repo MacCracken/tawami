@@ -2,6 +2,35 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+Towards 0.2.0: real fabrics, in real time.
+
+### Added
+- **Several threads** (`tawami_threads`): a world is worked on by as many as you say, from 1 to 64, and what comes out has the same bits for any number ([ADR 0019](docs/adr/0019-a-crew-that-waits-for-tasks.md)). Springs and what is bent are cut into strips and seams, for a mesh of any shape and numbering
+  ([ADR 0006](docs/adr/0006-strips-for-threads.md)), and contacts are done in rounds in which no two share a point ([ADR 0020](docs/adr/0020-contacts-in-rounds.md)). A world begins with one thread, and its threads end with `tawami_drop`.
+- `tests/threads.tcyr`: every task is done once, nothing that is done at once has a point in common, and four scenes agree in every word with 1, 2, 4, 8 and changing threads. The fuzzers move each random world a second time by several threads.
+
+### Changed
+- **A world of more than some 190 points of cloth, or with contacts of threads and faces, moves by other digits than in 0.1.0**, because its rules are worked through in another order. Its mistakes are the same: all suites hold against the same formulas. Worlds that are smaller and touch at points only, or not at all, keep their bits.
+- **Another search for what is near** (`src/search.cyr`): each thread and face lies in the grid once, and whether two boxes meet takes two subtractions.
+- The bundles need `thread` from the standard library. `cyrius deps` brings it along.
+- The knot in `tests/knot.tcyr` that has to keep its 3 mm is pulled a little less tight. As it was, 0.1.0 leaves 6 of 24 such knots pressed flat, and the new order 5 ([note 013](docs/architecture/013-one-knot-says-nothing.md)). None goes through itself.
+
+### Performance
+The middle frame of a run, on a Ryzen 7 5800H with eight cores, 2 of its 16 hardware threads busy with other work. What one thread gains comes from tighter loops and the new search. It was held against 0.1.0 bit by bit, before the order changed ([note 013](docs/architecture/013-one-knot-says-nothing.md)).
+
+| A frame of 20 small steps, ms | 0.1.0 | 1 thread | 2 | 4 | 8 |
+|---|---|---|---|---|---|
+| a cloth of 32 × 32 points in the air | 9.0 | 7.3 | 4.0 | 2.1 | 1.1 |
+| the same, once it has learned | 17.9 | 12.3 | 6.6 | 3.4 | 1.9 |
+| one of 64 × 64 in the air | 37.0 | 30.1 | 16.0 | 8.2 | 4.3 |
+| 32 × 32, falling over a round table | 26.6 | 19.7 | 11.4 | 6.8 | 4.7 |
+| 32 × 32 on that table, still swinging, learned | 29.6 | 20.4 | 11.5 | 6.7 | 4.3 |
+| the same, and it touches itself | 90.5 | 44.0 | 24.8 | 15.1 | 14.0 |
+| 32 × 32, falling over the table and touching itself | 116.9 | 52.1 | 29.6 | 18.5 | 16.8 |
+| two of 16 × 16 on each other, some 2,000 contacts | 73.7 | 45.3 | 24.9 | 15.3 | 15.7 |
+
 ## [0.1.0] - 2026-12-29
 
 The first release: a cloth that is right. Cloth, rope and chains move, touch simple bodies and each other, and come to rest where statics says they should. A cloth at rest becomes a part of a katachi model.

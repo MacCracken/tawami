@@ -18,16 +18,18 @@
 # A thread from a to b (c = -1), or a face.
 struct TawamiPatch { a; b; c; }
 
-# A patch near a body. a, b, c: its points, c = a for a thread. hold: the number of its first hold, or -1.
-struct TawamiPair { patch; body; a; b; c; hold; }
+# A patch near a body. a, b, c: its points, c = a for a thread. hold: the number of its first hold, or -1. low: 1 when a
+# hold is at the lowest place that the patch had at the beginning of the small step, so that nobody has to look for it.
+struct TawamiPair { patch; body; a; b; c; hold; low; }
 
 # Where a patch touches a body.
-# - patch, body: which. next: the number of the next hold of the same pair, or -1.
+# - patch, body: which. next: the number of the next hold of the same pair, or -1. pair: the number of that pair. hue:
+#   its round (src/rounds.cyr).
 # - wa, wb, wc: how near the place is to each point of the patch, 1 in all; nx, ny, nz: the way out of the body there;
 #   gap: how far it is to the body, less what the patch keeps away.
 # - knows, force: as in TawamiTouch, at that place.
 struct TawamiHold {
-    patch; body; next;
+    patch; body; next; pair; hue;
     a; b; c;
     wa: f64; wb: f64; wc: f64;
     nx: f64; ny: f64; nz: f64; gap: f64;
@@ -35,11 +37,15 @@ struct TawamiHold {
 }
 
 # The address `p` as a pointer to patches, pairs or holds.
+#inline
 fn _tawami_as_patches(p): *TawamiPatch { return p; }
+#inline
 fn _tawami_as_pairs(p): *TawamiPair { return p; }
+#inline
 fn _tawami_as_holds(p): *TawamiHold { return p; }
 
 # Hold `i`, which is in range.
+#inline
 fn _tawami_hold_at(w: *TawamiWorld, i): *TawamiHold {
     var b: *TawamiBuf = _tawami_holds(w);
     return b.ptr + i * sizeof(TawamiHold);
@@ -79,154 +85,243 @@ fn tawami_face(w: *TawamiWorld, a, b, c): i64 {
 }
 
 # How far point `id` is from body `i` (three f64s for the way out, and the distance), as _tawami_feel has found.
-fn _tawami_felt(w: *TawamiWorld, i, id): *f64 {
+#inline
+fn _tawami_felt(w: *TawamiWorld, i, id): *TawamiFour {
     var b: *TawamiBuf = _tawami_felts(w);
-    return _tawami_f64s(b.ptr + (i * w.wide + id) * _TAWAMI_ROW);
+    return _tawami_fours(b.ptr + (i * w.wide + id) * _TAWAMI_ROW);
 }
 
-# Finds out how far every point is from every body where it is now.
-fn _tawami_feel(w: *TawamiWorld): i64 {
+# Finds out how far some points are from every body where they are now. A job.
+fn _tawami_feel_some(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var many = _tawami_first_of(w, k + 1) - from;
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
         var s: *TawamiBody = _tawami_body_at(w, i);
-        var f: *f64 = _tawami_felt(w, i, 0);
-        var p: *f64 = _tawami_row(_tawami_place(w), 0);
-        for (var n = tawami_points(w); n > 0; n = n - 1) {
-            f[3] = _tawami_gap(s, p, f);
-            f = f + 4;
-            p = p + 4;
+        var f: *TawamiFour = _tawami_felt(w, i, from);
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+        for (var n = many; n > 0; n = n - 1) {
+            f.w = _tawami_gap(s, p, f);
+            f = f + 1;
+            p = p + 1;
         }
     }
     return 0;
 }
 
+# Finds out how far every point is from every body where it is now.
+fn _tawami_feel(w: *TawamiWorld): i64 { return _tawami_for_points(w, &_tawami_feel_some, 0); }
+
 # The distance between two places.
-fn _tawami_between_places(p: *f64, q: *f64): f64 {
-    var x: f64 = p[0] - q[0];
-    var y: f64 = p[1] - q[1];
-    var z: f64 = p[2] - q[2];
+fn _tawami_between_places(p: *TawamiFour, q: *TawamiFour): f64 {
+    var x: f64 = p.x - q.x;
+    var y: f64 = p.y - q.y;
+    var z: f64 = p.z - q.z;
     var r: f64 = f64_sqrt(x * x + y * y + z * z);
     return r;
 }
 
-# The pair of patch `patch` and body `body`, or 0 when they are none. The pairs are sorted by bodies, and then by
-# patches.
-fn _tawami_pair_of(w: *TawamiWorld, patch, body): *TawamiPair {
+# The number of the pair of patch `patch` and body `body`, or -1 when they are none. The pairs are sorted by bodies, and
+# then by patches.
+fn _tawami_pair_of(w: *TawamiWorld, patch, body): i64 {
     var b: *TawamiBuf = _tawami_pairs(w);
     var low = 0;
     var high = b.len;
     while (low < high) {
         var middle = (low + high) / 2;
-        var r: *TawamiPair = _tawami_as_pairs(b.ptr + middle * sizeof(TawamiPair));
-        if (r.body == body && r.patch == patch) { return r; }
+        var r: *TawamiPair = _tawami_pair_at(w, middle);
+        if (r.body == body && r.patch == patch) { return middle; }
         if (r.body < body || (r.body == body && r.patch < patch)) { low = middle + 1; } else { high = middle; }
     }
-    return 0;
+    return -1;
 }
 
-# Tells every pair which holds it has. Those whose pair is gone are far away, and are dropped, and so are those
-# without a force.
-fn _tawami_link_holds(w: *TawamiWorld): i64 {
+# Pair `i`, which is in range.
+#inline
+fn _tawami_pair_at(w: *TawamiWorld, i): *TawamiPair {
     var b: *TawamiBuf = _tawami_pairs(w);
-    var r: *TawamiPair = _tawami_as_pairs(b.ptr);
-    for (var left = b.len; left > 0; left = left - 1) {
-        r.hold = -1;
-        r = r + 1;
+    return b.ptr + i * sizeof(TawamiPair);
+}
+
+# Tells every pair which holds it has, when these have changed, or the pairs (anew = 1). Holds whose pair is gone are
+# far away, and are dropped, and so are those without a force. Those that are left are sorted into rounds. 1, or 0
+# when memory is refused.
+#must_use
+fn _tawami_link_holds(w: *TawamiWorld, anew): i64 {
+    var b: *TawamiBuf = _tawami_holds(w);
+    if (anew == 1) {
+        var r: *TawamiPair = _tawami_pair_at(w, 0);
+        var pairs: *TawamiBuf = _tawami_pairs(w);
+        for (var left = pairs.len; left > 0; left = left - 1) {
+            r.hold = -1;
+            r = r + 1;
+        }
     }
-    b = _tawami_holds(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var h: *TawamiHold = _tawami_hold_at(w, i);
+        if (anew == 1) { h.pair = _tawami_pair_of(w, h.patch, h.body); }
+        if (h.pair >= 0) {
+            var r: *TawamiPair = _tawami_pair_at(w, h.pair);
+            r.hold = -1;
+            r.low = 0;
+        }
+    }
     var many = 0;
     for (var i = 0; i < b.len; i = i + 1) {
         var h: *TawamiHold = _tawami_hold_at(w, i);
         var idle = h.force == 0.0 && h.force_y == 0.0 && h.force_z == 0.0;
         idle = idle && h.knows == 0.0 && h.knows_y == 0.0 && h.knows_z == 0.0;
-        r = _tawami_pair_of(w, h.patch, h.body);
-        if (idle == 0 && r != 0) {
-            var o = r.hold;
-            while (o >= 0) {
-                var other: *TawamiHold = _tawami_hold_at(w, o);
-                if (_tawami_same_place(h, other) == 1) {
-                    # They have come together: one of them is enough, with what both of them know.
-                    other.knows = other.knows + h.knows;
-                    other.knows_y = other.knows_y + h.knows_y;
-                    other.knows_z = other.knows_z + h.knows_z;
-                    other.force = other.force + h.force;
-                    other.force_y = other.force_y + h.force_y;
-                    other.force_z = other.force_z + h.force_z;
-                    idle = 1;
-                }
-                o = other.next;
+        if (idle == 1 || h.pair < 0) { continue; }
+        var r: *TawamiPair = _tawami_pair_at(w, h.pair);
+        var o = r.hold;
+        while (o >= 0) {
+            var other: *TawamiHold = _tawami_hold_at(w, o);
+            if (_tawami_same_place(h, other) == 1) {
+                # They have come together: one of them is enough, with what both of them know.
+                other.knows = other.knows + h.knows;
+                other.knows_y = other.knows_y + h.knows_y;
+                other.knows_z = other.knows_z + h.knows_z;
+                other.force = other.force + h.force;
+                other.force_y = other.force_y + h.force_y;
+                other.force_z = other.force_z + h.force_z;
+                idle = 1;
             }
+            o = other.next;
         }
-        if (idle == 0 && r != 0) {
-            var to: *TawamiHold = _tawami_hold_at(w, many);
-            if (many != i) { memcpy(to, h, sizeof(TawamiHold)); }
-            to.next = r.hold;
-            r.hold = many;
-            many = many + 1;
-        }
+        if (idle == 1) { continue; }
+        var to: *TawamiHold = _tawami_hold_at(w, many);
+        if (many != i) { memcpy(to, h, sizeof(TawamiHold)); }
+        to.next = r.hold;
+        r.hold = many;
+        many = many + 1;
     }
+    var rounds: *TawamiRounds = _tawami_hold_rounds(w);
+    var list: *TawamiBuf = _tawami_rounds_list(rounds);
+    if (anew == 0 && many == b.len && many == list.len) { return 1; }            # nobody has come or gone
     b.len = many;
+    return _tawami_hold_order(w);
+}
+
+# Sorts the holds into rounds. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_hold_order(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_holds(w);
+    var picks: *TawamiBuf = _tawami_picks(w);
+    if (_tawami_buf_room(picks, b.len, 8) == 0) { return 0; }
+    for (var i = 0; i < b.len; i = i + 1) { store64(picks.ptr + 8 * i, i); }
+    var c: TawamiCrowd;
+    c.at = b.ptr;
+    c.size = sizeof(TawamiHold);
+    c.ids = offsetof(TawamiHold, a);
+    c.points = 3;
+    c.hue = offsetof(TawamiHold, hue);
+    c.picks = picks.ptr;
+    c.count = b.len;
+    return _tawami_sort_out(w, &c, _tawami_hold_rounds(w));
+}
+
+# What _tawami_pair_up looks at: the points in `row`, a body, and how far.
+struct TawamiPairing { row: *TawamiBuf; body; far: f64; }
+
+# Notes the pairs of some patches with a body. A job; about: a TawamiPairing.
+fn _tawami_pair_some(w: *TawamiWorld, about: *TawamiPairing, k): i64 {
+    var note: *TawamiNote = _tawami_note(w, k);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var buf: *TawamiBuf = _tawami_patches(w);
+    var row: *TawamiBuf = about.row;
+    var i = about.body;
+    var tasks = _tawami_tasks(buf.len, _TAWAMI_PATCHES);
+    var from = _tawami_part_of(buf.len, tasks, k);
+    var to = _tawami_part_of(buf.len, tasks, k + 1);
+    var keep = _tawami_row(_tawami_was(w), 0) + 0;
+    var e: *TawamiPatch = _tawami_as_patches(buf.ptr + from * sizeof(TawamiPatch));
+    for (var id = from; id < to; id = id + 1) {
+        var fa: *TawamiFour = _tawami_felt(w, i, e.a);
+        var fb: *TawamiFour = _tawami_felt(w, i, e.b);
+        var a: *TawamiFour = _tawami_row(row, e.a);
+        var b: *TawamiFour = _tawami_row(row, e.b);
+        var ka: *TawamiFour = _tawami_fours(keep + e.a * _TAWAMI_ROW);
+        var kb: *TawamiFour = _tawami_fours(keep + e.b * _TAWAMI_ROW);
+        var long: f64 = _tawami_between_places(a, b);
+        var gap: f64 = 0.5 * (fa.w + fb.w - long);             # a distance changes by no more than one moves
+        var thick: f64 = _tawami_more(ka.w, kb.w);
+        if (e.c >= 0) {
+            var c: *TawamiFour = _tawami_row(row, e.c);
+            var fc: *TawamiFour = _tawami_felt(w, i, e.c);
+            var kc: *TawamiFour = _tawami_fours(keep + e.c * _TAWAMI_ROW);
+            long = _tawami_more(long, _tawami_between_places(a, c));
+            long = _tawami_more(long, _tawami_between_places(b, c));
+            gap = _tawami_more(fa.w, _tawami_more(fb.w, fc.w)) - long;
+            thick = _tawami_more(thick, kc.w);
+        }
+        if (gap - thick <= about.far) {
+            var p: *TawamiPair = _tawami_as_pairs(_tawami_buf_add(list, 1, sizeof(TawamiPair)));
+            if (p == 0) {
+                note.bad = 1;
+                return 0;
+            }
+            p.patch = id;
+            p.body = i;
+            p.a = e.a;
+            p.b = e.b;
+            p.c = e.c;
+            if (e.c < 0) { p.c = e.a; }
+            p.hold = -1;
+            p.low = 0;
+        }
+        e = e + 1;
+    }
     return 0;
 }
 
 # Searches the pairs whose patch may be within `far` of the body, or may get there before a point has moved that far.
-# The points are in `row`, where _tawami_feel has found them. 1, or 0 when memory is
-# refused.
+# The points are in `row`, where _tawami_feel has found them. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_pair_up(w: *TawamiWorld, row: *TawamiBuf, far: f64): i64 {
     var points = tawami_points(w);
     var marks: *TawamiBuf = _tawami_marks(w);
-    if (_tawami_buf_room(marks, points, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_notes_ready(w) == 0 || _tawami_buf_room(marks, points, _TAWAMI_ROW) == 0) { return 0; }
     memcpy(marks.ptr, row.ptr, points * _TAWAMI_ROW);
     marks.len = points;
     w.reach = far;
-    var keep: *f64 = _tawami_row(_tawami_was(w), 0);
     var pairs: *TawamiBuf = _tawami_pairs(w);
     pairs.len = 0;
+    var tasks = _tawami_tasks(tawami_patches(w), _TAWAMI_PATCHES);
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
         var s: *TawamiBody = _tawami_body_at(w, i);
         if (s.kind == _TAWAMI_FLOOR) { continue; }   # on a plane, a point is always the lowest place
-        var b: *TawamiBuf = _tawami_patches(w);
-        var e: *TawamiPatch = _tawami_as_patches(b.ptr);
-        for (var k = 0; k < b.len; k = k + 1) {
-            var fa: *f64 = _tawami_felt(w, i, e.a);
-            var fb: *f64 = _tawami_felt(w, i, e.b);
-            var a: *f64 = _tawami_row(row, e.a);
-            var c = e.c;
-            if (c < 0) { c = e.a; }
-            var long: f64 = _tawami_between_places(a, _tawami_row(row, e.b));
-            var gap: f64 = 0.5 * (fa[3] + fb[3] - long);           # a distance changes by no more than one moves
-            var thick: f64 = _tawami_more(keep[4 * e.a + 3], keep[4 * e.b + 3]);
-            if (e.c >= 0) {
-                var fc: *f64 = _tawami_felt(w, i, c);
-                long = _tawami_more(long, _tawami_between_places(a, _tawami_row(row, c)));
-                long = _tawami_more(long, _tawami_between_places(_tawami_row(row, e.b), _tawami_row(row, c)));
-                gap = _tawami_more(fa[3], _tawami_more(fb[3], fc[3])) - long;
-                thick = _tawami_more(thick, keep[4 * c + 3]);
-            }
-            if (gap - thick <= far) {
-                var p: *TawamiPair = _tawami_as_pairs(_tawami_buf_add(pairs, 1, sizeof(TawamiPair)));
-                if (p == 0) { return 0; }
-                p.patch = k;
-                p.body = i;
-                p.a = e.a;
-                p.b = e.b;
-                p.c = c;
-                p.hold = -1;
-            }
-            e = e + 1;
-        }
+        var what: TawamiPairing;
+        what.row = row;
+        what.body = i;
+        what.far = far;
+        _tawami_notes_clear(w, tasks);
+        _tawami_do(w, &_tawami_pair_some, &what, tasks);
+        if (_tawami_gather_lists(w, tasks, pairs, sizeof(TawamiPair)) == 0) { return 0; }
     }
-    _tawami_link_holds(w);
-    return 1;
+    return _tawami_link_holds(w, 1);
+}
+
+# How fast the fastest of some points is, squared, into the note. A job.
+fn _tawami_fastest(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var most: f64 = 0.0;
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        most = _tawami_more(most, v.x * v.x + v.y * v.y + v.z * v.z);
+        v = v + 1;
+    }
+    var note: *TawamiNote = _tawami_note(w, k);
+    note.x = most;
+    return 0;
 }
 
 # How far to search for pairs: as far as the fastest point gets in a frame, but from 2 to 30 mm.
 fn _tawami_sight(w: *TawamiWorld): f64 {
+    _tawami_for_points(w, &_tawami_fastest, 0);
     var most: f64 = 0.0;
-    var v: *f64 = _tawami_row(_tawami_speed(w), 0);
-    for (var n = tawami_points(w); n > 0; n = n - 1) {
-        most = _tawami_more(most, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-        v = v + 4;
+    var note: *TawamiNote = _tawami_note(w, 0);
+    for (var k = _tawami_tasks(tawami_points(w), _TAWAMI_FEW); k > 0; k = k - 1) {
+        most = _tawami_more(most, note.x);
+        note = note + 1;
     }
     var far: f64 = _tawami_more(f64_sqrt(most) / f64_from(w.frames), 0.002);
     if (far > 0.03) { far = 0.03; }
@@ -362,35 +457,35 @@ fn _tawami_low_face(s: *TawamiBody, r: *TawamiHold, a: *f64, b: *f64, c: *f64, k
 # Finds the lowest place of a patch, unless it can't be nearer than `far`: into r, 1, or 0 when it is one of its
 # points. r.a, r.b, r.c and r.body say which. a, b and c: where its points are; fa, fb and fc: what they feel there
 # (_tawami_felt).
-fn _tawami_lie(w: *TawamiWorld, r: *TawamiHold, a: *f64, b: *f64, c: *f64, fa: *f64, fb: *f64, fc: *f64,
-  far: f64): i64 {
+fn _tawami_lie(w: *TawamiWorld, r: *TawamiHold, a: *f64, b: *TawamiFour, c: *TawamiFour, fa: *TawamiFour,
+  fb: *TawamiFour, fc: *TawamiFour, far: f64): i64 {
     var s: *TawamiBody = _tawami_body_at(w, r.body);
     var keep: *f64 = _tawami_row(_tawami_was(w), 0);
     var ka: f64 = keep[4 * r.a + 3];
     var kb: f64 = keep[4 * r.b + 3];
     # The distance never falls below the straight line that touches it at a point: so none of the points may say that
     # the patch rises everywhere from it, or that it stays further away than `far`.
-    var ab: f64 = fa[0] * (b[0] - a[0]) + fa[1] * (b[1] - a[1]) + fa[2] * (b[2] - a[2]);
-    var ba: f64 = fb[0] * (a[0] - b[0]) + fb[1] * (a[1] - b[1]) + fb[2] * (a[2] - b[2]);
+    var ab: f64 = fa.x * (b.x - a[0]) + fa.y * (b.y - a[1]) + fa.z * (b.z - a[2]);
+    var ba: f64 = fb.x * (a[0] - b.x) + fb.y * (a[1] - b.y) + fb.z * (a[2] - b.z);
     if (r.c == r.a) {
         var thick: f64 = _tawami_more(ka, kb);
-        if (fa[3] + ab - thick > far && fa[3] - thick > far) { return 0; }
-        if (fb[3] + ba - thick > far && fb[3] - thick > far) { return 0; }
+        if (fa.w + ab - thick > far && fa.w - thick > far) { return 0; }
+        if (fb.w + ba - thick > far && fb.w - thick > far) { return 0; }
         return _tawami_low_thread(s, r, a, b, fa, fb, ka, kb);
     }
     var kc: f64 = keep[4 * r.c + 3];
-    var ac: f64 = fa[0] * (c[0] - a[0]) + fa[1] * (c[1] - a[1]) + fa[2] * (c[2] - a[2]);
-    var bc: f64 = fb[0] * (c[0] - b[0]) + fb[1] * (c[1] - b[1]) + fb[2] * (c[2] - b[2]);
-    var ca: f64 = fc[0] * (a[0] - c[0]) + fc[1] * (a[1] - c[1]) + fc[2] * (a[2] - c[2]);
-    var cb: f64 = fc[0] * (b[0] - c[0]) + fc[1] * (b[1] - c[1]) + fc[2] * (b[2] - c[2]);
+    var ac: f64 = fa.x * (c.x - a[0]) + fa.y * (c.y - a[1]) + fa.z * (c.z - a[2]);
+    var bc: f64 = fb.x * (c.x - b.x) + fb.y * (c.y - b.y) + fb.z * (c.z - b.z);
+    var ca: f64 = fc.x * (a[0] - c.x) + fc.y * (a[1] - c.y) + fc.z * (a[2] - c.z);
+    var cb: f64 = fc.x * (b.x - c.x) + fc.y * (b.y - c.y) + fc.z * (b.z - c.z);
     if (ka == kb && kb == kc) {
         var flat: f64 = -0.000000001;
         if ((ab >= flat && ac >= flat) || (ba >= flat && bc >= flat) || (ca >= flat && cb >= flat)) { return 0; }
     }
     var thick: f64 = _tawami_more(ka, _tawami_more(kb, kc));
-    if (fa[3] - thick > far && fa[3] + ab - thick > far && fa[3] + ac - thick > far) { return 0; }
-    if (fb[3] - thick > far && fb[3] + ba - thick > far && fb[3] + bc - thick > far) { return 0; }
-    if (fc[3] - thick > far && fc[3] + ca - thick > far && fc[3] + cb - thick > far) { return 0; }
+    if (fa.w - thick > far && fa.w + ab - thick > far && fa.w + ac - thick > far) { return 0; }
+    if (fb.w - thick > far && fb.w + ba - thick > far && fb.w + bc - thick > far) { return 0; }
+    if (fc.w - thick > far && fc.w + ca - thick > far && fc.w + cb - thick > far) { return 0; }
     return _tawami_low_face(s, r, a, b, c, ka, kb, kc);
 }
 
@@ -405,6 +500,7 @@ fn _tawami_lie_in(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiHold, far: f64): i
 }
 
 # 1 when the places of two holds are the same, or nearly.
+#inline
 fn _tawami_same_place(r: *TawamiHold, o: *TawamiHold): i64 {
     var off: f64 = _tawami_more(f64_abs(r.wa - o.wa), _tawami_more(f64_abs(r.wb - o.wb), f64_abs(r.wc - o.wc)));
     return off < 0.1;
@@ -444,70 +540,84 @@ fn _tawami_follow(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiHold, low: *Tawami
 
 # How much higher than the lowest place a hold may be, in metres. A thread that lies flat on a table is as low all
 # along, and is held at both ends of where it lies. On anything round only the lowest place holds.
+#inline
 fn _tawami_flat(): f64 { return 0.000002; }
 
-# At the beginning of a small step: every hold finds its place, and gives its points the speed that the force it has
-# learned gives them.
-fn _tawami_skin_remember(w: *TawamiWorld): i64 {
+# At the beginning of a small step: holds find their places, and give their points the speed that the force they have
+# learned gives them. A job, by rounds.
+fn _tawami_skin_remember_some(w: *TawamiWorld, about, k): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
-    var b: *TawamiBuf = _tawami_holds(w);
-    for (var i = 0; i < b.len; i = i + 1) {
-        var r: *TawamiHold = _tawami_hold_at(w, i);
+    var end = _tawami_turn_from(about, k + 1);
+    for (var at = _tawami_turn_from(about, k); at < end; at = at + 8) {
+        var r: *TawamiHold = _tawami_hold_at(w, load64(at));
         var low: TawamiHold;
         memcpy(&low, r, sizeof(TawamiHold));
         var there = _tawami_lie_in(w, place, &low, w.reach);
+        var near = there == 1 && _tawami_same_place(r, &low) == 1;
         _tawami_follow(w, place, r, &low, there);
         if (there == 1 && r.gap > low.gap + _tawami_flat()) {      # it is too high here: it moves, with its force
             r.wa = low.wa;
             r.wb = low.wb;
             r.wc = low.wc;
             _tawami_follow(w, place, r, &low, 1);
+            near = 1;
         }
-        var f: f64[3];
-        f[0] = r.knows;
-        f[1] = r.knows_y;
-        f[2] = r.knows_z;
+        if (near == 1 && r.pair >= 0) {
+            var pair: *TawamiPair = _tawami_pair_at(w, r.pair);
+            pair.low = 1;
+        }
+        var f: TawamiFour;
+        f.x = r.knows;
+        f.y = r.knows_y;
+        f.z = r.knows_z;
         r.force = r.knows;
         r.force_y = r.knows_y;
         r.force_z = r.knows_z;
-        var p: *f64 = _tawami_row(place, r.a);
-        _tawami_add(_tawami_row(speed, r.a), &f, w.small * r.wa * p[3]);
-        p = _tawami_row(place, r.b);
-        _tawami_add(_tawami_row(speed, r.b), &f, w.small * r.wb * p[3]);
-        p = _tawami_row(place, r.c);
-        _tawami_add(_tawami_row(speed, r.c), &f, w.small * r.wc * p[3]);
+        var a: *TawamiFour = _tawami_row(place, r.a);
+        var b: *TawamiFour = _tawami_row(place, r.b);
+        var c: *TawamiFour = _tawami_row(place, r.c);
+        _tawami_add(_tawami_row(speed, r.a), &f, w.small * r.wa * a.w);
+        _tawami_add(_tawami_row(speed, r.b), &f, w.small * r.wb * b.w);
+        _tawami_add(_tawami_row(speed, r.c), &f, w.small * r.wc * c.w);
     }
     return 0;
 }
 
+# The same for all holds.
+fn _tawami_skin_remember(w: *TawamiWorld): i64 {
+    return _tawami_for_rounds(w, _tawami_hold_rounds(w), &_tawami_skin_remember_some, 0, 0);
+}
+
 # How far the point whose rows are p and q has moved from q to p.
-fn _tawami_step_of(p: *f64, q: *f64): f64 {
-    return f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
+#inline
+fn _tawami_step_of(p: *TawamiFour, q: *TawamiFour): f64 {
+    return f64_abs(p.x - q.x) + f64_abs(p.y - q.y) + f64_abs(p.z - q.z);
 }
 
 # One over the mass that is felt at the place of a hold, or 0.0 when all points of its patch are held.
 fn _tawami_light(w: *TawamiWorld, r: *TawamiHold): f64 {
     var b: *TawamiBuf = _tawami_place(w);
-    var pa: *f64 = _tawami_row(b, r.a);
-    var pb: *f64 = _tawami_row(b, r.b);
-    var pc: *f64 = _tawami_row(b, r.c);
-    return r.wa * r.wa * pa[3] + r.wb * r.wb * pb[3] + r.wc * r.wc * pc[3];
+    var pa: *TawamiFour = _tawami_row(b, r.a);
+    var pb: *TawamiFour = _tawami_row(b, r.b);
+    var pc: *TawamiFour = _tawami_row(b, r.c);
+    return r.wa * r.wa * pa.w + r.wb * r.wb * pb.w + r.wc * r.wc * pc.w;
 }
 
 # Moves the points of a hold's patch in `row` as `much` times f (three f64s), applied at its place, moves them.
-fn _tawami_lever(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiHold, f: *f64, much: f64): i64 {
+fn _tawami_lever(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiHold, f: *TawamiFour, much: f64): i64 {
     var b: *TawamiBuf = _tawami_place(w);
-    var pa: *f64 = _tawami_row(b, r.a);
-    var pb: *f64 = _tawami_row(b, r.b);
-    var pc: *f64 = _tawami_row(b, r.c);
-    _tawami_add(_tawami_row(row, r.a), f, much * r.wa * pa[3]);
-    _tawami_add(_tawami_row(row, r.b), f, much * r.wb * pb[3]);
-    _tawami_add(_tawami_row(row, r.c), f, much * r.wc * pc[3]);
+    var pa: *TawamiFour = _tawami_row(b, r.a);
+    var pb: *TawamiFour = _tawami_row(b, r.b);
+    var pc: *TawamiFour = _tawami_row(b, r.c);
+    _tawami_add(_tawami_row(row, r.a), f, much * r.wa * pa.w);
+    _tawami_add(_tawami_row(row, r.b), f, much * r.wb * pb.w);
+    _tawami_add(_tawami_row(row, r.c), f, much * r.wc * pc.w);
     return 0;
 }
 
 # How deep a place may be inside at the beginning of a small step so that it is brought out with a force, in metres.
+#inline
 fn _tawami_hair(): f64 { return 0.000001; }
 
 # The body stops a patch at the place of a hold. r.gap: how far that is from the body, where it was at the beginning
@@ -582,11 +692,11 @@ fn _tawami_lift(w: *TawamiWorld, r: *TawamiHold, out: f64): i64 {
     var fine = 1;
     for (var i = 0; i < tawami_bodies(w) && fine == 1; i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
-            var q: *f64 = _tawami_row(was, ids[k]);
-            var f: *f64 = _tawami_felt(w, i, ids[k]);
+            var q: *TawamiFour = _tawami_row(was, ids[k]);
+            var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
             var m: f64[3];
             var gap: f64 = _tawami_gap(_tawami_body_at(w, i), q, &m);
-            if (gap < q[3] && gap < f[3]) { fine = 0; }
+            if (gap < q.w && gap < f.w) { fine = 0; }
         }
     }
     if (fine == 0) {
@@ -595,8 +705,8 @@ fn _tawami_lift(w: *TawamiWorld, r: *TawamiHold, out: f64): i64 {
     }
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
-            var f: *f64 = _tawami_felt(w, i, ids[k]);
-            f[3] = _tawami_gap(_tawami_body_at(w, i), _tawami_row(was, ids[k]), f);
+            var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
+            f.w = _tawami_gap(_tawami_body_at(w, i), _tawami_row(was, ids[k]), f);
         }
     }
     return _tawami_lever(w, _tawami_place(w), r, &n, out / light);
@@ -621,7 +731,8 @@ fn _tawami_lie_now(w: *TawamiWorld, low: *TawamiHold): i64 {
 
 # Adds a hold at the place `low` of a pair, unless there is one already. 1, or 0 when memory is refused.
 #must_use
-fn _tawami_new_hold(w: *TawamiWorld, r: *TawamiPair, low: *TawamiHold): i64 {
+fn _tawami_new_hold(w: *TawamiWorld, pair, low: *TawamiHold): i64 {
+    var r: *TawamiPair = _tawami_pair_at(w, pair);
     var i = r.hold;
     while (i >= 0) {
         var o: *TawamiHold = _tawami_hold_at(w, i);
@@ -633,6 +744,8 @@ fn _tawami_new_hold(w: *TawamiWorld, r: *TawamiPair, low: *TawamiHold): i64 {
     if (h == 0) { return 0; }
     memcpy(h, low, sizeof(TawamiHold));
     h.next = r.hold;
+    h.pair = pair;
+    h.hue = -1;
     h.knows = 0.0;
     h.knows_y = 0.0;
     h.knows_z = 0.0;
@@ -646,59 +759,76 @@ fn _tawami_new_hold(w: *TawamiWorld, r: *TawamiPair, low: *TawamiHold): i64 {
 # From how far a point moves in a small step, in metres, patches are also looked at where they are now. One may have
 # turned so far that another place on it is the lowest. In 319 random worlds of ropes and cloths, the deepest that one
 # got into a body was 0.02 mm this way, and 0.34 mm with 5 mm in place of this.
+#inline
 fn _tawami_quick(): f64 { return 0.0003; }
 
-# The first pair from `r` on, of `left` pairs, whose lowest place may lie between its points and may get into the body
-# when no point moves further than `step`. How many pairs are left from there on. This runs for every pair in every
-# small step, and nearly all of them are ruled out here, so it is written out.
+# The first pair from `r` on, of `left` pairs, whose lowest place may lie between its points and may get into the
+# body. How many pairs are left from there on. This runs for every pair in every small step, and nearly all of them
+# are ruled out here, so it is written out. How far each point has moved in this small step is in the row `load`
+# (_tawami_come), and none of them, nor any place between them, gets deeper than that.
 #
 # As the distance never falls below the straight line that touches it at a point, that line has to come near enough,
 # from each of the points. And from each it has to fall on the way to another one, by more than a hundredth of a
 # micrometre: less is rounding, or no deeper than that. Only when something is quick this isn't asked, as it may
-# change on the way.
-fn _tawami_next_sag(w: *TawamiWorld, r: *TawamiPair, left, step: f64): i64 {
+# change on the way. Where all points have the same way out, as over a flat side, it can't fall from all of them.
+fn _tawami_next_sag(w: *TawamiWorld, r: *TawamiPair, left): i64 {
     var flat: f64 = -0.00000001;
-    var quick = step > _tawami_quick();
     var b: *TawamiBuf = _tawami_was(w);
     var was = b.ptr;
     b = _tawami_felts(w);
     var felts = b.ptr;
+    b = _tawami_load(w);
+    var moved = b.ptr;
     var wide = w.wide * _TAWAMI_ROW;
     while (left > 0) {
         var feel = felts + r.body * wide;
-        var a: *f64 = _tawami_f64s(was + r.a * _TAWAMI_ROW);
-        var c: *f64 = _tawami_f64s(was + r.b * _TAWAMI_ROW);
-        var f: *f64 = _tawami_f64s(feel + r.a * _TAWAMI_ROW);
-        var g: *f64 = _tawami_f64s(feel + r.b * _TAWAMI_ROW);
-        var x: f64 = c[0] - a[0];
-        var y: f64 = c[1] - a[1];
-        var z: f64 = c[2] - a[2];
-        var ab: f64 = f[0] * x + f[1] * y + f[2] * z;
-        var ba: f64 = -(g[0] * x + g[1] * y + g[2] * z);
-        if (r.c == r.a) {
-            var most: f64 = step + a[3];
-            var near = (f[3] <= most || f[3] + ab <= most) && (g[3] <= most || g[3] + ba <= most);
+        var ia = r.a << 5;
+        var ib = r.b << 5;
+        var ic = r.c << 5;
+        var step: f64 = load64(moved + ia);
+        step = _tawami_more(step, load64(moved + ib));
+        step = _tawami_more(step, load64(moved + ic));
+        var quick = step > _tawami_quick();
+        var f: *TawamiFour = _tawami_fours(feel + ia);
+        var g: *TawamiFour = _tawami_fours(feel + ib);
+        var h: *TawamiFour = _tawami_fours(feel + ic);
+        var a: *TawamiFour = _tawami_fours(was + ia);
+        var c: *TawamiFour = _tawami_fours(was + ib);
+        var d: *TawamiFour = _tawami_fours(was + ic);
+        var even = a.w == c.w && a.w == d.w;
+        if (even == 1 && quick == 0) {
+            if (f.x == g.x && f.y == g.y && f.z == g.z && f.x == h.x && f.y == h.y && f.z == h.z) {
+                r = r + 1;
+                left = left - 1;
+                continue;
+            }
+        }
+        var x: f64 = c.x - a.x;
+        var y: f64 = c.y - a.y;
+        var z: f64 = c.z - a.z;
+        var ab: f64 = f.x * x + f.y * y + f.z * z;
+        var ba: f64 = -(g.x * x + g.y * y + g.z * z);
+        var most: f64 = step + a.w;
+        if (ic == ia) {
+            var near = (f.w <= most || f.w + ab <= most) && (g.w <= most || g.w + ba <= most);
             var falls = ab < flat && ba < flat;
-            if ((near == 1 && (quick == 1 || falls == 1)) || a[3] != c[3]) { return left; }
+            if ((near == 1 && (quick == 1 || falls == 1)) || even == 0) { return left; }
         } else {
-            var d: *f64 = _tawami_f64s(was + r.c * _TAWAMI_ROW);
-            var h: *f64 = _tawami_f64s(feel + r.c * _TAWAMI_ROW);
-            var u: f64 = d[0] - a[0];
-            var v: f64 = d[1] - a[1];
-            var t: f64 = d[2] - a[2];
-            var ac: f64 = f[0] * u + f[1] * v + f[2] * t;
-            var ca: f64 = -(h[0] * u + h[1] * v + h[2] * t);
+            var u: f64 = d.x - a.x;
+            var v: f64 = d.y - a.y;
+            var t: f64 = d.z - a.z;
+            var ac: f64 = f.x * u + f.y * v + f.z * t;
+            var ca: f64 = -(h.x * u + h.y * v + h.z * t);
             u = u - x;
             v = v - y;
             t = t - z;
-            var bc: f64 = g[0] * u + g[1] * v + g[2] * t;
-            var cb: f64 = -(h[0] * u + h[1] * v + h[2] * t);
+            var bc: f64 = g.x * u + g.y * v + g.z * t;
+            var cb: f64 = -(h.x * u + h.y * v + h.z * t);
             var falls = (ab < flat || ac < flat) && (ba < flat || bc < flat) && (ca < flat || cb < flat);
-            var most: f64 = step + a[3];
-            var near = f[3] <= most || f[3] + ab <= most || f[3] + ac <= most;
-            near = near && (g[3] <= most || g[3] + ba <= most || g[3] + bc <= most);
-            near = near && (h[3] <= most || h[3] + ca <= most || h[3] + cb <= most);
-            if ((near == 1 && (quick == 1 || falls == 1)) || a[3] != c[3] || a[3] != d[3]) { return left; }
+            var near = f.w <= most || f.w + ab <= most || f.w + ac <= most;
+            near = near && (g.w <= most || g.w + ba <= most || g.w + bc <= most);
+            near = near && (h.w <= most || h.w + ca <= most || h.w + cb <= most);
+            if ((near == 1 && (quick == 1 || falls == 1)) || even == 0) { return left; }
         }
         r = r + 1;
         left = left - 1;
@@ -706,27 +836,50 @@ fn _tawami_next_sag(w: *TawamiWorld, r: *TawamiPair, left, step: f64): i64 {
     return 0;
 }
 
-# Looks for places where a patch gets into a body and there is no hold yet. 1, or 0 when memory is refused.
-#must_use
-fn _tawami_new_holds(w: *TawamiWorld): i64 {
-    var place: *TawamiBuf = _tawami_place(w);
-    var was: *TawamiBuf = _tawami_was(w);
-    # Has a point come so far since the last search that a pair may be missing?
+# How far some points have come, into the note: x, since the search, and y, in this small step. That of each point goes
+# into the row `load`, too. A job.
+fn _tawami_come(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var m: *TawamiFour = _tawami_row(_tawami_marks(w), from);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
+    var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
     var most: f64 = 0.0;
     var step: f64 = 0.0;
-    for (var i = 0; i < tawami_points(w); i = i + 1) {
-        var p: *f64 = _tawami_row(place, i);
-        most = _tawami_more(most, _tawami_step_of(p, _tawami_row(_tawami_marks(w), i)));
-        step = _tawami_more(step, _tawami_step_of(p, _tawami_row(was, i)));
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        most = _tawami_more(most, _tawami_step_of(p, m));
+        var way: f64 = _tawami_step_of(p, q);
+        l.x = way;
+        step = _tawami_more(step, way);
+        l = l + 1;
+        p = p + 1;
+        m = m + 1;
+        q = q + 1;
     }
-    if (most > w.reach && _tawami_pair_up(w, was, _tawami_more(1.5 * step, _tawami_sight(w))) == 0) { return 0; }
+    var note: *TawamiNote = _tawami_note(w, k);
+    note.x = most;
+    note.y = step;
+    return 0;
+}
+
+# How many patches, and how many pairs, a task has at least.
+const _TAWAMI_PATCHES = 256;
+const _TAWAMI_PAIRS = 64;
+
+# Notes the places where one of some pairs gets into a body: a hold for each. A job.
+fn _tawami_sag_some(w: *TawamiWorld, about, k): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
     var b: *TawamiBuf = _tawami_pairs(w);
-    var r: *TawamiPair = _tawami_as_pairs(b.ptr);
-    for (var left = b.len; left > 0; left = left - 1) {
-        var from = left;
-        left = _tawami_next_sag(w, r, left, step);
-        if (left == 0) { break; }
-        r = r + (from - left);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_PAIRS);
+    var from = _tawami_part_of(b.len, tasks, k);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    var left = _tawami_next_sag(w, _tawami_pair_at(w, from), end - from);
+    while (left > 0) {
+        var i = end - left;
+        var r: *TawamiPair = _tawami_pair_at(w, i);
         var far: f64 = _tawami_step_of(_tawami_row(place, r.a), _tawami_row(was, r.a));
         far = _tawami_more(far, _tawami_step_of(_tawami_row(place, r.b), _tawami_row(was, r.b)));
         far = _tawami_more(far, _tawami_step_of(_tawami_row(place, r.c), _tawami_row(was, r.c)));
@@ -734,39 +887,82 @@ fn _tawami_new_holds(w: *TawamiWorld): i64 {
         memset(&low, 0, sizeof(TawamiHold));
         low.patch = r.patch;
         low.body = r.body;
+        low.pair = i;
         low.a = r.a;
         low.b = r.b;
         low.c = r.c;
-        if (_tawami_lie_in(w, was, &low, far) == 1 && low.gap <= far) {
-            if (_tawami_new_hold(w, r, &low) == 0) { return 0; }
+        for (var now = 0; now < 2; now = now + 1) {
+            var there = 0;
+            if (now == 0 && (r.low == 0 || w.eased == 1)) {
+                there = _tawami_lie_in(w, was, &low, far) == 1 && low.gap <= far;
+            }
+            if (now == 1 && far > _tawami_quick()) { there = _tawami_lie_now(w, &low) == 1 && low.gap < 0.0; }
+            if (there == 0) { continue; }
+            var to = _tawami_buf_add(list, 1, sizeof(TawamiHold));
+            if (to == 0) {
+                note.bad = 1;
+                return 0;
+            }
+            memcpy(to, &low, sizeof(TawamiHold));
         }
-        if (far > _tawami_quick() && _tawami_lie_now(w, &low) == 1 && low.gap < 0.0) {
-            if (_tawami_new_hold(w, r, &low) == 0) { return 0; }
-        }
-        r = r + 1;
+        left = _tawami_next_sag(w, r + 1, left - 1);
     }
-    return 1;
+    return 0;
 }
 
-# Every body stops the threads and faces that would get into it: how many places are held, or -1 when memory is
-# refused. `learn` as in _tawami_pull. This is done twice in each small step, before the other rules (last = 0) and
-# after them (1). The first marks the points of what touches in the row `load`.
+# Looks for places where a patch gets into a body and there is no hold yet. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_new_holds(w: *TawamiWorld): i64 {
+    # Has a point come so far since the last search that a pair may be missing?
+    _tawami_for_points(w, &_tawami_come, 0);
+    var most: f64 = 0.0;
+    var step: f64 = 0.0;
+    var note: *TawamiNote = _tawami_note(w, 0);
+    for (var k = _tawami_tasks(tawami_points(w), _TAWAMI_FEW); k > 0; k = k - 1) {
+        most = _tawami_more(most, note.x);
+        step = _tawami_more(step, note.y);
+        note = note + 1;
+    }
+    if (most > w.reach) {
+        if (_tawami_pair_up(w, _tawami_was(w), _tawami_more(1.5 * step, _tawami_sight(w))) == 0) { return 0; }
+    }
+    var b: *TawamiBuf = _tawami_pairs(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_PAIRS);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_sag_some, 0, tasks);
+    var holds: *TawamiBuf = _tawami_holds(w);
+    var had = holds.len;
+    for (var k = 0; k < tasks; k = k + 1) {
+        note = _tawami_note(w, k);
+        if (note.bad == 1) { return 0; }
+        var list: *TawamiBuf = _tawami_note_list(note);
+        for (var i = 0; i < list.len; i = i + 1) {
+            var low: *TawamiHold = _tawami_as_holds(list.ptr + i * sizeof(TawamiHold));
+            if (_tawami_new_hold(w, low.pair, low) == 0) { return 0; }
+        }
+    }
+    if (holds.len == had) { return 1; }
+    return _tawami_hold_order(w);
+}
+
+# Bodies stop threads and faces that would get into them, at some holds. A job, by rounds, with `last` as in
+# _tawami_skin, in the lowest bit of `about`.
 #
 # Each hold is looked at twice each time. First from where it was: that place can't be passed, however fast it is.
 # Then from where it is now. A thread that rolls over an edge turns while it touches, and with the first look alone it
 # would dip into the body by a hair in each small step. To lift it out again is work that nobody has done, and it
 # would never come to rest.
-fn _tawami_skin(w: *TawamiWorld, learn: f64, last): i64 {
+fn _tawami_skin_some(w: *TawamiWorld, about, k): i64 {
+    var last = about & 1;
     var place: *TawamiBuf = _tawami_place(w);
-    if (last == 1 && _tawami_new_holds(w) == 0) { return -1; }
-    var mark: *f64 = _tawami_row(_tawami_load(w), 0);
-    for (var i = 0; i < tawami_points(w) && last == 0; i = i + 1) { mark[4 * i + 3] = 0.0; }
+    var loads: *TawamiBuf = _tawami_load(w);
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
+    var learn: f64 = w.teach;
     var touching = 0;
-    var b: *TawamiBuf = _tawami_holds(w);
-    for (var i = 0; i < b.len; i = i + 1) {
-        var r: *TawamiHold = _tawami_hold_at(w, i);
+    var end = _tawami_turn_from(about, k + 1);
+    for (var at = _tawami_turn_from(about, k); at < end; at = at + 8) {
+        var r: *TawamiHold = _tawami_hold_at(w, load64(at));
         _tawami_follow(w, _tawami_was(w), r, r, 0);
         _tawami_stop_patch(w, r, hh, 0);
         var presses = r.force != 0.0 || r.force_y != 0.0 || r.force_z != 0.0;
@@ -779,9 +975,9 @@ fn _tawami_skin(w: *TawamiWorld, learn: f64, last): i64 {
         }
         touching = touching + presses;
         if (last == 0 && presses == 1) {
-            mark[4 * r.a + 3] = 1.0;
-            mark[4 * r.b + 3] = 1.0;
-            mark[4 * r.c + 3] = 1.0;
+            _tawami_mark(loads, r.a);
+            _tawami_mark(loads, r.b);
+            _tawami_mark(loads, r.c);
         }
         if (last == 1) {
             if (r.gap < 0.0) {                       # inside from the beginning: out, without a speed
@@ -799,8 +995,32 @@ fn _tawami_skin(w: *TawamiWorld, learn: f64, last): i64 {
             r.knows_z = r.knows_z + learn * (r.force_z - r.knows_z);
         }
     }
-    if (last == 1) { _tawami_link_holds(w); }
-    return touching;
+    if (touching > 0) { atomic_fetch_add(_tawami_pressing_at(w), touching); }
+    return 0;
+}
+
+# Where the world counts what presses.
+#inline
+fn _tawami_pressing_at(w: *TawamiWorld): i64 { var p = w; return p + offsetof(TawamiWorld, pressing); }
+
+# Marks point `id` as one of something that touches.
+#inline
+fn _tawami_mark(loads: *TawamiBuf, id): i64 {
+    var l: *TawamiFour = _tawami_row(loads, id);
+    l.w = 1.0;
+    return 0;
+}
+
+# Every body stops the threads and faces that would get into it: how many places are held, or -1 when memory is
+# refused. This is done twice in each small step, before the other rules (last = 0) and after them (1), when they also
+# learn. The first marks the points of what touches in the row `load`.
+fn _tawami_skin(w: *TawamiWorld, last): i64 {
+    if (last == 1 && _tawami_new_holds(w) == 0) { return -1; }
+    if (last == 0) { _tawami_for_points(w, &_tawami_unmark, 0); }
+    w.pressing = 0;
+    _tawami_for_rounds(w, _tawami_hold_rounds(w), &_tawami_skin_some, 0, last);
+    if (last == 1 && _tawami_link_holds(w, 0) == 0) { return -1; }
+    return w.pressing;
 }
 
 # Adds to the forces in `rows` what the bodies did to threads and faces in the last small step.

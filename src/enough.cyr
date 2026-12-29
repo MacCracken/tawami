@@ -21,19 +21,19 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     var row: *TawamiBuf = _tawami_place(w);
     for (var i = 0; i < tawami_bends(w); i = i + 1) {
         var s: *TawamiBend = _tawami_bend_at(w, i);
-        var a: *f64 = _tawami_row(row, s.a);
-        var b: *f64 = _tawami_row(row, s.b);
-        var c: *f64 = _tawami_row(row, s.c);
-        var quick: f64 = (0.25 * a[3] + b[3] + 0.25 * c[3]) / (6.0 * s.soft);
+        var a: *TawamiFour = _tawami_row(row, s.a);
+        var b: *TawamiFour = _tawami_row(row, s.b);
+        var c: *TawamiFour = _tawami_row(row, s.c);
+        var quick: f64 = (0.25 * a.w + b.w + 0.25 * c.w) / (6.0 * s.soft);
         if (quick > most) { most = quick; }
     }
     for (var i = 0; i < tawami_twists(w); i = i + 1) {
         var s: *TawamiTwist = _tawami_twist_at(w, i);
-        var a: *f64 = _tawami_row(row, s.a);
-        var b: *f64 = _tawami_row(row, s.b);
-        var c: *f64 = _tawami_row(row, s.c);
-        var d: *f64 = _tawami_row(row, s.d);
-        var quick: f64 = 0.25 * (a[3] + b[3] + c[3] + d[3]) / (8.0 * s.soft);
+        var a: *TawamiFour = _tawami_row(row, s.a);
+        var b: *TawamiFour = _tawami_row(row, s.b);
+        var c: *TawamiFour = _tawami_row(row, s.c);
+        var d: *TawamiFour = _tawami_row(row, s.d);
+        var quick: f64 = 0.25 * (a.w + b.w + c.w + d.w) / (8.0 * s.soft);
         if (quick > most) { most = quick; }
     }
     # h² · most = part, and h is one over frames times steps.
@@ -43,10 +43,10 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     most = 0.0;
     for (var i = 0; i < tawami_springs(w); i = i + 1) {
         var s: *TawamiSpring = _tawami_spring_at(w, i);
-        var a: *f64 = _tawami_row(row, s.a);
-        var b: *f64 = _tawami_row(row, s.b);
+        var a: *TawamiFour = _tawami_row(row, s.a);
+        var b: *TawamiFour = _tawami_row(row, s.b);
         var far: f64 = _tawami_apart(w, s.a, s.b);
-        var quick: f64 = f64_abs(s.knows) * (a[3] + b[3]);
+        var quick: f64 = f64_abs(s.knows) * (a.w + b.w);
         if (far > 0.0 && quick > most * far) { most = quick / far; }
     }
     long = f64_sqrt(most) / f64_from(w.frames);

@@ -1,4 +1,5 @@
-# tawami.bcyr — how long a frame of 20 small steps takes, the last calculation, and a model: `cyrius bench tests`.
+# tawami.bcyr — how long a frame of 20 small steps takes, by one thread and by eight, the last calculation, and a model:
+# `cyrius bench tests`. On a quiet machine: whoever else works there holds up all eight.
 
 include "lib/sort.cyr"
 include "lib/args.cyr"
@@ -30,6 +31,50 @@ fn cloth(w: *TawamiWorld, side) {
     tawami_cloth(w, &c, &s, &d, side - 1, side - 1, &f);
     tawami_hold(w, 0);
     tawami_hold(w, side - 1);
+    return 0;
+}
+
+# The same as `frames` with eight threads, under `name`. The world has one again afterwards.
+fn frames_by_eight(name: cstring, w: *TawamiWorld, count) {
+    tawami_threads(w, 8);
+    frames(name, w, count);
+    tawami_threads(w, 1);
+    return 0;
+}
+
+# A cloth of 90 cm with side × side points and 1 mm thick, 2 cm above a round table of 40 cm; each: 1 when it touches
+# itself, too.
+fn over_a_table(w: *TawamiWorld, side, each) {
+    cloth(w, side);
+    tawami_let_go(w, 0);
+    tawami_let_go(w, side - 1);
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = 0.45;
+    a[1] = -0.05;
+    a[2] = 0.45;
+    b[0] = 0.45;
+    b[1] = -0.02;
+    b[2] = 0.45;
+    tawami_disc(w, &a, &b, 0.2, 0.4);
+    tawami_thick(w, 0, side * side, 0.0005);
+    if (each == 1) { tawami_each_other(w, 0.4); }
+    return 0;
+}
+
+# Times the first `count` frames of a cloth that falls over a round table, one by one, and reports them under `name`.
+fn falling(name: cstring, each, threads, count) {
+    var w: TawamiWorld;
+    over_a_table(&w, 32, each);
+    tawami_threads(&w, threads);
+    var b = bench_new(name);
+    for (var i = 0; i < count; i = i + 1) {
+        bench_batch_start(b);
+        tawami_frame(&w);
+        bench_batch_stop(b, 1);
+    }
+    bench_report(b);
+    tawami_drop(&w);
     return 0;
 }
 
@@ -141,15 +186,22 @@ fn main(): i64 {
     var w: TawamiWorld;
     cloth(&w, 32);
     frames("frame/cloth_32x32", &w, 10);
+    frames_by_eight("frame/cloth_32x32_by_8_threads", &w, 10);
     tawami_settle(&w, 0.2);
     frames("frame/cloth_32x32_that_has_learned", &w, 10);
+    frames_by_eight("frame/cloth_32x32_that_has_learned_by_8_threads", &w, 10);
     var o: f64[3];
     o[0] = 0.45;
     o[1] = -0.3;
     o[2] = 0.45;
     tawami_ball(&w, &o, 0.2, 0.4);
     frames("frame/cloth_32x32_that_has_learned_and_a_ball", &w, 10);
+    frames_by_eight("frame/cloth_32x32_that_has_learned_and_a_ball_by_8_threads", &w, 10);
     tawami_drop(&w);
+    falling("fall/cloth_32x32_on_a_table", 0, 1, 60);
+    falling("fall/cloth_32x32_on_a_table_by_8_threads", 0, 8, 60);
+    falling("fall/cloth_32x32_on_a_table_and_itself", 1, 1, 60);
+    falling("fall/cloth_32x32_on_a_table_and_itself_by_8_threads", 1, 8, 60);
     # Two cloths of 16 × 16 points, one on the other, on a floor: some 1,500 places where they touch.
     tawami_init(&w);
     var up: f64[3];
@@ -183,6 +235,7 @@ fn main(): i64 {
     tawami_each_other(&w, 0.4);
     tawami_settle(&w, 0.1);
     frames("frame/two_cloths_16x16_on_each_other", &w, 5);
+    frames_by_eight("frame/two_cloths_16x16_on_each_other_by_8_threads", &w, 5);
     tawami_drop(&w);
     cloth(&w, 32);
     tawami_move(&w, 31, 0.66, 0.0, 0.0);

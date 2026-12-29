@@ -16,6 +16,7 @@ A game wants the solver and nothing else. A model wants katachi, and materials f
 
 - **Positive** — A game doesn't compile a modeler.
 - **Negative** — Two bundles to test.
+- **Neutral** — Since phase 3.1 the first one also takes `thread` from the standard library ([ADR 0019](0019-a-crew-that-waits-for-tasks.md)), which `cyrius deps` brings along.
 - **Neutral** — The last calculation was put here because it was to need hisab. It doesn't ([ADR 0013](0013-a-solver-of-its-own.md)), so it could be in the first bundle as well. That would be the maintainer's decision.
 
 ## Alternatives considered
