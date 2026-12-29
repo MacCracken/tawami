@@ -5259,6 +5259,38 @@ fn _tawami_props_now(list: *TawamiBuf): i64 {
     return 0;
 }
 
+# 1 when two props are of the same thread or face under the same body, and in the same place, to a hundred-thousandth.
+fn _tawami_prop_same(r: *TawamiProp, o: *TawamiProp): i64 {
+    if (r.kind != _TAWAMI_UNDER_PATCH || o.kind != r.kind || o.body != r.body || o.patch != r.patch) { return 0; }
+    var off: f64 = _tawami_more(f64_abs(r.wa - o.wa), f64_abs(r.wb - o.wb));
+    return _tawami_more(off, f64_abs(r.wc - o.wc)) < 0.00001;
+}
+
+# What slides goes to the lowest place of its thread or face, and there may be a prop already. Those that have come
+# together become one, which does what they did together.
+fn _tawami_props_join(list: *TawamiBuf): i64 {
+    var kept = 0;
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var one: *TawamiProp = _tawami_as_props(0);
+        for (var k = 0; k < kept && one == 0; k = k + 1) {
+            if (_tawami_prop_same(r, _tawami_prop_at(list, k)) == 1) { one = _tawami_prop_at(list, k); }
+        }
+        if (one != 0) {
+            var f: f64[3];
+            f[0] = one.fx + r.fx + one.push * one.nx + r.push * r.nx;
+            f[1] = one.fy + r.fy + one.push * one.ny + r.push * r.ny;
+            f[2] = one.fz + r.fz + one.push * one.nz + r.push * r.nz;
+            _tawami_prop_learn(one, &f);
+            continue;
+        }
+        if (kept < i) { memcpy(_tawami_prop_at(list, kept), r, sizeof(TawamiProp)); }
+        kept = kept + 1;
+    }
+    list.len = kept;
+    return 0;
+}
+
 # Drops the props that do nothing and won't soon: those that are far from touching, and of a thread or a face those that
 # aren't its lowest place. They know nothing, so if they are needed again, nothing is lost.
 fn _tawami_props_drop(list: *TawamiBuf): i64 {
@@ -5299,6 +5331,7 @@ fn _tawami_props_learn(w: *TawamiWorld, list: *TawamiBuf, press: f64): f64 {
         if (r.push > 0.0 && f64_abs(r.gap) < 0.000000001) { r.gap = 0.0; }
         if (r.push > 0.0 || r.gap < 0.0) { worst = _tawami_more(worst, f64_abs(r.gap)); }
     }
+    _tawami_props_join(list);
     _tawami_props_drop(list);
     return worst;
 }
@@ -6318,7 +6351,8 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
             }
             if (part < 0.0) { return -1; }
             var work: f64 = _tawami_work(w, t);
-            for (var i = 0; i < 40 && bad < 0; i = i + 1) {
+            # With part = 0.0 something is in the way from the start. More shift leads another way.
+            for (var i = 0; i < 40 && bad < 0 && part > 0.0; i = i + 1) {
                 _tawami_go(w, t, part);
                 var rise: f64 = _tawami_rise(w, t, &size);
                 var good = rise <= -0.0001 * part * work;
@@ -6579,10 +6613,11 @@ fn _tawami_after(w: *TawamiWorld, c: *TawamiBefore, back): i64 {
 #
 # Bodies, and cloths that touch each other, hold with all they have, also by rubbing. So there are many such places,
 # and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
-# takes longer: seconds for a few hundred points, and a minute for two thousand.
+# takes longer: seconds for a few hundred points, and a minute or two for two thousand.
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
+    if (tawami_points(w) == 0) { return 0.0; }
     var t: TawamiStill;
     var c: TawamiBefore;
     memset(&t, 0, sizeof(TawamiStill));

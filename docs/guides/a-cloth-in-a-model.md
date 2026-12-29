@@ -21,7 +21,7 @@ A cloth in folds should not go through itself: `tawami_each_other(&w, 0.4)` befo
 
 Small steps bring a cloth nearly to rest. `tawami_rest` moves it the last fraction of a millimetre, to where nothing pulls any more, and returns the largest force that is left on a point. Below 1e-8 N it has arrived.
 
-- **It takes time**: half a second for 13 × 13 points on a table, some seconds for 21 × 21, a minute for 45 × 45.
+- **It takes time**: half a second for 13 × 13 points on a table, some seconds for 21 × 21, one to two minutes for 45 × 45.
 - **It doesn't always arrive.** Then more is left, and the cloth is where it was, or nearer. Let it settle for another second or two and call it again. For a picture it makes no difference: what is missing is a few hundredths of a millimetre.
 - **A cloth that is still falling or sliding** has no such place. Look at `tawami_unrest` first: below a few hundredths of a newton it lies.
 

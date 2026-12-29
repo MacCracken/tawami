@@ -70,4 +70,5 @@ default = []
 model = ["katachi"]
 
 [test]
+timeout = 900        # seconds: under an emulator, on few cores and all at once, the longest suites take minutes
 stdlib = ["assert", "bench", "float_text"]

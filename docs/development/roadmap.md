@@ -55,7 +55,7 @@ source.
 - [ ] **3.1 Strips and seams** for any mesh, and threads. A record of the time on a quiet machine, first of all.
 - [ ] **3.2 Fabrics**: mass, stretch along both threads, shear, bending. Their sources are to be settled before (P3).
 - [ ] **3.3 Wind**, through pavan's fields.
-- [ ] **3.4 Rest**: what doesn't move costs nothing.
+- [ ] **3.4 Rest**: what doesn't move costs nothing. And `tawami_rest` with a decomposition that works on blocks and on several cores: it takes one to two minutes for a cloth of 45 × 45 points on a stool.
 - [ ] **Release 0.2.0**
 
 ## 0.3.0 — Soft solids

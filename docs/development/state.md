@@ -24,7 +24,7 @@
 - **Phase 2.3 is done**: katachi's stool wears a cloth. The seat carries exactly its weight, nothing of the stool pokes through, and it doesn't go through itself. With it M2 is done.
 - **Known limits**: with too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
   In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
-  With contact, `tawami_rest` doesn't always get there: of 48 random cloths and ropes on a body 43 to 46 did, and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes a minute for the stool's cloth of 45 × 45 points. When the world moves on
+  With contact, `tawami_rest` doesn't always get there: of 136 random cloths and ropes on a body 132 did, and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes one to two minutes for the stool's cloth of 45 × 45 points. When the world moves on
   after it, a cloth on a body creeps by some thousandths of a millimetre in half a second. Light, tight strings need more small steps than others once they have learned, and stiff, fine strips many more ([note 011](../architecture/011-a-known-force-can-build-up.md)). What moves more than 3 cm in a small step may dip into a body for a moment. Of 23 cloths on a body with 40 small steps in a frame, one still trembles by 16 thousandths of a millimetre in a second; 18 don't move at all
   ([note 010](../architecture/010-rubbing-needs-a-memory.md)). In a heap or a stack of many layers a few millinewtons are left, and it creeps by up to a tenth of a millimetre in a second; with 80 it is a few thousandths. Cloths that are sewn together by springs without a length push each other apart at the seam. In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
 - **Next is the release**.
@@ -39,7 +39,7 @@
 
 ## Tests
 
-- 22 suites with 628 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 442 numbers, is the same on all of them to
+- 22 suites with 631 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 442 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -48,7 +48,7 @@
 - the resting place with contact, against the equation of a beam for a strip over an edge, and by a judge that takes only the places from the library (`tests/judge.cyr`)
 - seven fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, each moved twice, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
-  cloth; and 16 scenes with bodies brought to rest, of which 3 are not reached and more than 4 would be an error
+  cloth; and 16 scenes with bodies brought to rest, all of which are reached, and more than 2 that aren't would be an error
 - seven examples with the output they must print
 - `bash scripts/gates.sh` runs all of it in about two and a half minutes
 
@@ -62,7 +62,7 @@ Two cloths of 16 × 16 points that lie on each other, with some 1,500 places whe
 near takes most of that; M3 is to change it.
 
 `tawami_rest` for a cloth of 32 × 32 points in wrinkles that has settled for 4 seconds: 0.46 s. One of 61 × 61 that had settled for 2 seconds took about 20 s.
-With contact, on a round table and touching itself: 13 × 13 points 0.6 s, 21 × 21 points 6.4 s. The stool's cloth of 45 × 45 points takes about a minute. Most of it is the decomposition, 0.13 to 0.2 s for each of some 200 to 400 turns.
+With contact, on a round table and touching itself: 13 × 13 points 0.6 s, 21 × 21 points 6.4 s. The stool's cloth of 45 × 45 points takes one to two minutes. Most of it is the decomposition, 0.13 to 0.2 s, up to a few times in each of some 230 turns.
 
 The same cloth of 32 × 32 becomes a part of a model, with a thickness, in 3.2 ms, and katachi writes that part in 22 ms.
 

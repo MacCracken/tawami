@@ -897,7 +897,8 @@ fn _tawami_newton(w: *TawamiWorld, t: *TawamiStill, left: f64): i64 {
             }
             if (part < 0.0) { return -1; }
             var work: f64 = _tawami_work(w, t);
-            for (var i = 0; i < 40 && bad < 0; i = i + 1) {
+            # With part = 0.0 something is in the way from the start. More shift leads another way.
+            for (var i = 0; i < 40 && bad < 0 && part > 0.0; i = i + 1) {
                 _tawami_go(w, t, part);
                 var rise: f64 = _tawami_rise(w, t, &size);
                 var good = rise <= -0.0001 * part * work;
@@ -1158,10 +1159,11 @@ fn _tawami_after(w: *TawamiWorld, c: *TawamiBefore, back): i64 {
 #
 # Bodies, and cloths that touch each other, hold with all they have, also by rubbing. So there are many such places,
 # and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
-# takes longer: seconds for a few hundred points, and a minute for two thousand.
+# takes longer: seconds for a few hundred points, and a minute or two for two thousand.
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
+    if (tawami_points(w) == 0) { return 0.0; }
     var t: TawamiStill;
     var c: TawamiBefore;
     memset(&t, 0, sizeof(TawamiStill));

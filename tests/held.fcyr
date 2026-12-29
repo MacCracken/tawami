@@ -137,7 +137,7 @@ fn main() {
     fmt_int_buf(missed, &t);
     print(what, strlen(what));
     println(&t);
-    if (missed > 4) { broken("too many worlds don't come to rest", missed); }
+    if (missed > 2) { broken("too many worlds don't come to rest", missed); }
     return 0;
 }
 

@@ -224,6 +224,14 @@ fn test_no_rest() {
     left = tawami_rest(&w);
     assert(f64_abs(left - 1.962) < 0.0000000001, "what hangs in the air has its weight left");
     assert(height(&w, 0) == 1.0, "and stays there");
+    tawami_hold(&w, 0);
+    assert(tawami_rest(&w) == 0.0 && height(&w, 0) == 1.0, "a world that is held everywhere rests");
+    tawami_drop(&w);
+    tawami_init(&w);
+    tawami_floor(&w, &a, &b, 0.25);
+    tawami_each_other(&w, 0.4);
+    assert(tawami_rest(&w) == 0.0, "so does one with nothing in it but a floor");
+    assert(tawami_error(&w) == TAWAMI_ERR_NONE, "without an error");
     tawami_drop(&w);
     return 0;
 }
