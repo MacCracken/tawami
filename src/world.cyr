@@ -16,6 +16,14 @@ struct TawamiWorld {
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
     reach: f64;                                      # how far a point may go before the next search
+    # src/close.cyr. each: 1 when threads and faces touch each other, and how they rub. closes: the pairs; awake: the
+    # numbers of those that are near; starts: where every point was at the beginning of the small step; woven: where
+    # it is in its cloth; owns: a word for each patch. thickest: the most that two parts stay apart. gone: how far
+    # the points have moved since the search, and horizon: how far that looked. turns, stopped: how often the rule
+    # that nothing passes had to be enforced.
+    each; each_rub: f64;
+    closes: TawamiBuf; awake: TawamiBuf; starts: TawamiBuf; woven: TawamiBuf; owns: TawamiBuf;
+    thickest: f64; gone: f64; horizon: f64; turns; stopped;
     gx: f64; gy: f64; gz: f64;                       # gravity, in m/s²
     drag: f64;                                       # how fast speed is lost, for each second
     frames; steps;                                   # frames in a second, and small steps in a frame
@@ -47,6 +55,11 @@ fn _tawami_pairs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 fn _tawami_holds(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, holds); }
 fn _tawami_felts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, felts); }
 fn _tawami_marks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, marks); }
+fn _tawami_closes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, closes); }
+fn _tawami_awake(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, awake); }
+fn _tawami_starts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, starts); }
+fn _tawami_woven_row(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, woven); }
+fn _tawami_owns(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, owns); }
 
 # Row `b` of point `id`, which is in range.
 fn _tawami_row(b: *TawamiBuf, id): *f64 { return _tawami_f64s(b.ptr + id * _TAWAMI_ROW); }
@@ -83,6 +96,11 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_holds(w));
     _tawami_buf_drop(_tawami_felts(w));
     _tawami_buf_drop(_tawami_marks(w));
+    _tawami_buf_drop(_tawami_closes(w));
+    _tawami_buf_drop(_tawami_awake(w));
+    _tawami_buf_drop(_tawami_starts(w));
+    _tawami_buf_drop(_tawami_woven_row(w));
+    _tawami_buf_drop(_tawami_owns(w));
     return tawami_init(w);
 }
 
@@ -162,6 +180,7 @@ fn _tawami_room(w: *TawamiWorld, n): i64 {
     if (_tawami_buf_room(_tawami_place(w), need, _TAWAMI_ROW) == 0) { return 0; }
     if (_tawami_buf_room(_tawami_was(w), need, _TAWAMI_ROW) == 0) { return 0; }
     if (_tawami_buf_room(_tawami_speed(w), need, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_woven_row(w), need, _TAWAMI_ROW) == 0) { return 0; }
     return _tawami_buf_room(_tawami_load(w), need, _TAWAMI_ROW);
 }
 
@@ -176,6 +195,7 @@ fn tawami_point(w: *TawamiWorld, x: f64, y: f64, z: f64, mass: f64): i64 {
     var q: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_was(w), 1, _TAWAMI_ROW));
     var v: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_speed(w), 1, _TAWAMI_ROW));
     var l: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_load(w), 1, _TAWAMI_ROW));
+    if (_tawami_buf_add(_tawami_woven_row(w), 1, _TAWAMI_ROW) == 0) { return -1; }           # there is room
     p[0] = x;
     p[1] = y;
     p[2] = z;
@@ -186,7 +206,19 @@ fn tawami_point(w: *TawamiWorld, x: f64, y: f64, z: f64, mass: f64): i64 {
     q[3] = 0.0;
     v[3] = mass;
     l[3] = 0.0;
+    w.horizon = 0.0;                                 # who is near whom has to be found out anew (src/close.cyr)
     return id;
+}
+
+# Notes where point `id` lies in the cloth or rope that begins with point `first`, while that is flat: x and y metres
+# from there. What is near along a cloth is not kept as far apart as two cloths are (src/close.cyr).
+fn _tawami_weave(w: *TawamiWorld, id, first, x: f64, y: f64): i64 {
+    if (id < 0 || id >= tawami_points(w)) { return 0; }
+    var l: *f64 = _tawami_row(_tawami_woven_row(w), id);
+    l[0] = x;
+    l[1] = y;
+    l[3] = f64_from(first + 1);
+    return 0;
 }
 
 # 1 when the world is well and has a point `id`; else 0, and the error is noted.
@@ -218,7 +250,8 @@ fn tawami_let_go(w: *TawamiWorld, id): i64 {
     return TAWAMI_ERR_NONE;
 }
 
-# Moves point `id` to (x, y, z), held or not. Its speed stays. An error code.
+# Moves point `id` to (x, y, z), held or not. Its speed stays. It is there at once, and nobody looks what is in between:
+# to pull something along, move it a little for each frame. An error code.
 fn tawami_move(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     if (_tawami_has(w, id) == 0) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
@@ -226,6 +259,7 @@ fn tawami_move(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     p[0] = x;
     p[1] = y;
     p[2] = z;
+    w.horizon = 0.0;
     return TAWAMI_ERR_NONE;
 }
 

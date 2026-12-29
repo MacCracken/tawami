@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | M1 (1.1 to 1.6) done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | M1 and 2.1 done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -38,7 +38,9 @@ should, within the stated mistakes.
       the stool doesn't show any more.
 - [x] **1.6 Into a model** (2026-12-28): `tawami_to_katachi`, a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness
       ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)). Against the volume and the light of a board and of a pipe, and by katachi's own check.
-- [ ] **2.1 The cloth and itself**: near points, then points against triangles and edges against edges, also when they move fast.
+- [x] **2.1 The cloth and itself** (2026-12-28): `tawami_each_other`. Points against faces and threads against threads, at any speed, with thickness and rubbing, and a rule of its own that lets nothing pass
+      ([ADR 0017](../adr/0017-cloth-on-cloth.md)). A second program looks for the moment of passing in every small step and finds none. Beyond the plan: rubbing that remembers, and a rule for contact that also brought cloths on bodies to rest
+      ([note 010](../architecture/010-rubbing-needs-a-memory.md)).
 - [ ] **2.2 The resting place, with contact**: points that touch and may let go, and rubbing that holds. The largest force that nothing holds is reported. It
       builds on 1.3.
 - [ ] **2.3 The stool** in katachi's examples.

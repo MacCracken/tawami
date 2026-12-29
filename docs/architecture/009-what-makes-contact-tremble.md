@@ -10,7 +10,7 @@ another.
 4. **A place that is put right without a force makes the forces run away.** It seemed right to lift that hair out without giving speed ([note 002](002-contact-adds-no-speed.md)). But then something is held that no force knows of. The learned forces around it pushed each
    other up, slowly, until something slipped, again and again. Now up to a thousandth of a millimetre is brought out with a force. Only what was deeper to begin with is lifted.
 
-**What is left is a matter of the small steps**, as in [note 007](007-wrinkles-need-short-steps-to-rest.md). Of 48 cloths of 18 cm with meshes of 3 cm, which fell on tables, boxes and balls of 8 to 15 cm and settled for 15 seconds, 45 stayed on. With 80 small steps in a frame
+**Since phase 2.1 hardly any of what follows is left** ([note 010](010-rubbing-needs-a-memory.md)). Then it was: **What is left is a matter of the small steps**, as in [note 007](007-wrinkles-need-short-steps-to-rest.md). Of 48 cloths of 18 cm with meshes of 3 cm, which fell on tables, boxes and balls of 8 to 15 cm and settled for 15 seconds, 45 stayed on. With 80 small steps in a frame
 all of these were at rest: nothing moved by more than 0.4 thousandths of a millimetre in a second. With 40, five of 23 went on moving, three of them by 0.1 to 0.2 mm in a second. Bending and twist are still worked through in one direction only, which may be a part of it.
 
 What didn't work: going through the springs forwards in one small step and backwards in the next. A rope at rest was calmer than ever, but whatever moves is a little wrong in either direction, and by turns that shakes it. Energy came from nothing, and eight of nine suites failed.

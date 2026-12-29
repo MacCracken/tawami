@@ -91,6 +91,7 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
         var m: f64 = each;
         if (i == 0 || i == links) { m = each * 0.5; }
         tawami_point(w, from[0] + part * x, from[1] + part * y, from[2] + part * z, m);
+        _tawami_weave(w, first + i, first, f64_from(i) * length, 0.0);
         if (i > 0) {
             tawami_spring(w, first + i - 1, first + i, length, stiff);
             _tawami_patch(w, first + i - 1, first + i, -1);

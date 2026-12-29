@@ -43,6 +43,7 @@ fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
         var q: *f64 = _tawami_row(_tawami_was(w), first + i);
         q[3] = far;
     }
+    w.horizon = 0.0;                                 # for src/close.cyr
     return TAWAMI_ERR_NONE;
 }
 

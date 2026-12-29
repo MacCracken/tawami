@@ -1,0 +1,92 @@
+# heap.tcyr — cloths on cloths, and a cloth that becomes a heap: how high they lie, and what they carry.
+
+include "tests/heap.cyr"
+
+# What the pairs whose first point is below `line` and whose last is not, or the other way around, push upward: what a
+# cloth carries of those above it.
+fn carried(w: *TawamiWorld, line): f64 {
+    var sum: f64 = 0.0;
+    var b: *TawamiBuf = _tawami_closes(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, i);
+        if (r.a >= line && r.c < line) { sum = sum + r.force_y; }
+        if (r.a < line && r.c >= line) { sum = sum - r.force_y; }
+    }
+    return sum;
+}
+
+# Three cloths of 2 mm fall on each other: they lie 1, 3 and 5 mm above the floor, and each carries those above it.
+fn test_stack() {
+    test_group("three cloths on each other");
+    var w: TawamiWorld;
+    ground(&w, 40);
+    for (var j = 0; j < 3; j = j + 1) {
+        sheet(&w, 0.0083 * f64_from(j % 2), 0.003 + 0.004 * f64_from(j), 0.0057 * f64_from(j), 2);
+    }
+    tawami_thick(&w, 0, 27, 0.001);
+    tawami_each_other(&w, 0.4);
+    tawami_settle(&w, 5.0);
+    var off: f64 = 0.0;
+    for (var i = 0; i < 27; i = i + 1) { off = worse(off, height(&w, i) - 0.001 - 0.002 * f64_from(i / 9)); }
+    var weight: f64 = 0.15 * 0.06 * 0.06 * 9.81;
+    var p: f64[3];
+    tawami_pressure(&w, 0, &p);
+    told("a point is off its height by at most, m", off);
+    told("the floor carries, of three weights", -p[1] / (3.0 * weight));
+    told("the lowest one carries, of two", carried(&w, 9) / (2.0 * weight));
+    told("the middle one carries, of one", carried(&w, 18) / weight);
+    told("force that nothing holds, N", tawami_unrest(&w));
+    assert(off < 0.00000001, "at 1, 3 and 5 mm, to a hundredth of a micrometre");
+    assert(f64_abs(-p[1] / (3.0 * weight) - 1.0) < 0.0001, "the floor carries all");
+    assert(f64_abs(carried(&w, 9) / (2.0 * weight) - 1.0) < 0.0001, "the lowest one two of them");
+    assert(f64_abs(carried(&w, 18) / weight - 1.0) < 0.0001, "and the middle one the last");
+    assert(tawami_unrest(&w) < 0.0003, "and they are nearly at rest");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A cloth that falls on its edge and becomes a heap: in no frame does a thread go through a face, counted by the second
+# program (tests/cross.cyr).
+fn test_heap() {
+    test_group("a heap");
+    var w: TawamiWorld;
+    ground(&w, 40);
+    var f: TawamiFabric;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    cotton(&f);
+    set(&c, 0.0, 0.03, 0.0);
+    set(&a, 0.0, 0.2, 0.02);
+    set(&b, 0.2, 0.0, 0.0);
+    tawami_cloth(&w, &c, &a, &b, 8, 8, &f);
+    tawami_thick(&w, 0, 81, 0.001);
+    tawami_each_other(&w, 0.4);
+    var through = 0;
+    for (var i = 0; i < 50; i = i + 1) {
+        tawami_frame(&w);
+        through = through + crossings(&w);
+    }
+    tawami_settle(&w, 1.0);
+    through = through + crossings(&w);
+    var high: f64 = 0.0;
+    for (var i = 0; i < 81; i = i + 1) { high = _tawami_more(high, height(&w, i)); }
+    told("it is now as high as, m", high);
+    told("no two parts nearer than, m", nearest(&w, 0.003));
+    assert_eq(through, 0, "it never goes through itself");
+    assert(high < 0.05, "though it has fallen together");
+    assert(nearest(&w, 0.003) > 0.0018, "and its parts stay as far apart as it is thick, but at the folds");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_stack();
+    test_heap();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

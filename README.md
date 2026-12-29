@@ -4,12 +4,16 @@
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
 > **Status: on the way to 0.1.0.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, and come to rest where statics says they should
-> ([roadmap](docs/development/roadmap.md)). A cloth still falls through itself. Nothing is released, and names may change.
+> ([roadmap](docs/development/roadmap.md)), and don't go through each other. Nothing is released, and names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
-*A cloth of 90 cm and 162 g that fell on a stool, as a [katachi](https://github.com/MacCracken/katachi) model. The seat carries 1.58922 N, which is its weight, and nothing of the seat pokes through, though the cloth has a point only every
+*A cloth of 90 cm and 162 g that fell on a stool, as a [katachi](https://github.com/MacCracken/katachi) model. The seat carries 1.5892 N, which is its weight, and nothing of the seat pokes through, though the cloth has a point only every
 2 cm. The checks run along its threads.*
+
+![A checked cloth that lies on the floor in folds, from six sides](docs/images/cloth-on-the-floor.png)
+
+*A cloth of 44 cm that was dropped on its corner. It lies on itself, 2 mm apart, and never went through itself on the way.*
 
 ![A blue cloth that hangs from two corners, from six sides](docs/images/hung-cloth.png)
 
@@ -29,11 +33,12 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)).
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth.
 
 ## What it promises
 
 - **What is outside of a body stays outside**, at any speed and with any number of small steps.
+- **Nothing passes through anything**, once `tawami_each_other` is on: no cloth through itself or another one, and no rope through a rope.
 - **The same bits** on x86_64, aarch64 and Windows, and with any number of threads.
 - **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. `tawami_rest` goes the last part of the way at once. For what moves,
   `tawami_steps_wanted` says how many small steps a mistake of 1 % takes, and more are always allowed.

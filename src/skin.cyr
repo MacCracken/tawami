@@ -547,9 +547,10 @@ fn _tawami_stop_patch(w: *TawamiWorld, r: *TawamiHold, hh: f64, now): i64 {
     if (now == 1) { r.gap = r.gap - (p[0] - q[0]) * n[0] - (p[1] - q[1]) * n[1] - (p[2] - q[2]) * n[2]; }
     var s: *TawamiBody = _tawami_body_at(w, r.body);
     var least: f64 = -_tawami_more(r.gap, 0.0);
-    if (now == 1 && r.gap > -_tawami_hair()) {
+    if (now == 1 && r.gap < _tawami_hair()) {
         least = -r.gap;
-        r.gap = 0.0;
+        if (least > _tawami_hair()) { least = _tawami_hair(); }
+        r.gap = r.gap + least;
     }
     _tawami_meet(s.rub, least, &n, &t, &p, &q, hh / light);
     var df: f64[3];

@@ -1,0 +1,40 @@
+# heap.cyr — what the suites heap and fold have in common: a floor, and level cloths.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/cross.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A new world with a floor.
+fn ground(w: *TawamiWorld, steps) {
+    var a: f64[3];
+    var b: f64[3];
+    tawami_init(w);
+    tawami_rate(w, 60, steps);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(w, &a, &b, 0.4);
+    return 0;
+}
+
+# Adds a level cotton cloth of n × n meshes of 3 cm, with its first corner at (x, y, z).
+fn sheet(w: *TawamiWorld, x: f64, y: f64, z: f64, n): i64 {
+    var f: TawamiFabric;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    cotton(&f);
+    set(&c, x, y, z);
+    set(&a, 0.03 * f64_from(n), 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.03 * f64_from(n));
+    return tawami_cloth(w, &c, &a, &b, n, n, &f);
+}

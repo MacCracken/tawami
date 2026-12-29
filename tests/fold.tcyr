@@ -1,0 +1,41 @@
+# fold.tcyr — a cloth that lies on itself.
+
+include "tests/heap.cyr"
+
+# A cloth that lies folded in half, one half on the other.
+fn test_fold() {
+    test_group("a cloth that is folded");
+    var w: TawamiWorld;
+    ground(&w, 80);
+    sheet(&w, 0.0, 0.002, 0.0, 4);
+    for (var j = 0; j < 5; j = j + 1) {
+        for (var i = 3; i < 5; i = i + 1) {
+            tawami_move(&w, 5 * j + i, 0.03 * f64_from(4 - i) + 0.002, 0.007 + 0.001 * f64_from(i), 0.03 * f64_from(j));
+        }
+    }
+    tawami_thick(&w, 0, 25, 0.001);
+    tawami_each_other(&w, 0.4);
+    for (var i = 0; i < 40; i = i + 1) { tawami_frame(&w); }
+    assert_eq(crossings(&w), 0, "it doesn't go through itself while it falls");
+    tawami_settle(&w, 4.0);
+    var p: f64[3];
+    tawami_pressure(&w, 0, &p);
+    told("the end of the upper half is at, m", height(&w, 14));
+    told("the floor carries, over its weight", -p[1] / (0.15 * 0.12 * 0.12 * 9.81));
+    told("force that nothing holds, N", tawami_unrest(&w));
+    assert(f64_abs(height(&w, 14) - 0.003) < 0.0000001, "the upper half lies on the lower one");
+    assert(f64_abs(-p[1] / (0.15 * 0.12 * 0.12 * 9.81) - 1.0) < 0.0001, "the floor carries all of it");
+    assert(tawami_unrest(&w) < 0.0001, "and it rests");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_fold();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -99,6 +99,13 @@ fn _tawami_pull_back(w: *TawamiWorld, learn: f64): i64 {
     return 0;
 }
 
+# Forgets which points belong to something that touches (_tawami_pull_back).
+fn _tawami_unmark(w: *TawamiWorld): i64 {
+    var mark: *f64 = _tawami_row(_tawami_load(w), 0);
+    for (var i = 0; i < tawami_points(w); i = i + 1) { mark[4 * i + 3] = 0.0; }
+    return 0;
+}
+
 # How fast every point has become, `keep` of which is left by the drag.
 fn _tawami_speed_up(w: *TawamiWorld, keep: f64): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), 0);
@@ -149,18 +156,25 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             _tawami_skin_remember(w);
             _tawami_touch_remember(w);
         }
+        if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         _tawami_fall(w);
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
         if (touch == 1) { pressing = _tawami_skin(w, 0.0, 0); }
+        if (w.each == 1) {
+            if (touch == 0) { _tawami_unmark(w); }
+            pressing = pressing + _tawami_part(w, 0.0, 0);
+        }
         _tawami_pull(w, learn * h);
         if (pressing > 0) { _tawami_pull_back(w, learn * h); }
         _tawami_straighten(w, learn * h);
         _tawami_flatten(w, learn * h);
+        if (w.each == 1) { _tawami_part(w, learn * h, 1); }
         if (touch == 1) {
             if (_tawami_skin(w, learn * h, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
             _tawami_touch(w, learn * h);
         }
+        if (w.each == 1 && _tawami_apart_again(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         _tawami_speed_up(w, keep);
     }
     w.done = w.done + count;

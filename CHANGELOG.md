@@ -20,12 +20,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([ADR 0014](docs/adr/0014-contact-is-a-plane.md)). `tawami_thick` lets a cloth or a rope keep half its thickness away, and `tawami_pressure` says what a body carries.
 - **Threads and faces touch, too** (`tawami_thread`, `tawami_face`; ropes and cloths have theirs from the start): the surface of a cloth stays out of a table's edge or a box's corner, not only its points
   ([ADR 0015](docs/adr/0015-threads-and-faces-are-held.md)).
+- **Cloth on cloth** (`tawami_each_other`): cloths and ropes touch themselves and each other, with their thickness and rubbing, and nothing passes through anything, at any speed ([ADR 0017](docs/adr/0017-cloth-on-cloth.md)). Folds, heaps, stacks and
+  knots come to rest.
 - **A cloth in a model** (`tawami_to_katachi`, in the second bundle): a part of a [katachi](https://github.com/MacCracken/katachi) model with the triangles that touch, seen from both sides, or as thick as the fabric is, with a rim.
   Its texture follows the threads. A layer is never nearer to a body than its cloth ([ADR 0016](docs/adr/0016-a-cloth-in-a-model.md)). katachi 0.1.0 is an optional dependency, which a game never gets.
 - **Whether there are enough small steps**: `tawami_steps_wanted` says how many it takes for a mistake of, say, 1 %, and `tawami_too_long` how much too long the worst spring was.
 - `tawami_energy`, `tawami_tension` and the readers of places, speeds and time.
 - `scripts/gates.sh`: every check, on three targets, with the same numbers to the last digit on all of them. CI runs it.
-- Five examples: a [chain](docs/examples/chain.cyr) between two hooks, a [cloth](docs/examples/cloth.cyr) that hangs and then swings, one at its [exact place](docs/examples/rest.cyr), one on a [round table](docs/examples/table.cyr), and that one as a [model](docs/examples/model.cyr), with a [guide](docs/guides/a-cloth-in-a-model.md).
-- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, sixteen [decisions](docs/adr/README.md) and nine
+- Six examples: a [chain](docs/examples/chain.cyr) between two hooks, a [cloth](docs/examples/cloth.cyr) that hangs and then swings, one at its [exact place](docs/examples/rest.cyr), one on a [round table](docs/examples/table.cyr), that one as a [model](docs/examples/model.cyr), with a [guide](docs/guides/a-cloth-in-a-model.md), and a [napkin](docs/examples/napkin.cyr) on a tablecloth.
+- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, seventeen [decisions](docs/adr/README.md) and ten
   [notes](docs/architecture/README.md) on what the code has to respect.
 - `scripts/probes`: the programs that answered the four questions of M0. They are no part of the library.

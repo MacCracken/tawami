@@ -847,7 +847,7 @@ fn _tawami_stop(w: *TawamiWorld): i64 {
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
-    if (tawami_bodies(w) > 0) { return tawami_unrest(w); }
+    if (tawami_bodies(w) > 0 || w.each == 1) { return tawami_unrest(w); }
     var t: TawamiStill;
     memset(&t, 0, sizeof(TawamiStill));
     var ready = _tawami_still_ready(w, &t);

@@ -1,0 +1,431 @@
+# close.tcyr — threads and faces that touch each other: where they are nearest, how they are found, and the laws of
+# impact, rubbing and the lever.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/random.cyr"
+include "tests/cross.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# The distance between the lines a-b and c-d: that of the nearest place on a-b, found by cutting the way there in
+# thirds, as the distance to something convex has only one lowest place.
+fn lines_away(a: *f64, b: *f64, c: *f64, d: *f64): f64 {
+    var low: f64 = 0.0;
+    var high: f64 = 1.0;
+    var p: f64[3];
+    for (var turn = 0; turn < 90; turn = turn + 1) {
+        var x: f64 = low + (high - low) / 3.0;
+        var y: f64 = high - (high - low) / 3.0;
+        for (var k = 0; k < 3; k = k + 1) { p[k] = a[k] + x * (b[k] - a[k]); }
+        var one: f64 = away(&p, c, d, d);
+        for (var k = 0; k < 3; k = k + 1) { p[k] = a[k] + y * (b[k] - a[k]); }
+        if (one < away(&p, c, d, d)) { high = y; } else { low = x; }
+    }
+    for (var k = 0; k < 3; k = k + 1) { p[k] = a[k] + low * (b[k] - a[k]); }
+    return away(&p, c, d, d);
+}
+
+# 200 pairs of each kind, anywhere: how far they are apart, against the second program. And what all of src/close.cyr
+# stands on: the way between them separates them, as every point of the one part is at least that far along it before
+# every point of the other.
+fn test_nearest() {
+    test_group("where two parts are nearest");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    for (var i = 0; i < 4; i = i + 1) { tawami_point(&w, 0.0, 0.0, 0.0, 1.0); }
+    var row: *TawamiBuf = _tawami_place(&w);
+    for (var kind = 0; kind < 3; kind = kind + 1) {  # point and face, two threads, point and thread
+        var off: f64 = 0.0;
+        var line: f64 = 0.0;
+        var before: f64 = 0.0;
+        for (var i = 0; i < 200; i = i + 1) {
+            for (var k = 0; k < 4; k = k + 1) { tawami_move(&w, k, part(), part(), part()); }
+            var r: TawamiClose;
+            memset(&r, 0, sizeof(TawamiClose));
+            r.kind = kind == 1;
+            r.b = 1;
+            r.c = 2;
+            r.d = 3;
+            if (kind == 2) { r.d = 2; }
+            _tawami_look_at(&r, row);
+            var a: *f64 = _tawami_row(row, 0);
+            var b: *f64 = _tawami_row(row, 1);
+            var c: *f64 = _tawami_row(row, 2);
+            var d: *f64 = _tawami_row(row, r.d);
+            var right: f64 = 0.0;
+            if (kind == 1) { right = lines_away(a, b, c, d); } else { right = away(a, b, c, d); }
+            off = worse(off, r.dist - right);
+            var n: f64[3];
+            set(&n, r.nx, r.ny, r.nz);
+            for (var k = 0; k < 3; k = k + 1) {
+                line = worse(line, r.wa * a[k] + r.wb * b[k] + r.wc * c[k] + r.wd * d[k] - r.dist * n[k]);
+            }
+            var ones = 1 + r.kind;
+            for (var x = 0; x < ones; x = x + 1) {
+                for (var y = ones; y < 4; y = y + 1) {
+                    var from: *f64 = _tawami_row(row, y);
+                    if (y == 3) { from = d; }
+                    var far: f64 = _tawami_dot(_tawami_row(row, x), &n) - _tawami_dot(from, &n);
+                    before = _tawami_more(before, r.dist - far);
+                }
+            }
+        }
+        told("kind", f64_from(kind));
+        told("  distance, from the second program's, m", off);
+        told("  places, from being that far apart along the way, m", line);
+        told("  a point is behind that by, m", before);
+        assert(off < 0.0000000001, "as far apart as the second program says");
+        assert(line < 0.0000000000001, "along the way");
+        assert(before < 0.0000000000001, "and that way separates all of their points");
+    }
+    tawami_drop(&w);
+    return 0;
+}
+
+# How many of the lowest `n` bits of x are 1.
+fn bits(x, n): i64 {
+    var many = 0;
+    for (var i = 0; i < n; i = i + 1) { many = many + ((x >> i) & 1); }
+    return many;
+}
+
+# Each side and each corner belongs to one face, and what a rope is made of to its threads.
+fn test_owners() {
+    test_group("what touches once counts once");
+    var w: TawamiWorld;
+    var f: TawamiFabric;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    cotton(&f);
+    tawami_init(&w);
+    set(&c, 0.0, 0.0, 0.0);
+    set(&a, 0.05, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.03);
+    tawami_cloth(&w, &c, &a, &b, 5, 3, &f);
+    tawami_rope(&w, &c, &b, 7, 0.01, 100.0);
+    assert_eq(_tawami_own(&w), 1, "there is room");
+    var sides = 0;
+    var corners = 0;
+    var lines = 0;
+    var b2: *TawamiBuf = _tawami_patches(&w);
+    var e: *TawamiPatch = _tawami_as_patches(b2.ptr);
+    for (var i = 0; i < b2.len; i = i + 1) {
+        var own = _tawami_owned(&w, i);
+        if (e.c >= 0) { sides = sides + bits(own, 3); } else { lines = lines + (own & 1); }
+        corners = corners + bits(own >> 3, 3);
+        e = e + 1;
+    }
+    assert_eq(sides, 5 * 4 + 6 * 3 + 5 * 3, "the cloth has 38 threads and 15 diagonals");
+    assert_eq(lines, 7, "the rope's 7 links are nobody's sides");
+    assert_eq(corners, 6 * 4 + 8, "and every point is one corner");
+    tawami_drop(&w);
+    return 0;
+}
+
+# 12 worlds of crumpled cloths and ropes: the pairs that the search finds are those that are found by comparing
+# everything with everything.
+fn test_search() {
+    test_group("the search");
+    var found = 0;
+    var wrong = 0;
+    for (var turn = 0; turn < 12; turn = turn + 1) {
+        var w: TawamiWorld;
+        random_things(&w);
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            tawami_move(&w, i, 0.1 * p[0] + 0.02 * part(), 0.1 * p[1] + 0.02 * part(), 0.1 * p[2] + 0.02 * part());
+        }
+        tawami_thick(&w, 0, tawami_points(&w), 0.002);
+        assert_eq(_tawami_search(&w, _tawami_place(&w), 0.006), 1, "there is room");
+        var far: f64 = 0.01;
+        var many = 0;
+        var r: TawamiClose;
+        memset(&r, 0, sizeof(TawamiClose));
+        for (var i = 0; i < tawami_points(&w) + tawami_patches(&w); i = i + 1) {
+            r.kind = i >= tawami_points(&w);
+            r.first = i;
+            r.a = i;
+            if (r.kind == 1) {
+                r.first = i - tawami_points(&w);
+                var b: *TawamiBuf = _tawami_patches(&w);
+                var e: *TawamiPatch = _tawami_as_patches(b.ptr + r.first * sizeof(TawamiPatch));
+                if (e.c >= 0) { continue; }
+                r.a = e.a;
+                r.b = e.b;
+            }
+            for (var j = 0; j < tawami_patches(&w); j = j + 1) {
+                if (_tawami_pair_with(&w, &r, j) == 0) { continue; }
+                _tawami_look_at(&r, _tawami_place(&w));
+                if (r.dist > far) { continue; }
+                many = many + 1;
+                if (_tawami_close_of(_tawami_closes(&w), r.kind, r.first, r.second) == 0) { wrong = wrong + 1; }
+            }
+        }
+        var b: *TawamiBuf = _tawami_closes(&w);
+        if (b.len != many) { wrong = wrong + 1; }
+        found = found + many;
+        tawami_drop(&w);
+    }
+    told("pairs within a centimetre", f64_from(found));
+    assert(found > 1000, "there were some");
+    assert_eq(wrong, 0, "none is missing, and none is there twice");
+    return 0;
+}
+
+# A point of 0.5 kg hits a free face with points of 1, 2 and 3 kg, or a thread of two of these another one's middle, at
+# 1 cm/s. The parts exchange v / Σ(w²/m) straight on, w being how near the place is to each point, and sideways as much
+# as it takes to stop the slide, but at most `rub` times that. The parts turn a little while they touch, and the formula
+# doesn't, so the small steps are very short.
+fn test_impact() {
+    test_group("an impact");
+    for (var k = 0; k < 4; k = k + 1) {
+        var threads = k % 2;
+        var steep = k / 2;                           # 0: it slides on, 1: it sticks
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 10000);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        var side: f64 = 0.03;
+        if (steep == 1) { side = 0.003; }
+        # The second part lies in the plane y = 0, the first is 2 mm above it.
+        if (threads == 0) {
+            tawami_point(&w, 0.03, 0.002, 0.02, 0.5);
+            tawami_point(&w, 0.0, 0.0, 0.0, 1.0);
+            tawami_point(&w, 0.1, 0.0, 0.0, 2.0);
+            tawami_point(&w, 0.0, 0.0, 0.1, 3.0);
+            tawami_face(&w, 1, 2, 3);
+        } else {
+            tawami_point(&w, 0.03, 0.002, -0.02, 0.5);
+            tawami_point(&w, 0.03, 0.002, 0.08, 1.0);
+            tawami_point(&w, 0.0, 0.0, 0.0, 2.0);
+            tawami_point(&w, 0.1, 0.0, 0.0, 3.0);
+            tawami_thread(&w, 0, 1);
+            tawami_thread(&w, 2, 3);
+            tawami_push(&w, 1, side, -0.01, 0.0);
+        }
+        tawami_push(&w, 0, side, -0.01, 0.0);
+        tawami_thick(&w, 0, 4, 0.001);
+        tawami_each_other(&w, 0.5);
+        _tawami_steps(&w, 1, 0.0, 0.0);
+        var near: f64[4];                            # how near the place is to each point, and their masses
+        var mass: f64[4];
+        if (threads == 0) {
+            near[0] = 1.0; near[1] = -0.5; near[2] = -0.3; near[3] = -0.2;
+            mass[0] = 0.5; mass[1] = 1.0; mass[2] = 2.0; mass[3] = 3.0;
+        } else {
+            near[0] = 0.8; near[1] = 0.2; near[2] = -0.7; near[3] = -0.3;
+            mass[0] = 0.5; mass[1] = 1.0; mass[2] = 2.0; mass[3] = 3.0;
+        }
+        var light: f64 = 0.0;
+        for (var i = 0; i < 4; i = i + 1) { light = light + near[i] * near[i] / mass[i]; }
+        var straight: f64 = 0.01 / light;
+        var along: f64 = -side / light;
+        if (-along > 0.5 * straight) { along = -0.5 * straight; }
+        var off: f64 = 0.0;
+        for (var i = 0; i < 4; i = i + 1) {
+            var v: f64[3];
+            tawami_how_fast(&w, i, &v);
+            var x: f64 = near[i] / mass[i] * along;
+            var y: f64 = near[i] / mass[i] * straight;
+            if (near[i] > 0.0) {
+                x = x + side;
+                y = y - 0.01;
+            }
+            off = worse(off, v[0] - x);
+            off = worse(off, v[1] - y);
+            off = worse(off, v[2]);
+        }
+        told("threads", f64_from(threads));
+        told("  sticks", f64_from(steep));
+        told("  speeds, from the law of impact, m/s", off);
+        assert(off < 0.00000001, "every point goes on as fast as the law says");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A bar of two points lies across a thread that is held, 0.4 m from its first point: the law of the lever, as with a
+# rail (tests/skin.tcyr). The held thread carries g·m·n·(a + b)²/(m·a² + n·b²) while the bar begins to turn.
+fn test_lever() {
+    test_group("a bar on a thread");
+    for (var k = 0; k < 2; k = k + 1) {
+        var heavy: f64 = 2.0;
+        if (k == 1) { heavy = 2.0 / 3.0; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_point(&w, -0.4, 0.002, 0.0, 1.0);
+        tawami_point(&w, 0.6, 0.002, 0.0, heavy);
+        tawami_spring(&w, 0, 1, 1.0, 0x7FF0000000000000);
+        tawami_thread(&w, 0, 1);
+        tawami_point(&w, 0.0, 0.0, -0.5, 1.0);
+        tawami_point(&w, 0.0, 0.0, 0.5, 1.0);
+        tawami_thread(&w, 2, 3);
+        tawami_hold(&w, 2);
+        tawami_hold(&w, 3);
+        tawami_thick(&w, 0, 4, 0.001);
+        tawami_each_other(&w, 0.5);
+        _tawami_steps(&w, 1, 0.0, 0.0);
+        var r: *TawamiClose = _tawami_close_at(&w, 0);
+        var right: f64 = 9.81 * heavy / (0.16 + heavy * 0.36);
+        told("second mass, kg", heavy);
+        told("  the thread carries, N", r.force_y);
+        assert(f64_abs(r.force_y / right - 1.0) < 0.00000001, "as the law of the lever says");
+        if (k == 1) {
+            for (var i = 0; i < 120; i = i + 1) { tawami_frame(&w); }
+            r = _tawami_close_at(&w, 0);
+            told("  after 2 s it is off level by, m", height(&w, 0) - height(&w, 1));
+            assert(f64_abs(height(&w, 0) - height(&w, 1)) < 0.000000001, "in balance, it stays");
+            assert(f64_abs(r.force_y / (9.81 * (1.0 + heavy)) - 1.0) < 0.0000001, "and all of it is carried");
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A point on a face that is held and falls by 3 in 5 along x. It slides with g·(sin - rub·cos), and after n small
+# steps it has gone (1 + 1/n) times what that gives for the time. With enough rubbing it stays.
+fn test_slope() {
+    test_group("on a tilted face");
+    for (var k = 0; k < 3; k = k + 1) {
+        var rub: f64 = 0.25 * f64_from(k);
+        if (k == 2) { rub = 0.8; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_point(&w, -4.0, 3.0, -4.0, 1.0);
+        tawami_point(&w, -4.0, 3.0, 4.0, 1.0);
+        tawami_point(&w, 8.0, -6.0, 0.0, 1.0);
+        for (var i = 0; i < 3; i = i + 1) { tawami_hold(&w, i); }
+        tawami_face(&w, 0, 1, 2);
+        tawami_point(&w, 0.6 * 0.002, 0.8 * 0.002, 0.0, 0.3);
+        tawami_thick(&w, 0, 4, 0.001);
+        tawami_each_other(&w, rub);
+        for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+        var p: f64[3];
+        tawami_where(&w, 3, &p);
+        var gone: f64 = 0.8 * (p[0] - 0.0012) - 0.6 * (p[1] - 0.0016);
+        var out: f64 = 0.6 * p[0] + 0.8 * p[1] - 0.002;
+        var right: f64 = 0.5 * 9.81 * (0.6 - rub * 0.8) * 0.25 * (1.0 + 1.0 / 600.0);
+        if (k == 2) { right = 0.0; }
+        told("rubbing", rub);
+        told("  it has slid, m", gone);
+        told("  and is off the face by, m", out);
+        assert(f64_abs(gone - right) < 0.0000000001, "as far as the law of sliding says");
+        assert(f64_abs(out) < 0.0000000001, "and at its distance");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A cloth of 4 mm with meshes of 2 mm: its own neighbours are nearer than it is thick, and that is as it should be.
+fn test_fine() {
+    test_group("a cloth thicker than its meshes");
+    var w: TawamiWorld;
+    var f: TawamiFabric;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    cotton(&f);
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    set(&c, 0.0, 0.0, 0.0);
+    set(&a, 0.02, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.02);
+    tawami_cloth(&w, &c, &a, &b, 10, 10, &f);
+    tawami_thick(&w, 0, 121, 0.002);
+    tawami_each_other(&w, 0.4);
+    for (var i = 0; i < 6; i = i + 1) { tawami_frame(&w); }
+    var off: f64 = 0.0;
+    for (var i = 0; i < 121; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        off = worse(off, p[0] - 0.002 * f64_from(i % 11));
+        off = worse(off, p[1]);
+        off = worse(off, p[2] - 0.002 * f64_from(i / 11));
+    }
+    told("a point has moved by at most, m", off);
+    assert(off < 0.000000000001, "it doesn't push itself apart");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A thread that is held far away from another one and then put close above it, let go, given more thickness, and joined
+# by a third thing: whatever is changed between two frames is noticed.
+fn test_changes() {
+    test_group("what is changed between frames");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_point(&w, -0.1, 0.0, 0.0, 1.0);
+    tawami_point(&w, 0.1, 0.0, 0.0, 1.0);
+    tawami_point(&w, 0.0, 2.0, -0.1, 0.1);
+    tawami_point(&w, 0.0, 2.0, 0.1, 0.1);
+    for (var i = 0; i < 4; i = i + 1) { tawami_hold(&w, i); }
+    tawami_thread(&w, 0, 1);
+    tawami_thread(&w, 2, 3);
+    tawami_thick(&w, 0, 4, 0.001);
+    tawami_each_other(&w, 0.4);
+    tawami_frame(&w);
+    tawami_move(&w, 2, 0.0, 0.00205, -0.1);
+    tawami_move(&w, 3, 0.0, 0.00205, 0.1);
+    tawami_let_go(&w, 2);
+    tawami_let_go(&w, 3);
+    tawami_frame(&w);
+    told("moved close by and dropped, it lies at, m", height(&w, 2));
+    assert(f64_abs(height(&w, 2) - 0.002) < 0.000000001, "it was moved, and is stopped all the same");
+    tawami_thick(&w, 2, 2, 0.004);
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    told("four times as thick, m", height(&w, 2));
+    assert(f64_abs(height(&w, 2) - 0.005) < 0.00001, "it has become thicker, and has made room");
+    tawami_point(&w, 0.05, 0.011, 0.0, 0.1);         # above the lower one, beside the upper one
+    tawami_push(&w, 4, 0.0, -30.0, 0.0);
+    tawami_frame(&w);
+    told("a point that has come later, m", height(&w, 4));
+    assert(f64_abs(height(&w, 4) - 0.001) < 0.000000001, "and what is new is stopped, too");
+    tawami_drop(&w);
+    return 0;
+}
+
+# What is refused.
+fn test_refused() {
+    test_group("what is refused");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    assert_eq(tawami_each_other(&w, -0.1), TAWAMI_ERR_VALUE, "rubbing below zero");
+    tawami_drop(&w);
+    assert_eq(tawami_each_other(&w, 0x7FF8000000000000), TAWAMI_ERR_VALUE, "or that is no number");
+    tawami_drop(&w);
+    assert_eq(tawami_each_other(&w, 0.3), TAWAMI_ERR_NONE, "in an empty world");
+    assert_eq(tawami_frame(&w), TAWAMI_ERR_NONE, "nothing touches nothing");
+    tawami_point(&w, 0.0, 0.0, 0.0, 1.0);
+    assert_eq(tawami_frame(&w), TAWAMI_ERR_NONE, "nor does a single point");
+    tawami_drop(&w);
+    assert_eq(w.each, 0, "and a dropped world has forgotten it");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_nearest();
+    test_owners();
+    test_search();
+    test_impact();
+    test_lever();
+    test_slope();
+    test_fine();
+    test_changes();
+    test_refused();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -107,6 +107,7 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
             if (i == 0 || i == m) { wide = 0.5 * x; }
             tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
               corner[2] + u * side[2] + v * down[2], f.mass * wide * high);
+            _tawami_weave(w, first + j * row + i, first, f64_from(i) * x, f64_from(j) * y);
         }
     }
     var slant: f64 = f64_sqrt(x * x + y * y);

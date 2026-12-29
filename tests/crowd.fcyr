@@ -1,0 +1,15 @@
+# crowd.fcyr — 60 more, in which ropes and cloths touch each other as well as the bodies (tests/touching.cyr).
+
+include "tests/touching.cyr"
+
+# The harness.
+fn main() {
+    alloc_init();
+    seed = seed + 1234567;                           # not the worlds of tests/touch.fcyr
+    var outside = touching(60, 1);
+    say("fuzz: 60 random worlds that touch bodies and each other; outside from the beginning to the end: ", outside);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

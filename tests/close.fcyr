@@ -1,0 +1,133 @@
+# close.fcyr — random ropes and cloths that are thrown at each other in a small space: nothing passes through anything,
+# in any small step, and no contact gives energy.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/cross.cyr"
+
+# The energy of motion and height (tests/motion.tcyr says why the springs' is left out).
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - w.gy * p[1]);
+    }
+    return e;
+}
+
+# A world of two to four ropes and cloths within 20 cm, each thrown at up to 10 m/s towards the middle. Some have a
+# floor or a ball among them.
+fn crowd(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 10 + below(40));
+    if (below(2) == 0) { tawami_gravity(w, 0.0, 0.0, 0.0); }
+    for (var i = 2 + below(3); i > 0; i = i - 1) {
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.1 * part();
+            b[k] = part();
+            c[k] = 0.0;
+        }
+        var first = 0;
+        var many = 2 + below(12);
+        if (below(3) == 0) {
+            var long: f64 = 0.02 * f64_from(many) / f64_sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+            for (var k = 0; k < 3; k = k + 1) { b[k] = a[k] + long * b[k]; }
+            var stretch: f64 = 10.0;
+            for (var k = below(4); k > 0; k = k - 1) { stretch = stretch * 10.0; }
+            first = tawami_rope(w, &a, &b, many - 1, 0.001 * f64_from(many), stretch);
+            if (below(2) == 0) { tawami_stiffen(w, first, many - 1, 0.000001 * f64_from(1 + below(100))); }
+        } else {
+            var f: TawamiFabric;
+            random_fabric(&f);
+            var m = 1 + below(6);
+            var n = 1 + below(6);
+            var mesh: f64 = 0.015 + 0.001 * f64_from(below(20));
+            var long: f64 = f64_sqrt(b[0] * b[0] + b[2] * b[2]) + 0.001;
+            c[0] = -b[2] * mesh * f64_from(n) / long;
+            c[2] = b[0] * mesh * f64_from(n) / long;
+            long = mesh * f64_from(m) / f64_sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+            for (var k = 0; k < 3; k = k + 1) { b[k] = b[k] * long; }
+            many = (m + 1) * (n + 1);
+            first = tawami_cloth(w, &a, &b, &c, m, n, &f);
+        }
+        if (first < 0) { return tawami_error(w); }
+        for (var k = 0; k < 3; k = k + 1) { c[k] = -50.0 * f64_abs(part()) * a[k] + part(); }
+        for (var k = 0; k < many; k = k + 1) { tawami_push(w, first + k, c[0], c[1], c[2]); }
+        if (below(4) == 0) { tawami_hold(w, first + below(many)); }
+    }
+    var a: f64[3];
+    var b: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = 0.0;
+    }
+    a[1] = -0.4;
+    b[1] = 1.0;
+    if (below(3) == 0) { tawami_floor(w, &a, &b, 0.1 * f64_from(below(8))); }
+    a[1] = -0.3;
+    if (below(4) == 0) { tawami_ball(w, &a, 0.1, 0.1 * f64_from(below(8))); }
+    tawami_thick(w, 0, tawami_points(w), 0.0005 * f64_from(below(5)));
+    tawami_each_other(w, 0.1 * f64_from(below(12)));
+    return tawami_error(w);
+}
+
+# Random worlds for a third of a second, each small step of which is looked at. How many of them had something that
+# touched. Those whose cloths go through each other to begin with are left out. Then each settles for a while, and
+# comes from the same start a second time, to the same bits.
+fn thrown(worlds): i64 {
+    var touched = 0;
+    for (var turn = 0; turn < worlds; turn = turn + 1) {
+        var w: TawamiWorld;
+        var from = seed;
+        if (crowd(&w) != TAWAMI_ERR_NONE) { broken("a rope or a cloth was refused", turn); }
+        if (crossings(&w) > 0) {
+            tawami_drop(&w);
+            continue;
+        }
+        var most: f64 = tawami_energy(&w);
+        var met = 0;
+        for (var i = 0; i < 20 * w.steps; i = i + 1) {
+            if (_tawami_steps(&w, 1, w.drag, 0.0) != TAWAMI_ERR_NONE) { broken("a point flew off", turn); }
+            if (passed(&w, _tawami_starts(&w)) > 0) { broken("something passed through something", turn); }
+            if (lively(&w) > most + 0.000001 * (1.0 + f64_abs(most))) { broken("energy from a contact", turn); }
+            var list: *TawamiBuf = _tawami_awake(&w);
+            for (var k = 0; k < list.len && met == 0; k = k + 1) {
+                if (_tawami_idle(_tawami_close_at(&w, load64(list.ptr + 8 * k))) == 0) { met = 1; }
+            }
+        }
+        for (var i = 0; i < 6; i = i + 1) {
+            tawami_settle(&w, 0.02);
+            if (crossings(&w) > 0) { broken("something goes through something", turn); }
+        }
+        if (f64_is_finite(tawami_unrest(&w)) == 0) { broken("unrest is no number", turn); }
+        var sum = digest(&w);
+        tawami_drop(&w);
+        seed = from;
+        crowd(&w);
+        for (var i = 0; i < 20 * w.steps; i = i + 1) { _tawami_steps(&w, 1, w.drag, 0.0); }
+        for (var i = 0; i < 6; i = i + 1) { tawami_settle(&w, 0.02); }
+        if (digest(&w) != sum) { broken("the same world moved in another way", turn); }
+        touched = touched + met;
+        tawami_drop(&w);
+    }
+    return touched;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var touched = thrown(30);
+    var what = "fuzz: 30 random crowds of ropes and cloths, each small step looked at; with contact: ";
+    var t: u8[32];
+    fmt_int_buf(touched, &t);
+    print(what, strlen(what));
+    println(&t);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

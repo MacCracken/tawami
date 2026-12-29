@@ -17,7 +17,12 @@ The methods that tawami's code will follow. A function names its source in its c
 | Rubbing | Coulomb's law. A rope around a bar: Euler, *Remarques sur l'effet du frottement dans l'équilibre*, Memoirs of the Berlin Academy, 1769: e^(rub·angle), for a rope made of links in the form that statics gives for each of its corners (`tests/touch.tcyr`) | 1.4 |
 | Contact | the plane at the nearest place, as for any two convex bodies; ours in its use here ([ADR 0014](adr/0014-contact-is-a-plane.md)) | 1.4 |
 | Where a point of a cloth looks | Thürmer and Wüthrich, *Computing Vertex Normals from Polygonal Facets*, Journal of Graphics Tools 3(1), 1998, as in katachi | 1.6 |
-| Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 | 2.1 |
+| Cloth on cloth: the two kinds of pairs, rubbing | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 | 2.1 |
+| One plane for each small step | Lewin, *Cloth Self Collision with Predictive Contacts*, GDC 2018 | 2.1 |
+| Each side and corner belongs to one face | Curtis, Tamstorf and Manocha, *Fast Collision Detection for Deformable Models using Representative-Triangles*, I3D 2008, as described by Lewin | 2.1 |
+| Where two parts are nearest | Ericson, *Real-Time Collision Detection*, 2005, 5.1.5 and 5.1.9 | 2.1 |
+| That nothing passes | ours: a direction that separates two parts at both ends of a small step ([ADR 0017](adr/0017-cloth-on-cloth.md)). Related: Chen and others, *Offset Geometric Contact*, SIGGRAPH 2025, and *Divide and Truncate*, SIGGRAPH 2026, of which only the slides were read | 2.1 |
+| The nearest place, in the tests | Frank and Wolfe, *An Algorithm for Quadratic Programming*, Naval Research Logistics Quarterly 3, 1956 | 2.1 |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |
 | Bending of a fabric, measured | ASTM D1388, the cantilever test | 3.2 |
 

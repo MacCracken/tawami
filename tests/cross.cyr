@@ -1,0 +1,270 @@
+# cross.cyr — counts where the threads of a world pierce its faces, and measures how near its parts come to each other.
+# A second program for what src/close.cyr promises: it compares everything with everything, and shares no code with it.
+
+# Six times the volume of the tetrahedron p, a, b, c: above 0 when p is on the side from which a, b, c go around
+# clockwise.
+fn volume(p: *f64, a: *f64, b: *f64, c: *f64): f64 {
+    var x: f64[3];
+    var y: f64[3];
+    var z: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        x[k] = a[k] - p[k];
+        y[k] = b[k] - p[k];
+        z[k] = c[k] - p[k];
+    }
+    var v: f64 = x[0] * (y[1] * z[2] - y[2] * z[1]) + x[1] * (y[2] * z[0] - y[0] * z[2]);
+    v = v + x[2] * (y[0] * z[1] - y[1] * z[0]);
+    return v;
+}
+
+# 1 when the line from p to q goes through the triangle a, b, c.
+fn pierces(p: *f64, q: *f64, a: *f64, b: *f64, c: *f64): i64 {
+    var from: f64 = volume(p, a, b, c);
+    var to: f64 = volume(q, a, b, c);
+    if ((from > 0.0) == (to > 0.0)) { return 0; }
+    # The line p-q runs around the three sides the same way.
+    var ab: f64 = volume(p, q, a, b);
+    var bc: f64 = volume(p, q, b, c);
+    var ca: f64 = volume(p, q, c, a);
+    return (ab > 0.0 && bc > 0.0 && ca > 0.0) || (ab < 0.0 && bc < 0.0 && ca < 0.0);
+}
+
+# 1 when the boxes around two groups of three places, widened by `far`, have nothing in common.
+fn far_apart(a: *f64, b: *f64, c: *f64, p: *f64, q: *f64, r: *f64, far: f64): i64 {
+    for (var k = 0; k < 3; k = k + 1) {
+        var low: f64 = a[k];
+        var high: f64 = a[k];
+        if (b[k] < low) { low = b[k]; }
+        if (c[k] < low) { low = c[k]; }
+        if (b[k] > high) { high = b[k]; }
+        if (c[k] > high) { high = c[k]; }
+        if (p[k] > high + far && q[k] > high + far && r[k] > high + far) { return 1; }
+        if (p[k] < low - far && q[k] < low - far && r[k] < low - far) { return 1; }
+    }
+    return 0;
+}
+
+# How many times a thread goes through a face that has none of its points.
+fn crossings(w: *TawamiWorld): i64 {
+    var many = 0;
+    var b: *TawamiBuf = _tawami_patches(w);
+    var row: *TawamiBuf = _tawami_place(w);
+    var f: *TawamiPatch = _tawami_as_patches(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        if (f.c >= 0) {
+            var p: *f64 = _tawami_row(row, f.a);
+            var q: *f64 = _tawami_row(row, f.b);
+            var r: *f64 = _tawami_row(row, f.c);
+            var t: *TawamiPatch = _tawami_as_patches(b.ptr);
+            for (var j = 0; j < b.len; j = j + 1) {
+                var joined = t.a == f.a || t.a == f.b || t.a == f.c || t.b == f.a || t.b == f.b || t.b == f.c;
+                if (t.c < 0 && joined == 0) {
+                    var u: *f64 = _tawami_row(row, t.a);
+                    var v: *f64 = _tawami_row(row, t.b);
+                    if (far_apart(p, q, r, u, v, v, 0.0) == 0) { many = many + pierces(u, v, p, q, r); }
+                }
+                t = t + 1;
+            }
+        }
+        f = f + 1;
+    }
+    return many;
+}
+
+# The distance from place p to the triangle a, b, c, or to the line a-b when c is b: the nearest of the places that it
+# finds by going down the slope of the squared distance over the triangle, corner by corner (Frank, Wolfe 1956, with
+# steps back). It takes its time, and needs no cases.
+fn away(p: *f64, a: *f64, b: *f64, c: *f64): f64 {
+    var u: f64[3];
+    u[0] = 1.0;
+    u[1] = 0.0;
+    u[2] = 0.0;
+    var d: f64[3];
+    for (var turn = 0; turn < 400; turn = turn + 1) {
+        for (var k = 0; k < 3; k = k + 1) { d[k] = u[0] * a[k] + u[1] * b[k] + u[2] * c[k] - p[k]; }
+        # The slope towards each corner: the lowest one to go to, and the highest one in use to leave.
+        var g: f64[3];
+        g[0] = 0.0;
+        g[1] = 0.0;
+        g[2] = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            g[0] = g[0] + d[k] * a[k];
+            g[1] = g[1] + d[k] * b[k];
+            g[2] = g[2] + d[k] * c[k];
+        }
+        var to = 0;
+        var from = -1;
+        for (var i = 0; i < 3; i = i + 1) {
+            if (g[i] < g[to]) { to = i; }
+            if (u[i] > 0.0 && (from < 0 || g[i] > g[from])) { from = i; }
+        }
+        if (!(g[from] - g[to] > 0.00000000000000001)) { break; }
+        var e: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = a[k];
+            var y: f64 = a[k];
+            if (to == 1) { x = b[k]; }
+            if (to == 2) { x = c[k]; }
+            if (from == 1) { y = b[k]; }
+            if (from == 2) { y = c[k]; }
+            e = e + (x - y) * (x - y);
+        }
+        if (!(e > 0.0)) { break; }
+        var step: f64 = (g[from] - g[to]) / e;
+        if (step > u[from]) { step = u[from]; }
+        u[to] = u[to] + step;
+        u[from] = u[from] - step;
+    }
+    for (var k = 0; k < 3; k = k + 1) { d[k] = u[0] * a[k] + u[1] * b[k] + u[2] * c[k] - p[k]; }
+    var r: f64 = f64_sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    return r;
+}
+
+# The least distance between a point of the world and a face or thread that hasn't got it, and that is not joined to it
+# by a thread, within `far`; or `far`.
+fn nearest(w: *TawamiWorld, far: f64): f64 {
+    var least: f64 = far;
+    var b: *TawamiBuf = _tawami_patches(w);
+    var row: *TawamiBuf = _tawami_place(w);
+    var f: *TawamiPatch = _tawami_as_patches(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c = f.c;
+        if (c < 0) { c = f.b; }
+        var p: *f64 = _tawami_row(row, f.a);
+        var q: *f64 = _tawami_row(row, f.b);
+        var r: *f64 = _tawami_row(row, c);
+        for (var j = 0; j < tawami_points(w); j = j + 1) {
+            if (j == f.a || j == f.b || j == c) { continue; }
+            var o: *f64 = _tawami_row(row, j);
+            if (far_apart(p, q, r, o, o, o, least) == 0) {
+                var x: f64 = away(o, p, q, r);
+                if (x < least) { least = x; }
+            }
+        }
+        f = f + 1;
+    }
+    return least;
+}
+
+# ── whether anything has passed through anything in a small step ───────────────────────────────────────────────────
+
+# Four places at the part t of their way from those in `row` with the numbers ids to those they have now: 12 f64s.
+fn midway(from: *TawamiBuf, to: *TawamiBuf, ids: *i64, t: f64, out: *f64) {
+    for (var i = 0; i < 4; i = i + 1) {
+        var p: *f64 = _tawami_row(from, ids[i]);
+        var q: *f64 = _tawami_row(to, ids[i]);
+        for (var k = 0; k < 3; k = k + 1) { out[3 * i + k] = p[k] + t * (q[k] - p[k]); }
+    }
+    return 0;
+}
+
+# 1 when the lines from place 0 to 1 and from 2 to 3 of the 12 f64s at `x`, which lie in one plane, have a place in
+# common. Their two crossing places are found from the longest direction of n = u × v.
+fn lines_meet(x: *f64): i64 {
+    var u: f64[3];
+    var v: f64[3];
+    var o: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        u[k] = x[3 + k] - x[k];
+        v[k] = x[9 + k] - x[6 + k];
+        o[k] = x[6 + k] - x[k];
+    }
+    var best = 0;
+    var most: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var n: f64 = f64_abs(u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3]);
+        if (n > most) {
+            most = n;
+            best = k;
+        }
+    }
+    if (!(most > 0.0)) { return 0; }
+    var i = (best + 1) % 3;
+    var j = (best + 2) % 3;
+    var all: f64 = u[i] * v[j] - u[j] * v[i];
+    var s: f64 = (o[i] * v[j] - o[j] * v[i]) / all;
+    var t: f64 = (o[i] * u[j] - o[j] * u[i]) / all;
+    if (!(s >= 0.0 && s <= 1.0 && t >= 0.0 && t <= 1.0)) { return 0; }
+    # Lines that are all but parallel have such places too, but they are not in one place.
+    var off: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) { off = off + f64_abs(o[k] + t * v[k] - s * u[k]); }
+    return off < 0.000000001;
+}
+
+# 1 when two threads (kind 1), or a point and a face (kind 0), go through each other while their four points go
+# straight from `from` to `to`. They do so where all four lie in one plane: the volume between them is 0 there. It is
+# a cubic function of time, which is looked at in 12 places; where its sign changes, the moment is found by halving.
+fn passes(from: *TawamiBuf, to: *TawamiBuf, ids: *i64, kind): i64 {
+    var x: f64[12];
+    midway(from, to, ids, 0.0, &x);
+    var last: f64 = volume(&x, &x + 24, &x + 48, &x + 72);
+    for (var i = 1; i <= 12; i = i + 1) {
+        midway(from, to, ids, f64_from(i) / 12.0, &x);
+        var now: f64 = volume(&x, &x + 24, &x + 48, &x + 72);
+        if ((now > 0.0) != (last > 0.0)) {
+            var low: f64 = f64_from(i - 1) / 12.0;
+            var high: f64 = f64_from(i) / 12.0;
+            for (var turn = 0; turn < 60; turn = turn + 1) {
+                var t: f64 = 0.5 * (low + high);
+                midway(from, to, ids, t, &x);
+                if ((volume(&x, &x + 24, &x + 48, &x + 72) > 0.0) == (last > 0.0)) { low = t; } else { high = t; }
+            }
+            midway(from, to, ids, low, &x);
+            if (kind == 1 && lines_meet(&x) == 1) { return 1; }
+            if (kind == 0 && away(&x, &x + 24, &x + 48, &x + 72) < 0.000000001) { return 1; }
+        }
+        last = now;
+    }
+    return 0;
+}
+
+# How many parts of the world have passed through each other on the way from `from`, a row of all points, to where
+# they are: threads through threads, and points through faces.
+fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
+    var many = 0;
+    var to: *TawamiBuf = _tawami_place(w);
+    var b: *TawamiBuf = _tawami_patches(w);
+    # How far a point has gone at most: no box has to be wider than that.
+    var far: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(from, i);
+        var q: *f64 = _tawami_row(to, i);
+        for (var k = 0; k < 3; k = k + 1) { if (f64_abs(p[k] - q[k]) > far) { far = f64_abs(p[k] - q[k]); } }
+    }
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var ids: i64[4];
+        var p: *f64 = _tawami_row(to, e.a);
+        var q: *f64 = _tawami_row(to, e.b);
+        if (e.c < 0) {
+            ids[0] = e.a;
+            ids[1] = e.b;
+            var f: *TawamiPatch = _tawami_as_patches(b.ptr);
+            for (var j = 0; j < i; j = j + 1) {
+                if (f.c < 0 && f.a != e.a && f.a != e.b && f.b != e.a && f.b != e.b) {
+                    ids[2] = f.a;
+                    ids[3] = f.b;
+                    var r: *f64 = _tawami_row(to, f.b);
+                    if (far_apart(p, q, q, _tawami_row(to, f.a), r, r, 2.0 * far) == 0) {
+                        many = many + passes(from, to, &ids, 1);
+                    }
+                }
+                f = f + 1;
+            }
+        } else {
+            ids[1] = e.a;
+            ids[2] = e.b;
+            ids[3] = e.c;
+            for (var j = 0; j < tawami_points(w); j = j + 1) {
+                if (j == e.a || j == e.b || j == e.c) { continue; }
+                ids[0] = j;
+                var o: *f64 = _tawami_row(to, j);
+                if (far_apart(p, q, _tawami_row(to, e.c), o, o, o, 2.0 * far) == 0) {
+                    many = many + passes(from, to, &ids, 0);
+                }
+            }
+        }
+        e = e + 1;
+    }
+    return many;
+}

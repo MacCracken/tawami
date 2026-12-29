@@ -17,3 +17,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [007](007-wrinkles-need-short-steps-to-rest.md) | Wrinkles come to rest only when the small steps are short enough | settling a cloth |
 | [008](008-between-two-bodies.md) | Between two bodies | contact with more than one body, and later of a cloth with itself |
 | [009](009-what-makes-contact-tremble.md) | What makes contact tremble | the order of a small step, and every contact |
+| [010](010-rubbing-needs-a-memory.md) | Rubbing needs a memory, and a hair is always brought out with a force | every contact, and what `tawami_unrest` says |
