@@ -63,14 +63,22 @@ suites() { # suites <name> [flags...]: every suite at the same time, each with a
 part_elf() { suites elf; }
 part_bounds() { suites bounds --bounds; }
 part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else echo "SKIPPED: no qemu-aarch64"; fi; }
+# Where Wine's server is. Many systems keep it outside of the PATH: Ubuntu 24.04 as /usr/lib/wine/wineserver64, and 26.04 in
+# /usr/lib/x86_64-linux-gnu/wine.
+server_of_wine() {
+    command -v wineserver || find /usr/lib /usr/lib64 /usr/libexec /opt -name 'wineserver*' -type f -perm -u+x 2> /dev/null | sort | head -1
+}
 part_pe() {
     if ! have wine; then echo "SKIPPED: no wine"; return; fi
-    # A Wine of its own, with a server that stays until the part ends (katachi's gate says why).
-    export WINEPREFIX="$PWD/$OUT/wine"
-    [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wineboot -i > /dev/null 2>&1; }
-    wineserver -w
-    wineserver -p
-    trap 'wineserver -k' EXIT
+    # A Wine of its own, with a server that stays until the part ends (katachi's gate says why). Without one, a suite that
+    # starts while the server is leaving ends at once, and says nothing.
+    WINESERVER=$(server_of_wine)
+    [ -n "$WINESERVER" ] || bad "there is a wine, but no wineserver was found"
+    export WINESERVER WINEPREFIX="$PWD/$OUT/wine"
+    [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wine wineboot -i > /dev/null 2>&1; }
+    "$WINESERVER" -w
+    "$WINESERVER" -p || bad "$WINESERVER doesn't stay"
+    trap '"$WINESERVER" -k' EXIT
     suites pe --win
 }
 part_fuzz() {
