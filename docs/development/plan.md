@@ -97,7 +97,7 @@ one that lost it: then the middle frame of the run with 8 took 71 ms in place of
 | A second calculation to compare with | hisab's sparse matrices (`csr_*`) and solvers (`solve_gmres_checked`, `solve_bicgstab_checked`, conjugate gradients) | not used: too slow for a cloth ([ADR 0013](../adr/0013-a-solver-of-its-own.md)). The tests have a full system, and D12 a direct solver |
 | Angles, logarithms | ganita, correctly rounded | outside the inner loop |
 | Stiffness of a solid from its two moduli, stretching of rubber | dravya `dravya_shear_modulus`, `dravya_lame_lambda`, `dravya_neo_hookean_*` | M4 |
-| Filling a shape with tetrahedra | — | hisab has triangles only (`delaunay_2d`). M4 lays a lattice of tetrahedra over the shape and needs no more |
+| Filling a shape | — | nothing is needed: M4 lays a lattice of cubes over the shape ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)) |
 
 ---
 
@@ -143,7 +143,7 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M1 A cloth** | stretch along both threads, shear, bending; rope; points held fast; ball, box, disc, capsule and floor; contact between the points as well; into a katachi model | the tape, a hanging chain and a strip that bends under its own weight are within the stated mistakes at the stated distance of points, the resting place is found without contact, and the stool wears a cloth without its edge showing |
 | **M2 Cloth on cloth** | thickness, rubbing, no passing through itself | a cloth dropped in a heap has no crossing triangles, counted by a second program; the cloth on the stool rests with no force that rubbing doesn't hold |
 | **M3 Real fabrics, in real time** | six fabrics or more with sources; wind; threads; sleep when nothing moves | 1,024 points with 20 small steps take 4 ms or less on eight cores, with the same bits as on one |
-| **M4 Soft solids** | a lattice of tetrahedra in any closed shape, rubber's law, dravya's numbers | a rubber block pressed together, and one that hangs, agree with their formulas; the shape's surface follows |
+| **M4 Soft solids** | a lattice of cubes in any closed shape (tetrahedra in the first plan, [ADR 0028](../adr/0028-cubes-not-tetrahedra.md)), rubber's law, dravya's numbers | a rubber block pressed together, and one that hangs, agree with their formulas; the shape's surface follows |
 | **M5 Dents and tears** | what stays bent, and what parts, at dravya's limits | a steel strip bent too far springs back as far as the formula says; a cloth tears where it is pulled hardest |
 | **M6 Grains and snow** | pravash's part (§5), and grains that meet cloth and solids | dry sand poured out rests at the angle its friction gives, in 3D; a cloth carries a heap of it |
 | **M7 In the engine** | after kiran's port: a component, impetus's bodies pushed back, soorat draws a mesh that changes, garjan hears it; clothes on a figure of ayatsuri | a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops |
@@ -161,6 +161,7 @@ Run on 2026-12-28 with cyrius 6.7.24, on a Ryzen 7 5800H that had much other wor
 | P2 | Does the mistake also shrink with the square of the steps for bending and for a cloth in two directions? | **Yes, but only once there are enough steps, and how many that is depends on how fine the cloth is** (§1.3) |
 | P3 | Which published measurements of fabrics may be used, and in which units? | **Settled on 2026-12-29 by the maintainer**: the nine woven fabrics of Petrak and others, CC BY 4.0 ([ADR 0025](../adr/0025-each-number-from-the-right-instrument.md)). Wang, O'Brien and Ramamoorthi measured ten, but no terms of use were found. The data of *Fabric 101* are under CC BY-NC, which doesn't go with the GPL |
 | P4 | How much slower is pravash's sand in 3D? | **About 2 to 3.5 times**: 3.8 to 7.0 µs for a grain and step in the trial, against 2 µs on pravash's record in 2D. A heap of 1,728 grains spreads as sand does. The angle at which it rests was not measured |
+| P5 | Which lattice answers as a solid does? (2026-12-29, before phase 4.1) | **Cubes, not tetrahedra.** A bar of rubber that is two cubes thick bends within 1 % and twists within 2 %. With tetrahedra it is 1.3 to 88 times too stiff ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)) |
 
 **More fabrics, if somebody asks for them:** [Polymers 17(15), 2025, 2013](https://doi.org/10.3390/polym17152013), CC BY as well, has one more, a twill of cotton and polyester, by KES-F.
 

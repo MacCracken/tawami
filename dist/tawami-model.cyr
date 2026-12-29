@@ -41,6 +41,8 @@ enum TawamiErrorCode {
     TAWAMI_ERR_CLOTH = 12;           # no cloth begins at this point
     TAWAMI_ERR_LAYER = 13;           # a thickness for a model, or the size of a texture, out of range
     TAWAMI_ERR_FOLD = 14;            # a cloth whose folds are too tight for such a thickness
+    TAWAMI_ERR_SHAPE = 15;           # a shape that isn't closed, looks inward or goes through itself, or a bad number
+    TAWAMI_ERR_SOLID = 16;           # no solid begins at this point
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -63,6 +65,10 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_CLOTH) { return "no cloth begins at this point"; }
     if (code == TAWAMI_ERR_LAYER) { return "the thickness of a layer or the size of a texture is out of range"; }
     if (code == TAWAMI_ERR_FOLD) { return "a fold of the cloth is too tight for this thickness"; }
+    if (code == TAWAMI_ERR_SHAPE) {
+        return "a shape is not closed, looks inward, goes through itself, or has a number out of range";
+    }
+    if (code == TAWAMI_ERR_SOLID) { return "no solid begins at this point"; }
     return "unknown error";
 }
 
@@ -175,6 +181,7 @@ struct TawamiWorld {
     place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
     bends: TawamiBuf; twists: TawamiBuf;
     cloths: TawamiBuf;                               # src/cloth.cyr
+    solids: TawamiBuf; cubes: TawamiBuf; spots: TawamiBuf;                      # src/solid.cyr
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
@@ -271,6 +278,12 @@ fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
 #inline
 fn _tawami_cloths(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, cloths); }
+#inline
+fn _tawami_solids(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, solids); }
+#inline
+fn _tawami_cubes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, cubes); }
+#inline
+fn _tawami_spots(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, spots); }
 #inline
 fn _tawami_bodies(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bodies); }
 #inline
@@ -398,6 +411,9 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_bends(w));
     _tawami_buf_drop(_tawami_twists(w));
     _tawami_buf_drop(_tawami_cloths(w));
+    _tawami_buf_drop(_tawami_solids(w));
+    _tawami_buf_drop(_tawami_cubes(w));
+    _tawami_buf_drop(_tawami_spots(w));
     _tawami_buf_drop(_tawami_bodies(w));
     _tawami_buf_drop(_tawami_touches(w));
     _tawami_buf_drop(_tawami_patches(w));
@@ -12491,6 +12507,711 @@ fn tawami_fabric_text(which): cstring {
     return "no such fabric";
 }
 
+# --- solid.cyr ---
+
+# solid.cyr — soft solids: a lattice of cubes in any closed shape, and the shape's surface, which goes along with it.
+#
+# A solid is a lattice of points, eight for each cube, and the points move. The shape's surface has corners of its own,
+# as many as it needs to look right. Each lies somewhere in a cube, and is always at the same part of the way between
+# the cube's eight points, wherever these go.
+#
+# A shape isn't made of cubes, so its surface runs through some of them. Such a cube counts with the part of it that is
+# filled: that has a volume, a middle, and moments, and they are worked out exactly (ADR 0028). So the mass and its
+# middle are the shape's own, whatever the size of the cubes.
+#
+# What holds the points together comes with rubber's law, in src/rubber.cyr.
+
+# A closed surface of triangles. places: 3 f64s for each of its `corners`, in metres. faces: 3 numbers of corners for
+# each of its `triangles`, counter-clockwise as seen from outside. Corners at the same place count as one, so a shape
+# may have some of them several times, as a drawing needs it.
+struct TawamiShape { places: *f64; corners; faces: *i64; triangles; }
+
+# A solid. first, points: the points of its lattice. cube, cubes, spot, spots: which cubes, and which corners of the
+# shape, are its own. long, high, deep: the sides of its cubes, in metres. volume: of all that is filled.
+struct TawamiSolid { first; points; cube; cubes; spot; spots; long: f64; high: f64; deep: f64; volume: f64; }
+
+# A cube of a lattice. In its own measure it goes from -1 to 1 along each side.
+# - a to h: its points. Point number i, from 0, is at 1 in x when i has bit 0, in y with bit 1, and in z with bit 2.
+# - part: how much of it is filled, up to 1.0. x, y, z: the middle of that. yz, zx, xy: the means of these products
+#   there. With those one has the mean of anything that goes in proportion within the cube.
+# - xx, yy, zz: how far what is filled spreads around its middle, squared, along each side: 1 for a full cube.
+# - solid: the number of its solid.
+struct TawamiCube {
+    a; b; c; d; e; f; g; h;
+    part: f64; x: f64; y: f64; z: f64;
+    yz: f64; zx: f64; xy: f64; solid;
+    xx: f64; yy: f64; zz: f64; spare;
+}
+
+# Where a corner of the shape lies: in which cube, and where there, from -1 to 1.
+struct TawamiSpot { cube; x: f64; y: f64; z: f64; }
+
+# While a lattice is being laid. nx, ny, nz: how many cubes there may be along each side. corner: where they begin.
+# cells: 11 sums for each (_TAWAMI_CELL). above: 6 sums for each, and for one more layer, of what lies over the cubes
+# below. mass, number: of each point. cube: which cube it became, or -1.
+struct TawamiLaying {
+    nx; ny; nz;
+    x: f64; y: f64; z: f64; long: f64; high: f64; deep: f64;
+    cells: *f64; above: *f64; mass: *f64; number: *i64; cube: *i64;
+}
+
+# The sums over what is filled of a cube, in its own measure: of 1, x, y, z, x·y, y·z, z·x, x·y·z, x², y² and z².
+const _TAWAMI_CELL = 11;
+# The sums over a piece of its floor: of 1, x, y, x·y, x² and y².
+const _TAWAMI_FLOOR_SUMS = 6;
+
+# The most cubes that a shape may have around it.
+const _TAWAMI_CUBES_MOST = 1000000;
+
+#inline
+fn _tawami_as_solids(p): *TawamiSolid { return p; }
+#inline
+fn _tawami_as_cubes(p): *TawamiCube { return p; }
+#inline
+fn _tawami_as_spots(p): *TawamiSpot { return p; }
+
+# The solid whose first point is `first`, or 0.
+#must_use
+fn _tawami_solid_of(w: *TawamiWorld, first): *TawamiSolid {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var s: *TawamiSolid = _tawami_as_solids(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        if (s.first == first) { return s; }
+        s = s + 1;
+    }
+    return 0;
+}
+
+# ── is a shape closed? ──────────────────────────────────────────────────────────────────────────────────────────────
+
+# A number that depends on every bit of a, b and c, for a table with `size` places, a power of two.
+fn _tawami_place_of(a, b, c, size): i64 {
+    var x = a * 0x9E3779B97F4A7C15;
+    x = (x ^ (x >> 29)) + b;
+    x = x * 0xBF58476D1CE4E5B9;
+    x = (x ^ (x >> 32)) + c;
+    x = x * 0x94D049BB133111EB;
+    return (x ^ (x >> 31)) & (size - 1);
+}
+
+# For each corner of a shape, the first one at the same place, into `same`. table: `size` words, all -1.
+fn _tawami_weld(s: *TawamiShape, same: *i64, table: *i64, size): i64 {
+    for (var i = 0; i < s.corners; i = i + 1) {
+        var p: *f64 = s.places + 3 * i;
+        var x: f64 = p[0] + 0.0;                     # so that -0.0 has the bits of 0.0
+        var y: f64 = p[1] + 0.0;
+        var z: f64 = p[2] + 0.0;
+        var at = _tawami_place_of(load64(&x), load64(&y), load64(&z), size);
+        while (table[at] >= 0) {
+            var q: *f64 = s.places + 3 * table[at];
+            if (q[0] == x && q[1] == y && q[2] == z) { break; }
+            at = (at + 1) & (size - 1);
+        }
+        if (table[at] < 0) { table[at] = i; }
+        same[i] = table[at];
+    }
+    return 0;
+}
+
+# 1 when a shape is closed and all its triangles look out, or all in: along each edge as many go one way as the other.
+# 0 when it isn't, and -1 when memory is refused.
+#must_use
+fn _tawami_shape_closed(s: *TawamiShape): i64 {
+    var size = 16;
+    while (size < 6 * s.triangles || size < 2 * s.corners) { size = 2 * size; }
+    var desk: *i64 = _tawami_i64s(fl_alloc(8 * (3 * size + s.corners)));
+    if (desk == 0) { return -1; }
+    var from: *i64 = desk;                           # for each edge the corner with the lower number, and the other
+    var to: *i64 = desk + size;
+    var more: *i64 = desk + 2 * size;                # how many more go this way than back
+    var same: *i64 = desk + 3 * size;
+    for (var i = 0; i < size; i = i + 1) { from[i] = -1; }
+    _tawami_weld(s, same, from, size);
+    for (var i = 0; i < size; i = i + 1) {
+        from[i] = -1;
+        more[i] = 0;
+    }
+    for (var i = 0; i < 3 * s.triangles; i = i + 1) {
+        var a = same[s.faces[i]];
+        var b = same[s.faces[i - i % 3 + (i + 1) % 3]];
+        if (a == b) { continue; }
+        var way = 1;
+        if (a > b) {
+            var other = a;
+            a = b;
+            b = other;
+            way = -1;
+        }
+        var at = _tawami_place_of(a, b, 0, size);
+        while (from[at] >= 0 && (from[at] != a || to[at] != b)) { at = (at + 1) & (size - 1); }
+        from[at] = a;
+        to[at] = b;
+        more[at] = more[at] + way;
+    }
+    var closed = 1;
+    for (var i = 0; i < size; i = i + 1) { if (more[i] != 0) { closed = 0; } }
+    fl_free(desk);
+    return closed;
+}
+
+# ── how much of each cube is filled ─────────────────────────────────────────────────────────────────────────────────
+#
+# A place is inside when, from there straight up in z, one goes out once more than in. So each triangle counts for all
+# that lies below it: as much more, when it looks up, as less, when it looks down. Triangles are cut along the sides of
+# the cubes. A piece in a cube counts for what is below it there, and for the whole height of all cubes further down.
+# What has to be summed are polynomials, and a rule with six places in a triangle does that exactly (Dunavant 1985).
+
+# Cuts a polygon, `n` places of 3 f64s at `from`, along the plane where coordinate `axis` is `at`. What is on the side
+# below it (side = 1.0) or above it (-1.0) goes to `to`: how many places that has.
+fn _tawami_clip(from: *f64, n, axis, at: f64, side: f64, to: *f64): i64 {
+    var many = 0;
+    for (var i = 0; i < n; i = i + 1) {
+        var a: *f64 = from + 3 * i;
+        var b: *f64 = from + 3 * ((i + 1) % n);
+        var da: f64 = side * (a[axis] - at);
+        var db: f64 = side * (b[axis] - at);
+        if (da <= 0.0) {
+            for (var k = 0; k < 3; k = k + 1) { to[3 * many + k] = a[k]; }
+            many = many + 1;
+        }
+        if ((da < 0.0 && db > 0.0) || (da > 0.0 && db < 0.0)) {
+            var t: f64 = da / (da - db);
+            for (var k = 0; k < 3; k = k + 1) { to[3 * many + k] = a[k] + t * (b[k] - a[k]); }
+            to[3 * many + axis] = at;
+            many = many + 1;
+        }
+    }
+    return many;
+}
+
+# Adds a piece of a triangle, `n` places at `p` in a cube's own measure, to the sums `above`, and to those of the cube
+# at `cell`, unless that is 0.
+fn _tawami_add_piece(p: *f64, n, cell: *f64, above: *f64): i64 {
+    for (var i = 1; i + 1 < n; i = i + 1) {
+        var a: *f64 = p + 3 * i;
+        var b: *f64 = a + 3;
+        var area: f64 = 0.5 * ((a[0] - p[0]) * (b[1] - p[1]) - (b[0] - p[0]) * (a[1] - p[1]));
+        if (area == 0.0) { continue; }
+        for (var k = 0; k < 6; k = k + 1) {
+            var g: f64 = 0.4459484909159649;
+            var t: f64 = area * 0.22338158967801147;
+            if (k > 2) {
+                g = 0.09157621350977074;
+                t = area * 0.10995174365532187;
+            }
+            var u: f64 = g;                          # how much of p, a and b
+            var v: f64 = g;
+            if (k % 3 == 0) { u = 1.0 - 2.0 * g; }
+            if (k % 3 == 1) { v = 1.0 - 2.0 * g; }
+            var r: f64 = 1.0 - u - v;
+            var x: f64 = u * p[0] + v * a[0] + r * b[0];
+            var y: f64 = u * p[1] + v * a[1] + r * b[1];
+            var z: f64 = u * p[2] + v * a[2] + r * b[2];
+            above[0] = above[0] + t;
+            above[1] = above[1] + t * x;
+            above[2] = above[2] + t * y;
+            above[3] = above[3] + t * x * y;
+            above[4] = above[4] + t * x * x;
+            above[5] = above[5] + t * y * y;
+            if (cell == 0) { continue; }
+            var up: f64 = t * (z + 1.0);             # the sum of 1 from the floor up to here, and that of z
+            var high: f64 = 0.5 * t * (z * z - 1.0);
+            cell[0] = cell[0] + up;
+            cell[1] = cell[1] + up * x;
+            cell[2] = cell[2] + up * y;
+            cell[3] = cell[3] + high;
+            cell[4] = cell[4] + up * x * y;
+            cell[5] = cell[5] + high * y;
+            cell[6] = cell[6] + high * x;
+            cell[7] = cell[7] + high * x * y;
+            cell[8] = cell[8] + up * x * x;
+            cell[9] = cell[9] + up * y * y;
+            cell[10] = cell[10] + t * (z * z * z + 1.0) / 3.0;
+        }
+    }
+    return 0;
+}
+
+# The first and the last cube that a polygon reaches along `axis`, of `n`, into the two words at `out`. Where it lies in
+# the side between two cubes, it is in the upper one alone.
+fn _tawami_reaches(p: *f64, many, axis, n, out: *i64): i64 {
+    var low: f64 = p[axis];
+    var high: f64 = low;
+    for (var i = 1; i < many; i = i + 1) {
+        low = _tawami_less(low, p[3 * i + axis]);
+        high = _tawami_more(high, p[3 * i + axis]);
+    }
+    var from = f64_to(_tawami_more(low, 0.0));
+    var to = f64_to(_tawami_more(high, 0.0));
+    if (f64_from(to) == high && to > from) { to = to - 1; }
+    if (from > n - 1) { from = n - 1; }
+    if (to > n - 1) { to = n - 1; }
+    out[0] = from;
+    out[1] = to;
+    return 0;
+}
+
+# Cuts one triangle, whose corners are at `p` in cubes from the corner of the lattice on, and adds its pieces.
+fn _tawami_add_triangle(l: *TawamiLaying, p: *f64): i64 {
+    var cut: f64[36];                                # a triangle that six planes have cut has nine corners at most
+    var strip: f64[36];
+    var post: f64[36];
+    var piece: f64[36];
+    var is: i64[2];
+    var js: i64[2];
+    var ks: i64[2];
+    _tawami_reaches(p, 3, 0, l.nx, &is);
+    for (var i = is[0]; i <= is[1]; i = i + 1) {
+        var n = _tawami_clip(p, 3, 0, f64_from(i), -1.0, &cut);
+        n = _tawami_clip(&cut, n, 0, f64_from(i + 1), 1.0, &strip);
+        if (n < 3) { continue; }
+        _tawami_reaches(&strip, n, 1, l.ny, &js);
+        for (var j = js[0]; j <= js[1]; j = j + 1) {
+            var m = _tawami_clip(&strip, n, 1, f64_from(j), -1.0, &cut);
+            m = _tawami_clip(&cut, m, 1, f64_from(j + 1), 1.0, &post);
+            if (m < 3) { continue; }
+            _tawami_reaches(&post, m, 2, l.nz + 1, &ks);
+            for (var k = ks[0]; k <= ks[1]; k = k + 1) {
+                var c = _tawami_clip(&post, m, 2, f64_from(k), -1.0, &cut);
+                c = _tawami_clip(&cut, c, 2, f64_from(k + 1), 1.0, &piece);
+                if (c < 3) { continue; }
+                for (var q = 0; q < c; q = q + 1) {
+                    piece[3 * q] = 2.0 * (piece[3 * q] - f64_from(i)) - 1.0;
+                    piece[3 * q + 1] = 2.0 * (piece[3 * q + 1] - f64_from(j)) - 1.0;
+                    piece[3 * q + 2] = 2.0 * (piece[3 * q + 2] - f64_from(k)) - 1.0;
+                }
+                var post_at = i * l.ny + j;
+                var cell: *f64 = 0;
+                if (k < l.nz) { cell = l.cells + _TAWAMI_CELL * (post_at * l.nz + k); }
+                _tawami_add_piece(&piece, c, cell, l.above + _TAWAMI_FLOOR_SUMS * (post_at * (l.nz + 1) + k));
+            }
+        }
+    }
+    return 0;
+}
+
+# Once all triangles are in: adds to each cube what lies above it. What is full is made exactly so, and what is empty
+# exactly 0. How many cubes have something in them, or -1 when one is filled more than once or less than not at all:
+# then the shape goes through itself, or looks in.
+fn _tawami_fill_down(l: *TawamiLaying): i64 {
+    var many = 0;
+    for (var post = 0; post < l.nx * l.ny; post = post + 1) {
+        var run: f64[_TAWAMI_FLOOR_SUMS];
+        for (var q = 0; q < _TAWAMI_FLOOR_SUMS; q = q + 1) { run[q] = 0.0; }
+        for (var k = l.nz - 1; k >= 0; k = k - 1) {
+            var above: *f64 = l.above + _TAWAMI_FLOOR_SUMS * (post * (l.nz + 1) + k + 1);
+            for (var q = 0; q < _TAWAMI_FLOOR_SUMS; q = q + 1) { run[q] = run[q] + above[q]; }
+            var c: *f64 = l.cells + _TAWAMI_CELL * (post * l.nz + k);
+            c[0] = c[0] + 2.0 * run[0];
+            c[1] = c[1] + 2.0 * run[1];
+            c[2] = c[2] + 2.0 * run[2];
+            c[4] = c[4] + 2.0 * run[3];
+            c[8] = c[8] + 2.0 * run[4];
+            c[9] = c[9] + 2.0 * run[5];
+            c[10] = c[10] + 2.0 * run[0] / 3.0;
+            if (!(c[0] >= -0.00001 && c[0] <= 8.00001)) { return -1; }
+            var full = c[0] > 7.99999999;
+            var empty = c[0] < 0.00000001;
+            if (full == 1 || empty == 1) { for (var q = 0; q < _TAWAMI_CELL; q = q + 1) { c[q] = 0.0; } }
+            if (full == 1) {
+                c[0] = 8.0;
+                c[8] = 8.0 / 3.0;
+                c[9] = 8.0 / 3.0;
+                c[10] = 8.0 / 3.0;
+            }
+            many = many + (empty == 0);
+        }
+    }
+    return many;
+}
+
+# ── the lattice ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# 1 or -1: on which side of a cube its point `i` is, along `axis`.
+#inline
+fn _tawami_side_of(i, axis): f64 { return f64_from(2 * ((i >> axis) & 1) - 1); }
+
+# How much of a cube's point `i` there is at (x, y, z) in it: 1 at that point itself, 0 at the others, and in proportion
+# between them along each side.
+#must_use
+fn _tawami_share(i, x: f64, y: f64, z: f64): f64 {
+    var a: f64 = 1.0 + _tawami_side_of(i, 0) * x;
+    var b: f64 = 1.0 + _tawami_side_of(i, 1) * y;
+    var c: f64 = 1.0 + _tawami_side_of(i, 2) * z;
+    return 0.125 * a * b * c;
+}
+
+# The number of point `i` of cube (x, y, z) among all that the lattice may have.
+#inline
+fn _tawami_knot(l: *TawamiLaying, x, y, z, i): i64 {
+    return ((x + (i & 1)) * (l.ny + 1) + y + ((i >> 1) & 1)) * (l.nz + 1) + z + ((i >> 2) & 1);
+}
+
+# Gives each point its share of the mass of what is filled of the cubes around it: how many points have any.
+# So all of them together have the mass of the shape, and its middle where the shape has it.
+fn _tawami_weigh(l: *TawamiLaying, density: f64): i64 {
+    var much: f64 = density * l.long * l.high * l.deep / 64.0;
+    for (var x = 0; x < l.nx; x = x + 1) {
+        for (var y = 0; y < l.ny; y = y + 1) {
+            for (var z = 0; z < l.nz; z = z + 1) {
+                var c: *f64 = l.cells + _TAWAMI_CELL * ((x * l.ny + y) * l.nz + z);
+                if (c[0] == 0.0) { continue; }
+                for (var i = 0; i < 8; i = i + 1) {
+                    var r: f64 = _tawami_side_of(i, 0);
+                    var s: f64 = _tawami_side_of(i, 1);
+                    var t: f64 = _tawami_side_of(i, 2);
+                    var sum: f64 = c[0] + r * c[1] + s * c[2] + t * c[3];
+                    sum = sum + r * s * c[4] + s * t * c[5] + t * r * c[6] + r * s * t * c[7];
+                    var at = _tawami_knot(l, x, y, z, i);
+                    l.mass[at] = l.mass[at] + much * _tawami_more(sum, 0.0);
+                    l.number[at] = 0;
+                }
+            }
+        }
+    }
+    var many = 0;
+    for (var i = 0; i < (l.nx + 1) * (l.ny + 1) * (l.nz + 1); i = i + 1) { many = many + (l.number[i] == 0); }
+    return many;
+}
+
+# Adds the points, in rows along z, and the cubes. There is room for them.
+fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying): i64 {
+    var at = 0;
+    for (var x = 0; x <= l.nx; x = x + 1) {
+        for (var y = 0; y <= l.ny; y = y + 1) {
+            for (var z = 0; z <= l.nz; z = z + 1) {
+                if (l.number[at] == 0) {
+                    var a: f64 = l.x + f64_from(x) * l.long;
+                    var b: f64 = l.y + f64_from(y) * l.high;
+                    var c: f64 = l.z + f64_from(z) * l.deep;
+                    # At a cube that is hardly filled a point may weigh less than any may.
+                    var id = tawami_point(w, a, b, c, _tawami_more(l.mass[at], 0.000000000001));
+                    if (id < 0) { return 0; }
+                    l.number[at] = id;
+                    var r: *TawamiFour = _tawami_row(_tawami_woven_row(w), id);
+                    r.x = a;
+                    r.y = b;
+                    r.z = c;
+                }
+                at = at + 1;
+            }
+        }
+    }
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    for (var x = 0; x < l.nx; x = x + 1) {
+        for (var y = 0; y < l.ny; y = y + 1) {
+            for (var z = 0; z < l.nz; z = z + 1) {
+                at = (x * l.ny + y) * l.nz + z;
+                l.cube[at] = -1;
+                var c: *f64 = l.cells + _TAWAMI_CELL * at;
+                if (c[0] == 0.0) { continue; }
+                l.cube[at] = cubes.len;
+                var to = _tawami_buf_add(cubes, 1, sizeof(TawamiCube));
+                if (to == 0) { return 0; }
+                for (var i = 0; i < 8; i = i + 1) { store64(to + 8 * i, l.number[_tawami_knot(l, x, y, z, i)]); }
+                var q: *TawamiCube = _tawami_as_cubes(to);
+                q.part = c[0] / 8.0;
+                q.x = c[1] / c[0];
+                q.y = c[2] / c[0];
+                q.z = c[3] / c[0];
+                q.xy = c[4] / c[0];
+                q.yz = c[5] / c[0];
+                q.zx = c[6] / c[0];
+                q.solid = solids.len;
+                q.xx = 0.375 * _tawami_more(c[8] - c[1] * q.x, 0.0);
+                q.yy = 0.375 * _tawami_more(c[9] - c[2] * q.y, 0.0);
+                q.zz = 0.375 * _tawami_more(c[10] - c[3] * q.z, 0.0);
+            }
+        }
+    }
+    return 1;
+}
+
+# Finds the cube in which a place lies, `p` in cubes from the corner of the lattice on, and where there, into `out`.
+# On a side between two cubes, or where the cube is empty, because the shape only touches it: the one nearby that is
+# filled most, and then the place may lie a little beside it. 1, or 0 when there is none.
+fn _tawami_find_spot(w: *TawamiWorld, l: *TawamiLaying, p: *f64, out: *TawamiSpot): i64 {
+    var n: i64[3];
+    n[0] = l.nx;
+    n[1] = l.ny;
+    n[2] = l.nz;
+    var far: f64 = 0.000000001;
+    while (far < 3.0) {
+        var from: i64[3];
+        var to: i64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            from[k] = f64_to(_tawami_more(p[k] - far, 0.0));
+            to[k] = f64_to(p[k] + far);
+            if (from[k] > n[k] - 1) { from[k] = n[k] - 1; }
+            if (to[k] > n[k] - 1) { to[k] = n[k] - 1; }
+        }
+        var best: f64 = 0.0;
+        for (var x = from[0]; x <= to[0]; x = x + 1) {
+            for (var y = from[1]; y <= to[1]; y = y + 1) {
+                for (var z = from[2]; z <= to[2]; z = z + 1) {
+                    var id = l.cube[(x * l.ny + y) * l.nz + z];
+                    if (id < 0) { continue; }
+                    var b: *TawamiBuf = _tawami_cubes(w);
+                    var c: *TawamiCube = _tawami_as_cubes(b.ptr) + id;
+                    if (c.part > best) {
+                        best = c.part;
+                        out.cube = id;
+                        out.x = 2.0 * (p[0] - f64_from(x)) - 1.0;
+                        out.y = 2.0 * (p[1] - f64_from(y)) - 1.0;
+                        out.z = 2.0 * (p[2] - f64_from(z)) - 1.0;
+                    }
+                }
+            }
+        }
+        if (best > 0.0) { return 1; }
+        far = far + 1.0;
+    }
+    return 0;
+}
+
+# How many cubes of about `size` fit along `far` metres: at least 1, or 0 when there are too many.
+fn _tawami_how_many(far: f64, size: f64): i64 {
+    var n: f64 = far / size - 0.000000001;
+    if (!(n <= 1000.0)) { return 0; }
+    if (n <= 1.0) { return 1; }
+    var whole = f64_to(n);
+    return whole + (f64_from(whole) < n);
+}
+
+# 1 when a shape has numbers that can be used: places that are some, and faces between corners that there are.
+fn _tawami_shape_fits(s: *TawamiShape): i64 {
+    if (s.places == 0 || s.faces == 0 || s.corners < 4 || s.triangles < 4) { return 0; }
+    if (s.corners > 100000000 || s.triangles > 100000000) { return 0; }
+    for (var i = 0; i < s.corners; i = i + 1) {
+        var p: *f64 = s.places + 3 * i;
+        if (_tawami_near(p[0], p[1], p[2]) == 0) { return 0; }
+    }
+    for (var i = 0; i < 3 * s.triangles; i = i + 1) {
+        if (s.faces[i] < 0 || s.faces[i] >= s.corners) { return 0; }
+    }
+    return 1;
+}
+
+# Adds a soft solid of the shape `s`, where that is, at rest: the number of its first point, or -1. size: about how
+# long the sides of its cubes are, in metres; they become a little shorter, so that whole ones fit the shape. density:
+# its mass, in kg for a cubic metre. The shape isn't needed afterwards.
+#
+# The shape has to be closed, with its triangles counter-clockwise as seen from outside, and may not go through itself
+# (TAWAMI_ERR_SHAPE). There may be up to a million cubes in the box around it, and 1000 along each side
+# (TAWAMI_ERR_COUNT). A shape is best laid with its long sides along x, y and z, as the cubes are, and then put where it
+# belongs with tawami_solid_put.
+fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, density: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (_tawami_plain(size) == 0 || _tawami_plain(density) == 0 || _tawami_shape_fits(s) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_SHAPE);
+        return -1;
+    }
+    var closed = _tawami_shape_closed(s);
+    if (closed != 1) {
+        if (closed == 0) { _tawami_fail(w, TAWAMI_ERR_SHAPE); } else { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        return -1;
+    }
+    var low: f64[3];
+    var high: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        low[k] = s.places[k];
+        high[k] = low[k];
+        for (var i = 1; i < s.corners; i = i + 1) {
+            low[k] = _tawami_less(low[k], s.places[3 * i + k]);
+            high[k] = _tawami_more(high[k], s.places[3 * i + k]);
+        }
+        if (!(high[k] > low[k])) { _tawami_fail(w, TAWAMI_ERR_SHAPE); return -1; }
+    }
+    var l: TawamiLaying;
+    l.nx = _tawami_how_many(high[0] - low[0], size);
+    l.ny = _tawami_how_many(high[1] - low[1], size);
+    l.nz = _tawami_how_many(high[2] - low[2], size);
+    var cells = l.nx * l.ny * l.nz;
+    if (cells == 0 || cells > _TAWAMI_CUBES_MOST) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
+    l.x = low[0];
+    l.y = low[1];
+    l.z = low[2];
+    l.long = (high[0] - low[0]) / f64_from(l.nx);
+    l.high = (high[1] - low[1]) / f64_from(l.ny);
+    l.deep = (high[2] - low[2]) / f64_from(l.nz);
+    var knots = (l.nx + 1) * (l.ny + 1) * (l.nz + 1);
+    var over = l.nx * l.ny * (l.nz + 1);
+    var desk: *f64 = _tawami_f64s(fl_alloc(8 * (_TAWAMI_CELL * cells + _TAWAMI_FLOOR_SUMS * over + 2 * knots + cells)));
+    if (desk == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    l.cells = desk;
+    l.above = l.cells + _TAWAMI_CELL * cells;
+    l.mass = l.above + _TAWAMI_FLOOR_SUMS * over;
+    l.number = _tawami_i64s(l.mass + knots);
+    l.cube = l.number + knots;
+    var words = _TAWAMI_CELL * cells + _TAWAMI_FLOOR_SUMS * over + knots;
+    for (var i = 0; i < words; i = i + 1) { desk[i] = 0.0; }
+    for (var i = 0; i < knots; i = i + 1) { l.number[i] = -1; }
+    var first = _tawami_lay(w, s, &l, density);
+    fl_free(desk);
+    if (first < 0 && w.error == TAWAMI_ERR_NONE) { _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    return first;
+}
+
+# The same, once there is a desk to work on: the number of the first point, or -1 with an error, or without one when the
+# shape can't be filled.
+fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, density: f64): i64 {
+    for (var t = 0; t < s.triangles; t = t + 1) {
+        var p: f64[9];
+        for (var k = 0; k < 3; k = k + 1) {
+            var q: *f64 = s.places + 3 * s.faces[3 * t + k];
+            p[3 * k] = (q[0] - l.x) / l.long;
+            p[3 * k + 1] = (q[1] - l.y) / l.high;
+            p[3 * k + 2] = (q[2] - l.z) / l.deep;
+        }
+        _tawami_add_triangle(l, &p);
+    }
+    var many = _tawami_fill_down(l);
+    if (many <= 0) { return -1; }
+    var points = _tawami_weigh(l, density);
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    var spots: *TawamiBuf = _tawami_spots(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    if (_tawami_room(w, points) == 0
+      || _tawami_buf_room(cubes, cubes.len + many, sizeof(TawamiCube)) == 0
+      || _tawami_buf_room(spots, spots.len + s.corners, sizeof(TawamiSpot)) == 0
+      || _tawami_buf_room(solids, solids.len + 1, sizeof(TawamiSolid)) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        return -1;
+    }
+    for (var i = 0; i < (l.nx + 1) * (l.ny + 1) * (l.nz + 1); i = i + 1) {
+        if (l.number[i] == 0 && !(l.mass[i] <= 1000000000000.0)) { _tawami_fail(w, TAWAMI_ERR_MASS); return -1; }
+    }
+    var first = tawami_points(w);
+    var cube = cubes.len;
+    var spot = spots.len;
+    if (_tawami_put_lattice(w, l) == 0) { return -1; }
+    for (var i = 0; i < s.corners; i = i + 1) {
+        var q: *f64 = s.places + 3 * i;
+        var p: f64[3];
+        p[0] = (q[0] - l.x) / l.long;
+        p[1] = (q[1] - l.y) / l.high;
+        p[2] = (q[2] - l.z) / l.deep;
+        var to: *TawamiSpot = _tawami_as_spots(_tawami_buf_add(spots, 1, sizeof(TawamiSpot)));
+        to.cube = cube;                              # only for a corner that no triangle has, far from the shape
+        _tawami_find_spot(w, l, &p, to);
+    }
+    var volume: f64 = 0.0;
+    for (var i = 0; i < l.nx * l.ny * l.nz; i = i + 1) { volume = volume + l.cells[_TAWAMI_CELL * i]; }
+    var n: *TawamiSolid = _tawami_as_solids(_tawami_buf_add(solids, 1, sizeof(TawamiSolid)));
+    n.first = first;
+    n.points = points;
+    n.cube = cube;
+    n.cubes = many;
+    n.spot = spot;
+    n.spots = s.corners;
+    n.long = l.long;
+    n.high = l.high;
+    n.deep = l.deep;
+    n.volume = 0.125 * volume * l.long * l.high * l.deep;
+    return first;
+}
+
+# Puts a solid somewhere, as a whole and at rest: what was at (0, 0, 0) in its shape comes to `at`, what went along x
+# goes along `side`, and what went along y along `up`. The two directions are of any length, and at right angles. An
+# error code.
+fn tawami_solid_put(w: *TawamiWorld, solid, at: *f64, side: *f64, up: *f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var tilt: f64 = 0.0;
+    var long: f64 = 0.0;
+    var high: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        long = long + side[k] * side[k];
+        high = high + up[k] * up[k];
+        tilt = tilt + side[k] * up[k];
+    }
+    long = f64_sqrt(long);
+    high = f64_sqrt(high);
+    if (_tawami_plain(long) == 0 || _tawami_plain(high) == 0 || !(f64_abs(tilt) <= 0.000000001 * long * high)) {
+        return _tawami_fail(w, TAWAMI_ERR_PLACE);
+    }
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = side[k] / long;
+        b[k] = up[k] / high;
+    }
+    c[0] = a[1] * b[2] - a[2] * b[1];
+    c[1] = a[2] * b[0] - a[0] * b[2];
+    c[2] = a[0] * b[1] - a[1] * b[0];
+    # First whether all of it can be there, so that a refused solid stays where it is.
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = s.first; i < s.first + s.points; i = i + 1) {
+            var r: *TawamiFour = _tawami_row(_tawami_woven_row(w), i);
+            var p: f64[3];
+            for (var k = 0; k < 3; k = k + 1) { p[k] = at[k] + r.x * a[k] + r.y * b[k] + r.z * c[k]; }
+            if (_tawami_near(p[0], p[1], p[2]) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
+            if (turn == 0) { continue; }
+            tawami_move(w, i, p[0], p[1], p[2]);
+            var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+            v.x = 0.0;
+            v.y = 0.0;
+            v.z = 0.0;
+        }
+    }
+    return TAWAMI_ERR_NONE;
+}
+
+# How many points the lattice of a solid has, and how many corners its shape has; 0 when there is no such solid.
+#must_use
+fn tawami_solid_points(w: *TawamiWorld, solid): i64 {
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return 0; }
+    return s.points;
+}
+# See tawami_solid_points.
+#must_use
+fn tawami_solid_corners(w: *TawamiWorld, solid): i64 {
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return 0; }
+    return s.spots;
+}
+
+# The volume of a solid's shape, in cubic metres, or 0.0 when there is no such solid.
+#must_use
+fn tawami_solid_volume(w: *TawamiWorld, solid): f64 {
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return 0.0; }
+    return s.volume;
+}
+
+# Where the corners of a solid's shape are now, 3 f64s for each at `to`, in the shape's order: how many, or 0 when there
+# is no such solid. With the shape's own triangles that is the surface to draw.
+fn tawami_solid_surface(w: *TawamiWorld, solid, to: *f64): i64 {
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return 0; }
+    var b: *TawamiBuf = _tawami_spots(w);
+    var p: *TawamiSpot = _tawami_as_spots(b.ptr) + s.spot;
+    b = _tawami_cubes(w);
+    for (var i = 0; i < s.spots; i = i + 1) {
+        var ids: *i64 = _tawami_i64s(b.ptr + p.cube * sizeof(TawamiCube));
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        for (var k = 0; k < 8; k = k + 1) {
+            var share: f64 = _tawami_share(k, p.x, p.y, p.z);
+            var q: *TawamiFour = _tawami_row(_tawami_place(w), ids[k]);
+            x = x + share * q.x;
+            y = y + share * q.y;
+            z = z + share * q.z;
+        }
+        to[0] = x;
+        to[1] = y;
+        to[2] = z;
+        to = to + 3;
+        p = p + 1;
+    }
+    return s.spots;
+}
+
 # --- body.cyr ---
 
 # body.cyr — the simple bodies that points can touch: floor, ball, capsule, disc and box. They stand still.
@@ -23984,7 +24705,8 @@ fn tawami_rest(w: *TawamiWorld): f64 {
 
 # --- katachi.cyr ---
 
-# katachi.cyr — a cloth becomes a part of a katachi model, as a single layer or with a thickness.
+# katachi.cyr — a cloth becomes a part of a katachi model, as a single layer or with a thickness; and a part becomes a
+# soft solid, and takes the form that this has.
 #
 # The part has the triangles that touch bodies in the world (src/cloth.cyr). A thick cloth has two layers of them, half
 # the thickness to either side, and a rim around them. No place of a layer is further from the cloth than its points
@@ -24236,4 +24958,87 @@ fn tawami_to_katachi(w: *TawamiWorld, cloth, m, name: cstring, material, size: f
     if (ok == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_FOLD); }
     if (katachi_error(m) != 0) { return 0; }
     return part;
+}
+
+# ── a part as a soft solid ──────────────────────────────────────────────────────────────────────────────────────────
+#
+# A stand-in: katachi 0.1.0 has no public way to read a part, so this knows where the words of its records are. Since
+# 0.1.2 it has one (katachi_vertex_place, katachi_face_vertex, katachi_vertex_to), which can take the place of these
+# four functions.
+
+# Word `k` of part `part`: 1 is its first vertex, 2 how many it has, 3 its first face, 4 how many faces.
+fn _tawami_part_word(m, part, k): i64 {
+    var p: i64 = _katachi_part_at(m, part);          # a plain address, which counts in bytes
+    return load64(p + 8 * k);
+}
+
+# Vertex `i` of a part: three f64s.
+fn _tawami_part_vertex(m, part, i): *f64 { return _katachi_vertex_at(m, _tawami_part_word(m, part, 1) + i); }
+
+# How many corners face `f` of a part has.
+fn _tawami_part_corners(m, part, f): i64 {
+    var p: i64 = _katachi_face_at(m, _tawami_part_word(m, part, 3) + f);
+    return load64(p + 8);
+}
+
+# Which vertex of its part is at corner `k` of face `f`.
+fn _tawami_part_corner(m, part, f, k): i64 {
+    var first = load64(_katachi_face_at(m, _tawami_part_word(m, part, 3) + f));
+    return load64(_katachi_corner_at(m, first + k)) - _tawami_part_word(m, part, 1);
+}
+
+# Adds a soft solid that has the form of part `part` of model `m`, where that is: the number of its first point, or -1
+# with an error. size and density as in tawami_solid. The part has to be closed, as katachi's own check has it. Its
+# corners are the solid's corners, in the same order.
+fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, density: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { _tawami_fail(w, TAWAMI_ERR_SHAPE); return -1; }
+    var corners = _tawami_part_word(m, part, 2);
+    var faces = _tawami_part_word(m, part, 4);
+    var many = 0;
+    for (var f = 0; f < faces; f = f + 1) { many = many + _tawami_part_corners(m, part, f) - 2; }
+    var desk = fl_alloc(24 * (corners + many) + 8);
+    if (desk == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var s: TawamiShape;
+    s.places = _tawami_f64s(desk);
+    s.faces = _tawami_i64s(desk + 24 * corners);
+    s.corners = corners;
+    s.triangles = many;
+    for (var i = 0; i < corners; i = i + 1) {
+        var v: *f64 = _tawami_part_vertex(m, part, i);
+        for (var k = 0; k < 3; k = k + 1) { s.places[3 * i + k] = v[k]; }
+    }
+    # A face is cut into triangles from its first corner on. When it isn't convex, some of them look the other way and
+    # lie outside, and what they count is taken away again, so what is inside comes out right.
+    var t: *i64 = s.faces;
+    for (var f = 0; f < faces; f = f + 1) {
+        for (var k = 1; k + 1 < _tawami_part_corners(m, part, f); k = k + 1) {
+            t[0] = _tawami_part_corner(m, part, f, 0);
+            t[1] = _tawami_part_corner(m, part, f, k);
+            t[2] = _tawami_part_corner(m, part, f, k + 1);
+            t = t + 3;
+        }
+    }
+    var first = tawami_solid(w, &s, size, density);
+    fl_free(desk);
+    return first;
+}
+
+# Gives part `part` of model `m` the form that a solid has now. It has to be the part that the solid was made from, or
+# one with as many vertices in the same order. Its faces, colors and textures stay. An error code of the world.
+fn tawami_into_katachi(w: *TawamiWorld, solid, m, part): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var corners = tawami_solid_corners(w, solid);
+    if (corners == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
+    if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    if (_tawami_part_word(m, part, 2) != corners) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    var to: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    if (to == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    tawami_solid_surface(w, solid, to);
+    for (var i = 0; i < corners; i = i + 1) {
+        var v: *f64 = _tawami_part_vertex(m, part, i);
+        for (var k = 0; k < 3; k = k + 1) { v[k] = to[3 * i + k] + 0.0; }                   # -0 becomes 0, as there
+    }
+    fl_free(to);
+    return TAWAMI_ERR_NONE;
 }

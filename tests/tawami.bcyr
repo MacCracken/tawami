@@ -7,6 +7,7 @@ include "lib/float_text.cyr"
 include "lib/hisab.cyr"
 include "lib/katachi.cyr"
 include "src/model.cyr"
+include "tests/shapes.cyr"
 
 # A cotton cloth of 90 cm with side × side points, hung up at two corners.
 fn cloth(w: *TawamiWorld, side) {
@@ -180,6 +181,32 @@ fn modelling(w: *TawamiWorld) {
     return 0;
 }
 
+# Times how a lattice is laid in a ring with 1,536 corners, and how its surface is found.
+fn solid() {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_ring(s, 0.1, 0.04, 64, 24);
+    var to: *f64 = _tawami_f64s(fl_alloc(24 * s.corners));
+    var laid = bench_new("solid/ring_of_7600_cubes_is_laid");
+    var seen = bench_new("solid/its_surface_of_1536_corners");
+    for (var i = 0; i < 20; i = i + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        bench_batch_start(laid);
+        var id = tawami_solid(&w, s, 0.0082, 1000.0);
+        bench_batch_stop(laid, 1);
+        bench_batch_start(seen);
+        tawami_solid_surface(&w, id, to);
+        bench_batch_stop(seen, 1);
+        tawami_drop(&w);
+    }
+    bench_report(laid);
+    bench_report(seen);
+    fl_free(to);
+    fl_free(h);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -258,6 +285,7 @@ fn main(): i64 {
     tawami_hold(&w, 0);
     frames("frame/rope_1000_links", &w, 20);
     tawami_drop(&w);
+    solid();
     return 0;
 }
 

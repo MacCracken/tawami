@@ -30,7 +30,7 @@ Once in, a thread comes out slowly. It is never pushed further out than it was a
 
 - **Positive** — In the same 1,706 worlds, and in 227 more in which cloth touches cloth, nothing gets deeper than 0.01 mm, at any speed. Of 1,772 threads and faces that `tests/dips.tcyr` flings at edges, a ball, a disc and into a gap, the deepest was 2.3 mm in before, and is 0.0099 mm in now. None of them wins energy.
 - **Positive** — What rests is left alone: worlds in which nothing dips in keep the bits of 0.2.0.
-- **Negative** — It takes time where cloth lies on something: one thread needs 9 to 20 % more instructions for a frame there ([speed](../development/state.md#speed)). In the air it takes none.
+- **Negative** — It takes time where cloth lies on something: 4 to 13 % for one thread, and with eight 0.2 to 0.3 ms at a table and nothing that can be measured where cloth touches itself as well ([speed](../development/state.md#speed)). In the air it takes none.
 - **Negative** — What stops on its way loses its speed for that small step. In those worlds that happened 165 times, in 2,182 small steps in which something had to be put right.
 - **Neutral** — A body that is thinner than the way of a thread in a small step can still be passed, if the thread is on the other side at the end. Points can't.
 

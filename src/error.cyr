@@ -21,6 +21,8 @@ enum TawamiErrorCode {
     TAWAMI_ERR_CLOTH = 12;           # no cloth begins at this point
     TAWAMI_ERR_LAYER = 13;           # a thickness for a model, or the size of a texture, out of range
     TAWAMI_ERR_FOLD = 14;            # a cloth whose folds are too tight for such a thickness
+    TAWAMI_ERR_SHAPE = 15;           # a shape that isn't closed, looks inward or goes through itself, or a bad number
+    TAWAMI_ERR_SOLID = 16;           # no solid begins at this point
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -43,5 +45,9 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_CLOTH) { return "no cloth begins at this point"; }
     if (code == TAWAMI_ERR_LAYER) { return "the thickness of a layer or the size of a texture is out of range"; }
     if (code == TAWAMI_ERR_FOLD) { return "a fold of the cloth is too tight for this thickness"; }
+    if (code == TAWAMI_ERR_SHAPE) {
+        return "a shape is not closed, looks inward, goes through itself, or has a number out of range";
+    }
+    if (code == TAWAMI_ERR_SOLID) { return "no solid begins at this point"; }
     return "unknown error";
 }

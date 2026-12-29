@@ -1,0 +1,258 @@
+# shapes.cyr — closed surfaces for the suites and fuzzers of solids, and what is inside of them by a formula of its own:
+# a surface and a middle cut a shape into pyramids, and what is summed over a pyramid is a polynomial of its corners.
+
+# A shape with room for some corners and triangles.
+struct Shape { s: TawamiShape; places: f64[6000]; faces: i64[12000]; }
+
+# Room for one, or 0.
+fn new_shape(): *Shape { return fl_alloc(sizeof(Shape)); }
+
+# The address `p` as a pointer to a shape.
+fn as_shape(p): *TawamiShape { return p; }
+
+# The shape in `h`, empty.
+fn begin(h: *Shape): *TawamiShape {
+    var at: i64 = h;
+    var s: *TawamiShape = as_shape(at);
+    s.places = _tawami_f64s(at + offsetof(Shape, places));
+    s.faces = _tawami_i64s(at + offsetof(Shape, faces));
+    s.corners = 0;
+    s.triangles = 0;
+    return s;
+}
+
+# Adds a corner: its number.
+fn corner(s: *TawamiShape, x: f64, y: f64, z: f64): i64 {
+    var p: *f64 = s.places + 3 * s.corners;
+    p[0] = x;
+    p[1] = y;
+    p[2] = z;
+    s.corners = s.corners + 1;
+    return s.corners - 1;
+}
+
+# Adds a triangle.
+fn triangle(s: *TawamiShape, a, b, c) {
+    var f: *i64 = s.faces + 3 * s.triangles;
+    f[0] = a;
+    f[1] = b;
+    f[2] = c;
+    s.triangles = s.triangles + 1;
+    return 0;
+}
+
+# Adds a box from (x, y, z) to (r, s, t). turned = 1: it looks inward, as a hollow does.
+fn add_box(o: *TawamiShape, x: f64, y: f64, z: f64, r: f64, s: f64, t: f64, turned) {
+    var first = o.corners;
+    for (var i = 0; i < 8; i = i + 1) {
+        var a: f64 = x;
+        var b: f64 = y;
+        var c: f64 = z;
+        if ((i & 1) != 0) { a = r; }
+        if ((i & 2) != 0) { b = s; }
+        if ((i & 4) != 0) { c = t; }
+        corner(o, a, b, c);
+    }
+    # Each side as four corners, counter-clockwise from outside.
+    var sides: i64[6];
+    sides[0] = 0x0462;
+    sides[1] = 0x1375;
+    sides[2] = 0x0154;
+    sides[3] = 0x2673;
+    sides[4] = 0x0231;
+    sides[5] = 0x4576;
+    for (var i = 0; i < 6; i = i + 1) {
+        var a = first + ((sides[i] >> 12) & 15);
+        var b = first + ((sides[i] >> 8) & 15);
+        var c = first + ((sides[i] >> 4) & 15);
+        var d = first + (sides[i] & 15);
+        if (turned == 1) {
+            triangle(o, a, c, b);
+            triangle(o, a, d, c);
+        } else {
+            triangle(o, a, b, c);
+            triangle(o, a, c, d);
+        }
+    }
+    return 0;
+}
+
+# Adds a net of m × n corners that is closed both ways, a ring: big and small are its two radii. The ring lies in x and
+# z.
+fn add_ring(s: *TawamiShape, big: f64, small: f64, m, n) {
+    var first = s.corners;
+    for (var i = 0; i < m; i = i + 1) {
+        var u: f64 = 6.283185307179586 * f64_from(i) / f64_from(m);
+        for (var j = 0; j < n; j = j + 1) {
+            var v: f64 = 6.283185307179586 * f64_from(j) / f64_from(n);
+            var r: f64 = big + small * ganita_f64_cos_cr(v);
+            corner(s, r * ganita_f64_cos_cr(u), small * ganita_f64_sin_cr(v), r * ganita_f64_sin_cr(u));
+        }
+    }
+    for (var i = 0; i < m; i = i + 1) {
+        for (var j = 0; j < n; j = j + 1) {
+            var a = first + i * n + j;
+            var b = first + ((i + 1) % m) * n + j;
+            var c = first + ((i + 1) % m) * n + (j + 1) % n;
+            var d = first + i * n + (j + 1) % n;
+            triangle(s, a, c, b);
+            triangle(s, a, d, c);
+        }
+    }
+    return 0;
+}
+
+# Adds a ball with n rows of m corners between its poles. far: how far each corner is from the middle, one f64 for
+# each, pole first and pole last.
+fn add_ball(s: *TawamiShape, m, n, far: *f64) {
+    var first = s.corners;
+    corner(s, 0.0, far[0], 0.0);
+    for (var j = 1; j <= n; j = j + 1) {
+        var v: f64 = 3.141592653589793 * f64_from(j) / f64_from(n + 1);
+        for (var i = 0; i < m; i = i + 1) {
+            var u: f64 = 6.283185307179586 * f64_from(i) / f64_from(m);
+            var r: f64 = far[1 + (j - 1) * m + i];
+            var side: f64 = r * ganita_f64_sin_cr(v);
+            corner(s, side * ganita_f64_cos_cr(u), r * ganita_f64_cos_cr(v), side * ganita_f64_sin_cr(u));
+        }
+    }
+    var last = corner(s, 0.0, -far[1 + m * n], 0.0);
+    for (var i = 0; i < m; i = i + 1) {
+        var k = (i + 1) % m;
+        triangle(s, first, first + 1 + k, first + 1 + i);
+        for (var j = 1; j < n; j = j + 1) {
+            var a = first + 1 + (j - 1) * m;
+            triangle(s, a + i, a + k, a + m + k);
+            triangle(s, a + i, a + m + k, a + m + i);
+        }
+        triangle(s, last, first + 1 + (n - 1) * m + i, first + 1 + (n - 1) * m + k);
+    }
+    return 0;
+}
+
+# Turns a shape about x, y and z, by these angles, one after the other, and moves it by (x, y, z).
+fn turn(s: *TawamiShape, a: f64, b: f64, c: f64, x: f64, y: f64, z: f64) {
+    var angles: f64[3];
+    angles[0] = a;
+    angles[1] = b;
+    angles[2] = c;
+    var to: f64[3];
+    to[0] = x;
+    to[1] = y;
+    to[2] = z;
+    for (var i = 0; i < s.corners; i = i + 1) {
+        var p: *f64 = s.places + 3 * i;
+        for (var k = 0; k < 3; k = k + 1) {
+            var l = (k + 1) % 3;
+            var m = (k + 2) % 3;
+            var u: f64 = p[l];
+            var v: f64 = p[m];
+            p[l] = u * ganita_f64_cos_cr(angles[k]) - v * ganita_f64_sin_cr(angles[k]);
+            p[m] = u * ganita_f64_sin_cr(angles[k]) + v * ganita_f64_cos_cr(angles[k]);
+        }
+        for (var k = 0; k < 3; k = k + 1) { p[k] = p[k] + to[k]; }
+    }
+    return 0;
+}
+
+# What a shape has inside, 11 sums at `out`: of 1, x, y, z, x·y, y·z, z·x, x·y·z, x², y² and z². Each triangle makes a
+# pyramid with the origin. Over a pyramid with the volume V and corners a, b, c and 0, the mean of a product of k
+# coordinates is 3!/(3 + k)! times the sum over all ways to give each of them a corner, where a corner that is taken n
+# times counts n! times.
+fn inside_of(s: *TawamiShape, out: *f64) {
+    for (var q = 0; q < 11; q = q + 1) { out[q] = 0.0; }
+    for (var t = 0; t < s.triangles; t = t + 1) {
+        var p: f64[9];
+        for (var k = 0; k < 3; k = k + 1) {
+            var c: *f64 = s.places + 3 * s.faces[3 * t + k];
+            for (var j = 0; j < 3; j = j + 1) { p[3 * k + j] = c[j]; }
+        }
+        var volume: f64 = p[0] * (p[4] * p[8] - p[5] * p[7]) - p[1] * (p[3] * p[8] - p[5] * p[6]);
+        volume = (volume + p[2] * (p[3] * p[7] - p[4] * p[6])) / 6.0;
+        out[0] = out[0] + volume;
+        for (var i = 0; i < 3; i = i + 1) {
+            for (var a = 0; a < 3; a = a + 1) { out[1 + i] = out[1 + i] + volume * p[3 * a + i] / 4.0; }
+            for (var j = 0; j < 2; j = j + 1) {      # with the next coordinate, and with itself
+                var other = (i + 1 - j) % 3;
+                for (var a = 0; a < 3; a = a + 1) {
+                    for (var b = 0; b < 3; b = b + 1) {
+                        var much: f64 = f64_from(1 + (a == b)) / 20.0;
+                        out[4 + 4 * j + i] = out[4 + 4 * j + i] + volume * much * p[3 * a + i] * p[3 * b + other];
+                    }
+                }
+            }
+        }
+        for (var a = 0; a < 3; a = a + 1) {
+            for (var b = 0; b < 3; b = b + 1) {
+                for (var c = 0; c < 3; c = c + 1) {
+                    var same = (a == b) + (b == c) + (a == c);
+                    var much: f64 = 1.0;
+                    if (same == 1) { much = 2.0; }
+                    if (same == 3) { much = 6.0; }
+                    out[7] = out[7] + volume * much / 120.0 * p[3 * a] * p[3 * b + 1] * p[3 * c + 2];
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+# The same sums from the cubes of a solid, which lies where its shape does.
+fn inside_cubes(w: *TawamiWorld, solid, out: *f64) {
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    var b: *TawamiBuf = _tawami_cubes(w);
+    for (var q = 0; q < 11; q = q + 1) { out[q] = 0.0; }
+    for (var i = s.cube; i < s.cube + s.cubes; i = i + 1) {
+        var c: *TawamiCube = _tawami_as_cubes(b.ptr) + i;
+        var p: f64[3];
+        tawami_where(w, c.a, &p);
+        var half: f64[3];
+        half[0] = 0.5 * s.long;
+        half[1] = 0.5 * s.high;
+        half[2] = 0.5 * s.deep;
+        var mean: f64[3];
+        mean[0] = c.x;
+        mean[1] = c.y;
+        mean[2] = c.z;
+        var both: f64[3];
+        both[0] = c.xy;
+        both[1] = c.yz;
+        both[2] = c.zx;
+        var wide: f64[3];
+        wide[0] = c.xx;
+        wide[1] = c.yy;
+        wide[2] = c.zz;
+        var volume: f64 = c.part * s.long * s.high * s.deep;
+        out[0] = out[0] + volume;
+        for (var k = 0; k < 3; k = k + 1) {
+            var l = (k + 1) % 3;
+            var u: f64 = p[k] + half[k];             # the middle of the cube
+            var v: f64 = p[l] + half[l];
+            out[1 + k] = out[1 + k] + volume * (u + half[k] * mean[k]);
+            var product: f64 = u * v + u * half[l] * mean[l] + v * half[k] * mean[k] + half[k] * half[l] * both[k];
+            out[4 + k] = out[4 + k] + volume * product;
+            var at: f64 = u + half[k] * mean[k];
+            # xx is 1 for a full cube, where the mean of the squares is a third of (half a side)².
+            out[8 + k] = out[8 + k] + volume * at * at + half[k] * half[k] * wide[k] * volume / (3.0 * c.part);
+        }
+    }
+    return 0;
+}
+
+# The sums of the masses of a solid's points, times 1, x, y, z, x·y, y·z, z·x and x·y·z, 8 of them at `out`.
+fn inside_points(w: *TawamiWorld, solid, out: *f64) {
+    for (var q = 0; q < 8; q = q + 1) { out[q] = 0.0; }
+    for (var i = solid; i < solid + tawami_solid_points(w, solid); i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        var m: f64 = v.w;
+        out[0] = out[0] + m;
+        for (var k = 0; k < 3; k = k + 1) {
+            out[1 + k] = out[1 + k] + m * p[k];
+            out[4 + k] = out[4 + k] + m * p[k] * p[(k + 1) % 3];
+        }
+        out[7] = out[7] + m * p[0] * p[1] * p[2];
+    }
+    return 0;
+}

@@ -9,9 +9,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - Worlds in which that happens move by other digits than in 0.2.0. All others keep their bits.
-- A frame takes 9 to 20 % more instructions where cloth lies on something, for that look at the end of each small step. In the air it takes as many as before.
+- A frame takes 4 to 13 % longer with one thread where cloth lies on something, for that look at the end of each small step. With eight threads the cloth that falls over a table and touches itself takes 3.6 ms, as before.
 
 ### Added
+- **Soft solids, the first part** (`tawami_solid`, `TawamiShape`, `tawami_solid_put`, `tawami_solid_surface`, `tawami_solid_points`, `tawami_solid_corners`, `tawami_solid_volume`): a lattice of cubes in any closed shape, whose points have the shape's mass in the right places, and the shape's surface, which goes along with them. What is filled of a cube that the surface cuts through is
+  exact. Cubes and not tetrahedra, as a bar of rubber that is two cubes thick then bends within 1 % of the right answer ([ADR 0028](docs/adr/0028-cubes-not-tetrahedra.md)). Nothing holds the points together yet: that is rubber's law, the next part.
+- `tawami_from_katachi` makes a solid of a part of a model, and `tawami_into_katachi` gives the part the form that the solid has now. Its faces, colors and textures stay. In the second bundle.
+- The errors `TAWAMI_ERR_SHAPE` and `TAWAMI_ERR_SOLID`.
 - `tests/dips.tcyr`: threads and faces that are flung at a box, a ball, a disc and into a gap, and how deep they get, by plain formulas.
 
 ## [0.2.0] - 2026-12-29

@@ -1,0 +1,166 @@
+# solid-part.tcyr — a part of a katachi model becomes a soft solid, and takes the form that this has: parts of many
+# kinds, their volume by a formula, their corners at rest, and katachi's own check once they are bent.
+
+include "lib/sort.cyr"
+include "lib/args.cyr"
+include "lib/hisab.cyr"
+include "lib/katachi.cyr"
+include "src/model.cyr"
+include "tests/tell.cyr"
+
+# The volume inside a part: each face is cut into triangles from its first corner on, and each makes a pyramid with the
+# origin.
+fn volume_in(m: *KatachiMesh, part): f64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    var sum: f64 = 0.0;
+    for (var f = 0; f < p.faces; f = f + 1) {
+        var face: *KatachiFace = _katachi_face_at(m, p.first_face + f);
+        for (var k = 1; k + 1 < face.count; k = k + 1) {
+            var x: *KatachiCorner = _katachi_corner_at(m, face.first);
+            var y: *KatachiCorner = _katachi_corner_at(m, face.first + k);
+            var z: *KatachiCorner = _katachi_corner_at(m, face.first + k + 1);
+            var a: *KatachiVertex = _katachi_vertex_at(m, x.vertex);
+            var b: *KatachiVertex = _katachi_vertex_at(m, y.vertex);
+            var c: *KatachiVertex = _katachi_vertex_at(m, z.vertex);
+            sum = sum + a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x);
+        }
+    }
+    return sum / 6.0;
+}
+
+# Where the vertices of a part are, 3 f64s each at `to`. How many.
+fn places_of(m: *KatachiMesh, part, to: *f64): i64 {
+    var p: *KatachiPart = _katachi_part_at(m, part);
+    for (var i = 0; i < p.vertices; i = i + 1) {
+        var v: *KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
+        to[3 * i] = v.x;
+        to[3 * i + 1] = v.y;
+        to[3 * i + 2] = v.z;
+    }
+    return p.vertices;
+}
+
+# Part `part` of a model goes through a solid with cubes of about `size`: at rest, and bent into a bow. fine: 1 when it
+# has enough corners to bend with it. A surface bends only where it has some.
+fn through(what: cstring, m: *KatachiMesh, part, size: f64, fine) {
+    println(what);
+    assert_eq(katachi_error(m), KATACHI_ERR_NONE, "the part is there");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var volume: f64 = volume_in(m, part);
+    var solid = tawami_from_katachi(&w, m, part, size, 1100.0);
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it becomes a solid");
+    told("  volume, m³", tawami_solid_volume(&w, solid));
+    assert(f64_abs(tawami_solid_volume(&w, solid) - volume) < 0.00000000001 * volume, "with the volume it has");
+    var before: f64[2000];
+    var after: f64[2000];
+    var n = places_of(m, part, &before);
+    assert_eq(tawami_into_katachi(&w, solid, m, part), TAWAMI_ERR_NONE, "and a part again");
+    assert_eq(places_of(m, part, &after), n, "with as many corners");
+    var most: f64 = 0.0;
+    for (var i = 0; i < 3 * n; i = i + 1) { most = worse(most, after[i] - before[i]); }
+    assert(most < 0.0000000000000001, "at rest each is where it was");
+    for (var i = solid; i < solid + tawami_solid_points(&w, solid); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        tawami_move(&w, i, p[0], p[1] + 2.0 * p[0] * p[0], p[2]);            # this changes no volume
+    }
+    tawami_into_katachi(&w, solid, m, part);
+    var now: f64 = volume_in(m, part);
+    told("  bent, m³", now);
+    if (fine == 1) { assert(f64_abs(now - volume) < 0.000000001 * volume, "and its volume is the same"); }
+    var told_of: KatachiReport;
+    assert_eq(katachi_check(m, &told_of), KATACHI_ERR_NONE, "katachi can look at it");
+    assert_eq(katachi_problems(&told_of, KATACHI_ALL), 0, "and it finds nothing wrong");
+    katachi_report_drop(&told_of);
+    tawami_drop(&w);
+    return 0;
+}
+
+# A model that has a material.
+fn model(m: *KatachiMesh) {
+    katachi_init(m);
+    katachi_material(m, "rubber", 0x303030, 0.0, 0.9);
+    return 0;
+}
+
+# Parts of every kind.
+fn test_parts() {
+    test_group("parts of a model");
+    var m: KatachiMesh;
+    model(&m);
+    katachi_uv_box(&m, katachi_box(&m, "box", 0.2, 0.1, 0.1), 0.1);
+    through("  a box", &m, 1, 0.03, 1);
+    katachi_drop(&m);
+    model(&m);
+    katachi_box(&m, "first", 0.2, 0.1, 0.1);
+    katachi_move(&m, 1, 1.0, 0.0, 0.0);
+    katachi_sphere(&m, "ball", 0.05, 24, 12);
+    through("  a ball, the second part", &m, 2, 0.02, 1);
+    katachi_drop(&m);
+    model(&m);
+    katachi_torus(&m, "ring", 0.1, 0.03, 32, 12);
+    through("  a ring", &m, 1, 0.02, 1);
+    katachi_drop(&m);
+    # A letter L with a hole: its two ends are faces of many corners that aren't convex.
+    var o: KatachiPath;
+    katachi_path_init(&o);
+    katachi_to(&o, 0.0, 0.0);
+    katachi_to(&o, 0.1, 0.0);
+    katachi_to(&o, 0.1, 0.03);
+    katachi_to(&o, 0.04, 0.03);
+    katachi_to(&o, 0.04, 0.12);
+    katachi_to(&o, 0.0, 0.12);
+    model(&m);
+    katachi_extrude(&m, "letter", &o, 0.02);
+    through("  a letter", &m, 1, 0.01, 0);
+    katachi_drop(&m);
+    katachi_hole(&o);
+    katachi_circle(&o, 0.02, 0.08, 0.01, 12);
+    model(&m);
+    katachi_extrude(&m, "letter", &o, 0.02);
+    through("  a letter with a hole", &m, 1, 0.01, 0);
+    katachi_drop(&m);
+    katachi_path_drop(&o);
+    return 0;
+}
+
+# What is refused.
+fn test_refused() {
+    test_group("what is refused");
+    var m: KatachiMesh;
+    model(&m);
+    katachi_box(&m, "box", 0.2, 0.1, 0.1);
+    katachi_plane(&m, "sheet", 0.2, 0.1);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    assert_eq(tawami_from_katachi(&w, &m, 2, 0.05, 1000.0), -1, "a sheet is no solid");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_SHAPE, "as it isn't closed");
+    tawami_drop(&w);
+    tawami_init(&w);
+    assert_eq(tawami_from_katachi(&w, &m, 3, 0.05, 1000.0), -1, "a part that there isn't");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_SHAPE, "is an error");
+    tawami_drop(&w);
+    tawami_init(&w);
+    var solid = tawami_from_katachi(&w, &m, 1, 0.05, 1000.0);
+    assert_eq(solid, 0, "the box is one");
+    assert_eq(tawami_into_katachi(&w, solid, &m, 2), TAWAMI_ERR_SHAPE, "but it doesn't become a sheet");
+    tawami_drop(&w);
+    tawami_init(&w);
+    assert_eq(tawami_into_katachi(&w, 0, &m, 1), TAWAMI_ERR_SOLID, "and without a solid there is nothing to take");
+    tawami_drop(&w);
+    assert_eq(katachi_error(&m), KATACHI_ERR_NONE, "the model has no error by it");
+    katachi_drop(&m);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_parts();
+    test_refused();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

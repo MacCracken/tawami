@@ -1,0 +1,413 @@
+# solid.tcyr — a lattice of cubes in a shape: what is filled of it has the volume, the middle and the moments that the
+# shape has by a formula of its own, and the surface goes along with the points.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+
+# The largest difference between `n` sums, each beside `size` to the power of its degree times `volume`.
+fn apart(a: *f64, b: *f64, n, volume: f64, size: f64): f64 {
+    var most: f64 = 0.0;
+    for (var q = 0; q < n; q = q + 1) {
+        var unit: f64 = volume;
+        if (q > 0) { unit = unit * size; }
+        if (q > 3) { unit = unit * size; }
+        if (q == 7) { unit = unit * size; }
+        most = worse(most, (a[q] - b[q]) / unit);
+    }
+    return most;
+}
+
+# Lays a lattice of about `size` in `s`, 1000 kg in a cubic metre, and compares. far: how far the shape reaches.
+fn filled(what: cstring, s: *TawamiShape, size: f64, far: f64) {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var solid = tawami_solid(&w, s, size, 1000.0);
+    println(what);
+    assert_eq(solid, 0, "it is laid, and its points are the first");
+    var own: f64[11];
+    var cubes: f64[11];
+    var points: f64[8];
+    inside_of(s, &own);
+    inside_cubes(&w, solid, &cubes);
+    inside_points(&w, solid, &points);
+    for (var q = 0; q < 8; q = q + 1) { points[q] = points[q] / 1000.0; }
+    cubes[7] = own[7];                               # the cubes don't keep that one, but the points do
+    var b: *TawamiBuf = _tawami_cubes(&w);
+    told("  cubes", f64_from(b.len));
+    told("  points", f64_from(tawami_solid_points(&w, solid)));
+    var wrong: f64 = apart(&own, &cubes, 11, own[0], far);
+    assert(wrong < 0.00000000001, "what is filled has the volume, the middle and the moments of the shape");
+    wrong = apart(&own, &points, 8, own[0], far);
+    assert(wrong < 0.00000001, "the points weigh as much, with the same middle and the same products");
+    assert(f64_abs(tawami_solid_volume(&w, solid) - own[0]) < 0.000000000001 * own[0], "and it says so");
+    var most: f64 = 0.0;                             # the surface at rest is the shape
+    var to: *f64 = _tawami_f64s(fl_alloc(24 * s.corners));
+    assert_eq(tawami_solid_surface(&w, solid, to), s.corners, "all corners");
+    for (var i = 0; i < 3 * s.corners; i = i + 1) { most = worse(most, (to[i] - s.places[i]) / far); }
+    assert(most < 0.000000000000001, "the surface lies where the shape has it");
+    var full = 0;
+    var c: *TawamiCube = _tawami_as_cubes(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        full = full + (c.part == 1.0);
+        c = c + 1;
+    }
+    told("  full ones", f64_from(full));
+    fl_free(to);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Shapes of many kinds.
+fn test_filled() {
+    test_group("what is filled");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.2, 0.3, 0.1, 0);
+    filled("  a block, in cubes that fit", s, 0.05, 0.3);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.2, 0.3, 0.1, 0);
+    turn(s, 0.3, 0.5, 0.7, 1.0, -0.2, 0.4);
+    filled("  the same, askew", s, 0.03, 1.2);
+    s = begin(h);
+    corner(s, 0.0, 0.0, 0.0);
+    corner(s, 1.0, 0.1, 0.0);
+    corner(s, 0.2, 1.0, 0.1);
+    corner(s, 0.1, 0.3, 1.0);
+    triangle(s, 0, 2, 1);
+    triangle(s, 0, 1, 3);
+    triangle(s, 1, 2, 3);
+    triangle(s, 0, 3, 2);
+    filled("  a pyramid", s, 0.17, 1.0);
+    s = begin(h);
+    add_ring(s, 0.1, 0.04, 24, 12);
+    filled("  a ring", s, 0.02, 0.15);
+    turn(s, 0.4, 0.2, 0.9, 0.0, 0.0, 0.0);
+    filled("  a ring, askew, in one cube for its thickness", s, 0.08, 0.15);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0);
+    add_box(s, 0.21, 0.32, 0.43, 0.77, 0.66, 0.88, 1);
+    filled("  a box with a hollow", s, 0.1, 1.0);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.4, 0.1, 0.1, 0);
+    add_box(s, 0.61, 0.0, 0.03, 0.75, 0.13, 0.17, 0);
+    filled("  two boxes that don't touch", s, 0.05, 0.8);
+    s = begin(h);
+    var far: f64[200];
+    for (var i = 0; i < 200; i = i + 1) { far[i] = 0.05 * (1.0 + 0.4 * part()); }
+    add_ball(s, 12, 7, &far);
+    filled("  a lump", s, 0.013, 0.07);
+    fl_free(h);
+    return 0;
+}
+
+# How much of each single cube is filled, against a count of places in it, for a block that lies askew.
+fn test_each_cube() {
+    test_group("each cube");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, -0.1, -0.06, -0.04, 0.1, 0.06, 0.04, 0);
+    turn(s, 0.3, 0.5, 0.7, 0.0, 0.0, 0.0);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var solid = tawami_solid(&w, s, 0.05, 1000.0);
+    # The box's own three directions, from its corners.
+    var way: f64[9];
+    for (var a = 0; a < 3; a = a + 1) {
+        for (var k = 0; k < 3; k = k + 1) { way[3 * a + k] = s.places[3 * (1 << a) + k] - s.places[k]; }
+    }
+    var n: *TawamiSolid = _tawami_solid_of(&w, solid);
+    var b: *TawamiBuf = _tawami_cubes(&w);
+    var most: f64 = 0.0;
+    var off: f64 = 0.0;
+    var some = 0;
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c: *TawamiCube = _tawami_as_cubes(b.ptr) + i;
+        var p: f64[3];
+        tawami_where(&w, c.a, &p);
+        var count = 0;
+        var sum: f64 = 0.0;
+        for (var q = 0; q < 64000; q = q + 1) {
+            var x: f64 = (f64_from(q % 40) + 0.5) / 40.0;
+            var y: f64 = (f64_from(q / 40 % 40) + 0.5) / 40.0;
+            var z: f64 = (f64_from(q / 1600) + 0.5) / 40.0;
+            var there = 1;
+            for (var a = 0; a < 3; a = a + 1) {
+                var far: f64 = (p[0] + x * n.long) * way[3 * a] + (p[1] + y * n.high) * way[3 * a + 1];
+                far = far + (p[2] + z * n.deep) * way[3 * a + 2];
+                var size: f64 = 0.0;
+                for (var k = 0; k < 3; k = k + 1) { size = size + way[3 * a + k] * way[3 * a + k]; }
+                if (f64_abs(far) > 0.5 * size) { there = 0; }
+            }
+            count = count + there;
+            if (there == 1) { sum = sum + 2.0 * x - 1.0; }
+        }
+        var share: f64 = f64_from(count) / 64000.0;
+        most = worse(most, share - c.part);
+        off = worse(off, sum / 64000.0 - c.part * c.x);
+        some = some + (c.part < 1.0);
+    }
+    told("cubes that are filled in part", f64_from(some));
+    told("how far off a count of 64,000 places is, at most", most);
+    told("and for the middle", off);
+    assert(some > 40, "many are");
+    assert(most < 0.01, "each is filled as much as the count says");
+    assert(off < 0.01, "and in the same place");
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# The surface goes along: exactly when all is stretched, sheared and turned alike, and nearly when it is bent.
+fn test_goes_along() {
+    test_group("the surface goes along");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_ring(s, 0.1, 0.04, 24, 12);
+    var to: f64[1000];
+    var last: f64 = 0.0;
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var size: f64 = 0.02 / f64_from(1 << turn);
+        var solid = tawami_solid(&w, s, size, 1000.0);
+        var alike: f64 = 0.0;
+        var bent: f64 = 0.0;
+        for (var way = 0; way < 2; way = way + 1) {
+            for (var i = solid; i < solid + tawami_solid_points(&w, solid); i = i + 1) {
+                var p: f64[3];
+                tawami_where(&w, i, &p);
+                if (way == 0) {
+                    var y: f64 = 0.7 * p[1] - 0.1 * p[0] + 0.4 * p[2];
+                    tawami_move(&w, i, 1.0 + 1.3 * p[0] + 0.2 * p[1], y, p[2] - 0.3 * p[1]);
+                } else {
+                    var r: *TawamiFour = _tawami_row(_tawami_woven_row(&w), i);              # where it was at first
+                    tawami_move(&w, i, r.x, r.y + 3.0 * r.x * r.x, r.z);
+                }
+            }
+            tawami_solid_surface(&w, solid, &to);
+            for (var i = 0; i < s.corners; i = i + 1) {
+                var p: *f64 = s.places + 3 * i;
+                if (way == 0) {
+                    alike = worse(alike, to[3 * i] - (1.0 + 1.3 * p[0] + 0.2 * p[1]));
+                    alike = worse(alike, to[3 * i + 1] - (0.7 * p[1] - 0.1 * p[0] + 0.4 * p[2]));
+                    alike = worse(alike, to[3 * i + 2] - (p[2] - 0.3 * p[1]));
+                } else {
+                    bent = worse(bent, to[3 * i + 1] - (p[1] + 3.0 * p[0] * p[0]));
+                }
+            }
+        }
+        told("off when it is bent, m", bent);
+        assert(alike < 0.000000000000001, "exactly when all is moved alike");
+        # A parabola 3·x² is 3·(size/2)² above its chord in the middle, and nowhere further.
+        assert(bent <= 0.7500001 * size * size, "when it is bent, by no more than a chord is off");
+        if (turn > 0) { assert(bent < 0.4 * last, "and a quarter of that with cubes half as large"); }
+        last = bent;
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# A solid is put somewhere else, and falls as one.
+fn test_put() {
+    test_group("a solid is put, and falls");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 0.2, 0.1, 0.1, 0);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_point(&w, 5.0, 5.0, 5.0, 1.0);            # so that the solid isn't the first
+    var solid = tawami_solid(&w, s, 0.05, 1000.0);
+    assert_eq(solid, 1, "its first point");
+    assert_eq(tawami_solid_points(&w, solid), 45, "5 · 3 · 3 points");
+    assert_eq(tawami_solid_corners(&w, solid), 8, "8 corners");
+    var at: f64[3];
+    var side: f64[3];
+    var up: f64[3];
+    at[0] = 1.0;
+    at[1] = 2.0;
+    at[2] = 3.0;
+    side[0] = 0.0;
+    side[1] = 0.0;
+    side[2] = -4.0;                                  # the long side goes back
+    up[0] = 0.0;
+    up[1] = 0.5;
+    up[2] = 0.0;
+    assert_eq(tawami_solid_put(&w, solid, &at, &side, &up), TAWAMI_ERR_NONE, "it can be put there");
+    var to: f64[24];
+    tawami_solid_surface(&w, solid, &to);
+    var most: f64 = 0.0;
+    for (var i = 0; i < 8; i = i + 1) {
+        var p: *f64 = s.places + 3 * i;
+        most = worse(most, to[3 * i] - (1.0 + p[2]));                        # x × y was z, and is x now
+        most = worse(most, to[3 * i + 1] - (2.0 + p[1]));
+        most = worse(most, to[3 * i + 2] - (3.0 - p[0]));
+    }
+    assert(most < 0.000000000000001, "turned as it was told");
+    var before: f64 = to[1];
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+    tawami_solid_surface(&w, solid, &to);
+    for (var i = 0; i < 8; i = i + 1) {
+        var p: *f64 = s.places + 3 * i;
+        most = worse(most, to[3 * i] - (1.0 + p[2]));
+        most = worse(most, to[3 * i + 1] - (to[1] + p[1]));
+        most = worse(most, to[3 * i + 2] - (3.0 - p[0]));
+    }
+    told("how far it has come apart while it fell, m", most);
+    assert(most < 0.0000000001, "it falls in one piece, but for rounding, as nothing holds it together yet");
+    # Half a second in steps of h: g·t²/2 and half a step more.
+    var fallen: f64 = 0.5 * 9.81 * 0.5 * (0.5 + w.small);
+    assert(f64_abs(before - to[1] - fallen) < 0.000000001, "as far as things fall");
+    var o: f64[24];
+    at[0] = 999999999.95;                            # some of it would be too far away
+    side[0] = 1.0;
+    side[2] = 0.0;
+    assert_eq(tawami_solid_put(&w, solid, &at, &side, &up), TAWAMI_ERR_PLACE, "a place too far away is refused");
+    tawami_solid_surface(&w, solid, &o);
+    var moved = 0;
+    for (var i = 0; i < 24; i = i + 1) { moved = moved + (o[i] != to[i]); }
+    assert_eq(moved, 0, "and it stays where it was");
+    tawami_drop(&w);
+    tawami_init(&w);
+    solid = tawami_solid(&w, s, 0.05, 1000.0);
+    at[0] = 0.0;
+    up[0] = 0.1;
+    assert_eq(tawami_solid_put(&w, solid, &at, &side, &up), TAWAMI_ERR_PLACE, "so are directions not at right angles");
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# A solid in a world where a cloth falls on a ball and touches itself: neither minds the other, with any number of
+# threads.
+fn test_beside() {
+    test_group("a solid beside a cloth");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_ring(s, 0.1, 0.04, 24, 12);
+    var first = 0;
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.0;
+            b[k] = 0.0;
+            c[k] = 0.0;
+        }
+        tawami_init(&w);
+        if (turn == 1) { w.fours = 0; } else { tawami_threads(&w, 1 + turn); }
+        var solid = tawami_solid(&w, s, 0.03, 1000.0);
+        tawami_ball(&w, &a, 0.1, 0.4);
+        a[0] = -0.2;
+        a[1] = 0.105;
+        a[2] = -0.2;
+        b[0] = 0.4;
+        c[2] = 0.4;
+        var f: TawamiFabric;
+        tawami_fabric(TAWAMI_COTTON_TWILL_253, &f);
+        var cloth = tawami_cloth(&w, &a, &b, &c, 14, 14, &f);
+        tawami_thick(&w, cloth, 225, 0.001);
+        tawami_each_other(&w, 0.4);
+        tawami_sleep(&w, 0.001);
+        for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+        var sum = digest(&w);
+        if (turn == 0) { first = sum; }
+        assert(sum == first, "the same bits, without kernels and with three threads");
+        var p: f64[3];
+        tawami_where(&w, solid, &p);
+        told("the ring's first point is at a height of", p[1]);
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# A shape is refused, with `code`, and nothing is added.
+fn refused(what: cstring, s: *TawamiShape, size: f64, density: f64, code) {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    assert_eq(tawami_solid(&w, s, size, density), -1, what);
+    assert_eq(tawami_error(&w), code, "with the right error");
+    assert_eq(tawami_points(&w), 0, "and nothing was added");
+    tawami_drop(&w);
+    return 0;
+}
+
+# What is no shape.
+fn test_refused() {
+    test_group("what is refused");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0);
+    refused("no size", s, 0.0, 1000.0, TAWAMI_ERR_SHAPE);
+    refused("a size that is no number", s, 0x7FF8000000000000, 1000.0, TAWAMI_ERR_SHAPE);
+    refused("no density", s, 0.1, 0.0, TAWAMI_ERR_SHAPE);
+    refused("far too dense", s, 0.1, 1000000000000000000.0, TAWAMI_ERR_MASS);
+    refused("too many cubes along a side", s, 0.0009, 1000.0, TAWAMI_ERR_COUNT);
+    refused("too many cubes", s, 0.0099, 1000.0, TAWAMI_ERR_COUNT);
+    s.triangles = 11;
+    refused("a hole", s, 0.3, 1000.0, TAWAMI_ERR_SHAPE);
+    s.triangles = 12;
+    var kept = s.faces[4];
+    s.faces[4] = s.faces[5];
+    s.faces[5] = kept;
+    refused("a triangle that looks inward", s, 0.3, 1000.0, TAWAMI_ERR_SHAPE);
+    s.faces[4] = 8;
+    refused("a corner that there isn't", s, 0.3, 1000.0, TAWAMI_ERR_SHAPE);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1);
+    refused("a shape that looks inward", s, 0.3, 1000.0, TAWAMI_ERR_SHAPE);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0);
+    add_box(s, 0.2, 0.3, 0.1, 1.2, 0.8, 0.9, 0);
+    refused("a shape that goes through itself", s, 0.1, 1000.0, TAWAMI_ERR_SHAPE);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0);
+    refused("a shape without a height", s, 0.3, 1000.0, TAWAMI_ERR_SHAPE);
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0);
+    s.places[5] = 0x7FF0000000000000;
+    refused("a corner without end", s, 0.3, 1000.0, TAWAMI_ERR_SHAPE);
+    # Each triangle with corners of its own, as some drawings have them.
+    s = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0);
+    var o: *Shape = new_shape();
+    var t: *TawamiShape = begin(o);
+    for (var i = 0; i < 36; i = i + 1) {
+        var p: *f64 = s.places + 3 * s.faces[i];
+        corner(t, p[0], p[1], p[2]);
+        if (i % 3 == 2) { triangle(t, i - 2, i - 1, i); }
+    }
+    filled("  corners of their own", t, 0.5, 1.0);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    assert_eq(tawami_solid_points(&w, 3) + tawami_solid_corners(&w, 3), 0, "no such solid has no points");
+    assert(tawami_solid_volume(&w, 3) == 0.0, "and no volume");
+    assert_eq(tawami_solid_surface(&w, 3, 0), 0, "and no surface");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "to ask is no error");
+    assert_eq(tawami_solid_put(&w, 3, 0, 0, 0), TAWAMI_ERR_SOLID, "to put it is one");
+    tawami_drop(&w);
+    fl_free(o);
+    fl_free(h);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_filled();
+    test_each_cube();
+    test_goes_along();
+    test_put();
+    test_beside();
+    test_refused();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

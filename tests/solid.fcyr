@@ -1,0 +1,92 @@
+# solid.fcyr — 1,500 random lumps, filled with cubes of random size, against the formula of tests/shapes.cyr; and as
+# many with something wrong in them, which are refused and leave the world as it was.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+
+# A lump of random size and form, turned and moved at random. It bulges and dents, but never goes through itself, as
+# each corner is seen from its middle.
+fn random_lump(s: *TawamiShape): f64 {
+    var far: f64[400];
+    var size: f64 = 0.001;
+    for (var i = below(5); i > 0; i = i - 1) { size = size * 10.0; }
+    var rough: f64 = 0.1 * f64_from(below(8));
+    for (var i = 0; i < 400; i = i + 1) { far[i] = size * (1.0 + rough * part()); }
+    add_ball(s, 3 + below(20), 1 + below(12), &far);
+    turn(s, 3.0 * part(), 3.0 * part(), 3.0 * part(), size * part(), size * part(), size * part());
+    return size;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var h: *Shape = new_shape();
+    var cubes = 0;
+    for (var turn = 0; turn < 1500; turn = turn + 1) {
+        var s: *TawamiShape = begin(h);
+        var size: f64 = random_lump(s);
+        var w: TawamiWorld;
+        tawami_init(&w);
+        for (var i = below(3); i > 0; i = i - 1) { tawami_point(&w, part(), part(), part(), 1.0); }
+        var had = tawami_points(&w);
+        var solid = tawami_solid(&w, s, size * (0.1 + 0.4 * (1.0 + part())), 1000.0);
+        if (solid != had || tawami_error(&w) != TAWAMI_ERR_NONE) { broken("a lump was refused", turn); }
+        var own: f64[11];
+        var filled: f64[11];
+        inside_of(s, &own);
+        inside_cubes(&w, solid, &filled);
+        for (var q = 0; q < 11; q = q + 1) {
+            if (q == 7) { continue; }                # that one is kept by the points alone
+            var unit: f64 = own[0];
+            if (q > 0) { unit = unit * 3.0 * size; }
+            if (q > 3) { unit = unit * 3.0 * size; }
+            var off: f64 = f64_abs(own[q] - filled[q]) / unit;
+            if (!(off < 0.0000000001)) { broken("it isn't filled as it should be", turn); }
+        }
+        var b: *TawamiBuf = _tawami_cubes(&w);
+        cubes = cubes + b.len;
+        var c: *TawamiCube = _tawami_as_cubes(b.ptr);
+        for (var i = 0; i < b.len; i = i + 1) {
+            if (!(c.part > 0.0 && c.part <= 1.0 && f64_abs(c.x) <= 1.0 && f64_abs(c.y) <= 1.0 && f64_abs(c.z) <= 1.0)) {
+                broken("a cube has an impossible middle", turn);
+            }
+            c = c + 1;
+        }
+        var to: *f64 = _tawami_f64s(fl_alloc(24 * s.corners));
+        tawami_solid_surface(&w, solid, to);
+        for (var i = 0; i < 3 * s.corners; i = i + 1) {
+            if (!(f64_abs(to[i] - s.places[i]) < 0.0000000000001 * size)) { broken("the surface is elsewhere", turn); }
+        }
+        fl_free(to);
+        tawami_frame(&w);
+        if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken("it can't fall", turn); }
+        tawami_drop(&w);
+
+        # The same with something wrong.
+        tawami_init(&w);
+        var kind = below(5);
+        var i = below(3 * s.triangles);
+        var much: f64 = 0.3 * size;
+        if (kind == 0) { s.faces[i] = below(2 * s.corners) - s.corners / 2; }
+        if (kind == 1) { s.places[i % (3 * s.corners)] = odd(); }
+        if (kind == 2) { much = odd(); }
+        if (kind == 3) { s.triangles = s.triangles - 1 - below(3); }
+        if (kind == 4) { s.corners = below(s.corners); }
+        solid = tawami_solid(&w, s, much, 1000.0);
+        # A corner may have become another one, and the shape be whole still. Otherwise nothing has been added.
+        var none = tawami_error(&w) != TAWAMI_ERR_NONE && tawami_points(&w) == 0;
+        if (solid < 0 && none == 0) { broken("half a solid", turn); }
+        if (solid >= 0 && kind == 3) { broken("a hole wasn't noticed", turn); }
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    var t: u8[32];
+    fmt_int_buf(cubes, &t);
+    print("fuzz: 1500 random lumps, and as many that are broken; cubes in all: ", 68);
+    println(&t);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

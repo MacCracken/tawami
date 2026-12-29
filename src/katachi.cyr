@@ -1,4 +1,5 @@
-# katachi.cyr — a cloth becomes a part of a katachi model, as a single layer or with a thickness.
+# katachi.cyr — a cloth becomes a part of a katachi model, as a single layer or with a thickness; and a part becomes a
+# soft solid, and takes the form that this has.
 #
 # The part has the triangles that touch bodies in the world (src/cloth.cyr). A thick cloth has two layers of them, half
 # the thickness to either side, and a rim around them. No place of a layer is further from the cloth than its points
@@ -250,4 +251,87 @@ fn tawami_to_katachi(w: *TawamiWorld, cloth, m, name: cstring, material, size: f
     if (ok == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_FOLD); }
     if (katachi_error(m) != 0) { return 0; }
     return part;
+}
+
+# ── a part as a soft solid ──────────────────────────────────────────────────────────────────────────────────────────
+#
+# A stand-in: katachi 0.1.0 has no public way to read a part, so this knows where the words of its records are. Since
+# 0.1.2 it has one (katachi_vertex_place, katachi_face_vertex, katachi_vertex_to), which can take the place of these
+# four functions.
+
+# Word `k` of part `part`: 1 is its first vertex, 2 how many it has, 3 its first face, 4 how many faces.
+fn _tawami_part_word(m, part, k): i64 {
+    var p: i64 = _katachi_part_at(m, part);          # a plain address, which counts in bytes
+    return load64(p + 8 * k);
+}
+
+# Vertex `i` of a part: three f64s.
+fn _tawami_part_vertex(m, part, i): *f64 { return _katachi_vertex_at(m, _tawami_part_word(m, part, 1) + i); }
+
+# How many corners face `f` of a part has.
+fn _tawami_part_corners(m, part, f): i64 {
+    var p: i64 = _katachi_face_at(m, _tawami_part_word(m, part, 3) + f);
+    return load64(p + 8);
+}
+
+# Which vertex of its part is at corner `k` of face `f`.
+fn _tawami_part_corner(m, part, f, k): i64 {
+    var first = load64(_katachi_face_at(m, _tawami_part_word(m, part, 3) + f));
+    return load64(_katachi_corner_at(m, first + k)) - _tawami_part_word(m, part, 1);
+}
+
+# Adds a soft solid that has the form of part `part` of model `m`, where that is: the number of its first point, or -1
+# with an error. size and density as in tawami_solid. The part has to be closed, as katachi's own check has it. Its
+# corners are the solid's corners, in the same order.
+fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, density: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { _tawami_fail(w, TAWAMI_ERR_SHAPE); return -1; }
+    var corners = _tawami_part_word(m, part, 2);
+    var faces = _tawami_part_word(m, part, 4);
+    var many = 0;
+    for (var f = 0; f < faces; f = f + 1) { many = many + _tawami_part_corners(m, part, f) - 2; }
+    var desk = fl_alloc(24 * (corners + many) + 8);
+    if (desk == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var s: TawamiShape;
+    s.places = _tawami_f64s(desk);
+    s.faces = _tawami_i64s(desk + 24 * corners);
+    s.corners = corners;
+    s.triangles = many;
+    for (var i = 0; i < corners; i = i + 1) {
+        var v: *f64 = _tawami_part_vertex(m, part, i);
+        for (var k = 0; k < 3; k = k + 1) { s.places[3 * i + k] = v[k]; }
+    }
+    # A face is cut into triangles from its first corner on. When it isn't convex, some of them look the other way and
+    # lie outside, and what they count is taken away again, so what is inside comes out right.
+    var t: *i64 = s.faces;
+    for (var f = 0; f < faces; f = f + 1) {
+        for (var k = 1; k + 1 < _tawami_part_corners(m, part, f); k = k + 1) {
+            t[0] = _tawami_part_corner(m, part, f, 0);
+            t[1] = _tawami_part_corner(m, part, f, k);
+            t[2] = _tawami_part_corner(m, part, f, k + 1);
+            t = t + 3;
+        }
+    }
+    var first = tawami_solid(w, &s, size, density);
+    fl_free(desk);
+    return first;
+}
+
+# Gives part `part` of model `m` the form that a solid has now. It has to be the part that the solid was made from, or
+# one with as many vertices in the same order. Its faces, colors and textures stay. An error code of the world.
+fn tawami_into_katachi(w: *TawamiWorld, solid, m, part): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var corners = tawami_solid_corners(w, solid);
+    if (corners == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
+    if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    if (_tawami_part_word(m, part, 2) != corners) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    var to: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    if (to == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    tawami_solid_surface(w, solid, to);
+    for (var i = 0; i < corners; i = i + 1) {
+        var v: *f64 = _tawami_part_vertex(m, part, i);
+        for (var k = 0; k < 3; k = k + 1) { v[k] = to[3 * i + k] + 0.0; }                   # -0 becomes 0, as there
+    }
+    fl_free(to);
+    return TAWAMI_ERR_NONE;
 }
