@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.1.0**, 2026-12-29: M1 and M2 ([roadmap](roadmap.md)). On `main` since then: phases 3.1 to 3.4, unreleased.
+**0.2.0**, 2026-12-29: M3, real fabrics in real time, but for the time where cloth touches cloth ([roadmap](roadmap.md)). Before it, on the same day, 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -28,12 +28,12 @@
 - **Phase 3.4 is done**: `tawami_rest` works in packs and on several threads ([ADR 0022](../adr/0022-packs-for-the-last-calculation.md)), and what doesn't move sleeps when the program wants it ([ADR 0023](../adr/0023-what-touches-sleeps-together.md)).
 - **Known limits**: a cloth that hangs out from between two bodies with 0.1 mm of play or less doesn't come to rest ([note 015](../architecture/015-how-far-a-drape-can-be-foretold.md)). With too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
   In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
-  With contact, `tawami_rest` doesn't always get there: of 136 random cloths and ropes on a body 132 did, and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes most of a minute for the stool's cloth of 45 × 45 points. When the world moves on
+  With contact, `tawami_rest` doesn't always get there: of 368 random scenes 355 did (352 in 0.1.0), and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes most of a minute for the stool's cloth of 45 × 45 points. When the world moves on
   after it, a cloth on a body creeps by some thousandths of a millimetre in half a second. Light, tight strings need more small steps than others once they have learned, and stiff, fine strips many more ([note 011](../architecture/011-a-known-force-can-build-up.md)). What moves more than 3 cm in a small step may dip into a body for a moment. Of 23 cloths on a body with 40 small steps in a frame, one still trembles by 16 thousandths of a millimetre in a second; 18 don't move at all
   ([note 010](../architecture/010-rubbing-needs-a-memory.md)). In a heap or a stack of many layers a few millinewtons are left, and it creeps by up to a tenth of a millimetre in a second; with 80 it is a few thousandths. Cloths that are sewn together by springs without a length push each other apart at the seam. A knot that is pulled very tight may stay pressed flat ([note 013](../architecture/013-one-knot-says-nothing.md)). No part of a cloth shelters another from the wind, the air has no mass, and how often a flag flaps hasn't been compared with a real one ([ADR 0021](../adr/0021-the-air-meets-plates.md)). In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
-- **Next**: release 0.2.0. All its phases are done. Of its goal the time is missing where cloth touches cloth ([speed](#speed)).
+- **Next is 0.3.0**, soft solids. Its first phase is 4.1, and it waits for the maintainer's word.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
-- **Open, for the maintainer**: whether grains for games become points of this library
+- **Open, for the maintainer**: whether the time where cloth touches cloth, 9 to 11 ms in place of 4, is worth another phase, and when ([speed](#speed)); whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 

@@ -4,7 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Towards 0.2.0: real fabrics, in real time.
+## [0.2.0] - 2026-12-29
+
+Real fabrics, wind, several threads, and sleep. Of the goal for this release, 4 ms for a frame of 1,024 points with eight threads, one part is missing: it holds in the air and nearly on a body, at 4.3 to 4.8 ms, but where cloth touches cloth it takes 9 to 11.
 
 ### Added
 - **Measured fabrics** (`tawami_fabric`, `tawami_fabric_thick`, `tawami_fabric_text`, `tawami_fabrics`): nine woven ones, from a polyester of 84 g/m² to one of 367, with mass, stretch along both threads, shear, bending and thickness ([guide](docs/guides/fabrics.md)). All are from one paper under CC BY 4.0, Petrak and others,

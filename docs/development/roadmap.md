@@ -10,7 +10,7 @@ keeps priority over all of this.
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
 | **0.1.0** | A cloth that is right | M1 and M2 | released 2026-12-29 |
-| **0.2.0** | Real fabrics, in real time | M3 | |
+| **0.2.0** | Real fabrics, in real time | M3, but for the time where cloth touches cloth | released 2026-12-29 |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
 | **0.5.0** | Grains and snow, with pravash | M6 | |
@@ -47,10 +47,12 @@ should, within the stated mistakes.
       Once 0.1.0 is tagged, its own stool can have one.
 - [x] **Release 0.1.0** (2026-12-29)
 
-## 0.2.0 — Real fabrics, in real time
+## 0.2.0 — Real fabrics, in real time ✅
 
 *Done when* 1,024 points with 20 small steps take 4 ms or less on eight cores, contact included, with the same bits as on one; and six fabrics have numbers with a
 source.
+
+*What came of it*: the fabrics are nine, the bits are the same, and in the air it takes 1.1 to 1.9 ms. On a body it is 4.3 to 4.8, and where cloth touches cloth 9 to 11. What could still help is in [`state.md`](state.md#speed).
 
 - [x] **3.1 Strips and seams** (2026-12-29) for any mesh, and threads: `tawami_threads`. One way to cut for cloths of every shape, ropes and nets numbered at random ([ADR 0006](../adr/0006-strips-for-threads.md)), a crew that waits for tasks and not for threads
       ([ADR 0019](../adr/0019-a-crew-that-waits-for-tasks.md)), and contacts in rounds ([ADR 0020](../adr/0020-contacts-in-rounds.md)). Beyond the plan: one core is faster, too: 1.2 to 1.5 times without cloth on cloth, and 1.6 to 2.3 times with it, from tighter loops and a new search. That part was held against 0.1.0 bit by bit
@@ -61,7 +63,7 @@ source.
       A flag flaps by itself ([note 014](../architecture/014-what-flaps-has-no-rest.md)).
 - [x] **3.4 Rest** (2026-12-29): what doesn't move costs nothing, once `tawami_sleep` is called ([ADR 0023](../adr/0023-what-touches-sleeps-together.md)). And `tawami_rest` works in packs, four numbers at a time and on several threads ([ADR 0022](../adr/0022-packs-for-the-last-calculation.md)): a turn for 45 × 45 points takes 16 ms with eight threads, where it took 126. What still makes the stool's cloth take most of a
       minute are its many turns, for one face across the rim of the seat. Beyond the plan: tiles in place of a grid for the search ([ADR 0024](../adr/0024-tiles-say-who-is-near.md)), towards the 4 ms. Where cloth touches cloth they are not reached: 9 to 11 ms ([speed](state.md#speed)).
-- [ ] **Release 0.2.0**
+- [x] **Release 0.2.0** (2026-12-29)
 
 ## 0.3.0 — Soft solids
 
