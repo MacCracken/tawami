@@ -3,6 +3,15 @@
 # Units are metres, seconds, kilograms and newtons, and y is up, as in glTF. Points and springs are numbered from 0 in
 # the order they were made, and are never renumbered.
 
+# Air, in SI units (src/wind.cyr).
+# - x, y, z: the wind, in m/s, the way it blows.
+# - density: in kg/m³; 0 for none.
+# - plate: the pressure on a face that the stream meets squarely, as a part of density/2 · speed². 1.2 for one that is
+#   up to five times as long as it is wide, 2.0 for a long strip.
+# - round: the same for a rope, over its diameter: 1.1.
+# - skin: how the air rubs along either side of a face, and around a rope: 0.001 to 0.01, or 0.
+struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64; skin: f64; }
+
 # Contacts in rounds (src/rounds.cyr). list: the numbers of the contacts, round by round, and in each as they came.
 # cuts: where in the list each round begins, as an address, and at the end where it ends. many: how many rounds there
 # are.
@@ -56,6 +65,12 @@ struct TawamiWorld {
     # src/rounds.cyr. taken: a word for each point, 0 while nobody sorts; hold_rounds: the holds; close_rounds: the
     # pairs. picks: the numbers of who is sorted.
     taken: TawamiBuf; picks: TawamiBuf; hold_rounds: TawamiRounds; close_rounds: TawamiRounds;
+    # src/wind.cyr. air: what the world is filled with; layers: the wind by heights, if it isn't the same everywhere;
+    # corners: which patches each point belongs to that feel the air; drafts: what it gives each patch; gales: what it
+    # presses with on each point when nothing moves. airy_points, airy_patches: how many there were when the first of
+    # these was made. dead: 1 while the forces in `gales` hold, wherever the points go.
+    air: TawamiAir; layers: TawamiBuf; corners: TawamiBuf; drafts: TawamiBuf; gales: TawamiBuf;
+    airy_points; airy_patches; dead;
     error;
 }
 
@@ -116,6 +131,16 @@ fn _tawami_spare(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 #inline
 fn _tawami_desk(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, desk); }
 #inline
+fn _tawami_air_of(w: *TawamiWorld): *TawamiAir { var p = w; return p + offsetof(TawamiWorld, air); }
+#inline
+fn _tawami_layers(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, layers); }
+#inline
+fn _tawami_corners(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, corners); }
+#inline
+fn _tawami_drafts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, drafts); }
+#inline
+fn _tawami_gales(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, gales); }
+#inline
 fn _tawami_plans(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, plan); }
 
 #inline
@@ -131,8 +156,8 @@ fn _tawami_close_rounds(w: *TawamiWorld): *TawamiRounds { var p = w; return p + 
 #inline
 fn _tawami_row(b: *TawamiBuf, id): *TawamiFour { return _tawami_fours(b.ptr + id * _TAWAMI_ROW); }
 
-# Makes `w` an empty world: gravity 9.81 m/s² downward, no drag, 60 frames a second with 20 small steps each. Call it
-# on a new record before anything else.
+# Makes `w` an empty world: gravity 9.81 m/s² downward, no air, no drag, 60 frames a second with 20 small steps each.
+# Call it on a new record before anything else.
 fn tawami_init(w: *TawamiWorld): i64 {
     memset(w, 0, sizeof(TawamiWorld));
     w.gx = 0.0;
@@ -151,6 +176,10 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
     _tawami_buf_drop(_tawami_plans(w));
+    _tawami_buf_drop(_tawami_layers(w));
+    _tawami_buf_drop(_tawami_corners(w));
+    _tawami_buf_drop(_tawami_drafts(w));
+    _tawami_buf_drop(_tawami_gales(w));
     _tawami_buf_drop(_tawami_slacks(w));
     _tawami_buf_drop(_tawami_loaded(w));
     _tawami_buf_drop(_tawami_busy(w));

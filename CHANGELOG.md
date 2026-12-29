@@ -7,6 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Towards 0.2.0: real fabrics, in real time.
 
 ### Added
+- **Wind, and air** (`tawami_air`, `tawami_wind`, `tawami_wind_at`, `tawami_still_air`): the air presses on every face as on a flat plate at that angle, by Hoerner's law, and on every rope as on a cylinder, and rubs along both ([ADR 0021](docs/adr/0021-the-air-meets-plates.md)). Still air slows what falls. The wind may be another one at each height, and
+  [pavan](https://github.com/MacCracken/pavan) has it over grass, towns and the sea ([guide](docs/guides/wind.md)). `tawami_unrest` counts the wind, and `tawami_rest` finds the resting place in it. Without `tawami_air` there is none, and nothing changes.
+- An example, a [flag](docs/examples/flag.cyr) in pavan's wind. pavan 2.1.1 is an optional dependency for it and for a suite; no bundle needs it.
 - **Several threads** (`tawami_threads`): a world is worked on by as many as you say, from 1 to 64, and what comes out has the same bits for any number ([ADR 0019](docs/adr/0019-a-crew-that-waits-for-tasks.md)). Springs and what is bent are cut into strips and seams, for a mesh of any shape and numbering
   ([ADR 0006](docs/adr/0006-strips-for-threads.md)), and contacts are done in rounds in which no two share a point ([ADR 0020](docs/adr/0020-contacts-in-rounds.md)). A world begins with one thread, and its threads end with `tawami_drop`.
 - `tests/threads.tcyr`: every task is done once, nothing that is done at once has a point in common, and four scenes agree in every word with 1, 2, 4, 8 and changing threads. The fuzzers move each random world a second time by several threads.

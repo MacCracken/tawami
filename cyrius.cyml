@@ -28,6 +28,7 @@ modules = [
     "src/skin.cyr",
     "src/close.cyr",
     "src/search.cyr",
+    "src/wind.cyr",
     "src/step.cyr",
     "src/rest.cyr",
     "src/enough.cyr",
@@ -51,6 +52,7 @@ modules = [
     "src/skin.cyr",
     "src/close.cyr",
     "src/search.cyr",
+    "src/wind.cyr",
     "src/step.cyr",
     "src/rest.cyr",
     "src/enough.cyr",
@@ -73,9 +75,17 @@ tag = "0.1.0"
 modules = ["dist/katachi.cyr"]
 optional = true
 
+# For a suite and an example only, which take their wind from it (docs/guides/wind.md): pavan 2.1.1. No bundle needs it.
+[deps.pavan]
+git = "https://github.com/MacCracken/pavan.git"
+tag = "2.1.1"
+modules = ["dist/pavan.cyr"]
+optional = true
+
 [features]
 default = []
 model = ["katachi"]
+wind = ["pavan"]
 
 [test]
 timeout = 900        # seconds: under an emulator, on few cores and all at once, the longest suites take minutes

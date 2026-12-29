@@ -5,7 +5,7 @@ This is for whoever works on the library. How a project uses it is in the [READM
 ## Build
 
 ```sh
-cyrius deps --features model                           # resolve katachi and hisab, for the second bundle
+cyrius deps --features model,wind                      # resolve katachi and hisab, for the second bundle, and pavan
 cyrius build programs/smoke.cyr build/tawami-smoke       # compile-link smoke
 cyrius distlib --all                                   # produce both bundles in dist/
 cyrius test                                            # run tests/*.tcyr
@@ -20,7 +20,7 @@ cyrius test                                            # run tests/*.tcyr
   compares those between the targets. `tests/part.cyr` measures what a cloth has become in a model, and `tests/judge.cyr` judges from outside whether a world is at rest.
 - `dist/tawami.cyr` — single-file bundle produced by `cyrius distlib`. Consumers `include` this from their own `cyrius.cyml [deps.tawami] modules = ["dist/tawami.cyr"]`.
 - `dist/tawami-model.cyr` — the same, the last calculation and the way into a katachi model. A program takes the one or the other.
-- `lib/` — the standard library's modules, and katachi with hisab, which only `src/katachi.cyr` and its suites use. A suite that needs them includes them by name, so the others compile without them.
+- `lib/` — the standard library's modules, katachi with hisab, which only `src/katachi.cyr` and its suites use, and pavan for a suite and the flag. A suite that needs them includes them by name, so the others compile without them.
 
 ## Adding a feature
 

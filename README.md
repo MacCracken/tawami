@@ -46,7 +46,20 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, and the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, and in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind.
+
+## Wind
+
+```cyrius
+var air: TawamiAir;
+tawami_still_air(&air);                                         # that of sea level: it slows what falls
+air.x = 10.0;                                                   # m/s
+tawami_air(&w, &air);
+```
+
+![A red flag in a wind, from six sides](docs/images/flag.png)
+
+*A flag of 90 × 60 cm in a wind of 10 m/s, taken after four seconds. Each triangle is pushed as a flat plate at that angle is. The wind and the density of the air come from [pavan](https://github.com/MacCracken/pavan) ([guide](docs/guides/wind.md)).*
 
 ## Several threads
 

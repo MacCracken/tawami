@@ -206,7 +206,7 @@ fn _tawami_still_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
     hold[0] = 0;
     var fine = 1;
     var rules = _tawami_rules(w, t);
-    if (w.gx != 0.0 || w.gy != 0.0 || w.gz != 0.0) {
+    if (w.gx != 0.0 || w.gy != 0.0 || w.gz != 0.0 || w.dead == 1) {
         fine = _tawami_neighbours(w, t, rules, 1, start, &hold, work);
         if (fine == 1 && _tawami_all_held(w, t, start, _tawami_i64s(hold[0]), work, work + points) == 0) { fine = -1; }
         if (hold[0] != 0) { fl_free(hold[0]); }
@@ -509,6 +509,10 @@ fn _tawami_rise(w: *TawamiWorld, t: *TawamiStill, size: *f64): f64 {
             var v: *f64 = _tawami_row(_tawami_speed(w), i);
             var sum: f64 = w.gx * (p[0] - q[0]) + w.gy * (p[1] - q[1]) + w.gz * (p[2] - q[2]);
             rise = rise - v[3] * sum;
+            if (w.dead == 1) {                       # the air presses on, as if it were a weight
+                var g: *f64 = _tawami_row(_tawami_gales(w), i);
+                rise = rise - (g[0] * (p[0] - q[0]) + g[1] * (p[1] - q[1]) + g[2] * (p[2] - q[2]));
+            }
             all = all + v[3] * f64_abs(w.gx * p[0] + w.gy * p[1] + w.gz * p[2]);
         }
     }
@@ -1147,23 +1151,10 @@ fn _tawami_after(w: *TawamiWorld, c: *TawamiBefore, back): i64 {
     return 0;
 }
 
-# Moves every point to where nothing pulls any more, near to where it is: the resting place, without the mistakes of
-# small steps. Time stands still meanwhile. When it goes on, the world stays there; what lies on something may creep by
-# some thousandths of a millimetre. Let it settle first (tawami_settle), so that it finds the folds that gravity made
-# and not some others; a second or two is enough.
-#
-# Returns the largest force that is left on a point, in newtons, as tawami_unrest does: about 1e-11 for a cloth. -1.0
-# when the world has an error. Much more than that means that there is no such place, as when nothing holds a point,
-# or that it has not been reached. Then the world has come nearer to it, and calling this again goes on from there; or
-# it hasn't, and is as it was.
-#
-# Bodies, and cloths that touch each other, hold with all they have, also by rubbing. So there are many such places,
-# and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
-# takes longer: seconds for a few hundred points, and a minute or two for two thousand.
+# Looks for the place where nothing pulls, with whatever the air presses with held as it is. As tawami_rest, which it is
+# without air.
 #must_use
-fn tawami_rest(w: *TawamiWorld): f64 {
-    if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
-    if (tawami_points(w) == 0) { return 0.0; }
+fn _tawami_come_to_rest(w: *TawamiWorld): f64 {
     var t: TawamiStill;
     var c: TawamiBefore;
     memset(&t, 0, sizeof(TawamiStill));
@@ -1204,5 +1195,137 @@ fn tawami_rest(w: *TawamiWorld): f64 {
         _tawami_fail(w, TAWAMI_ERR_MEMORY);
         return -1.0;
     }
+    return tawami_unrest(w);
+}
+
+# How often tawami_rest asks the air anew, and from how many answers it learns.
+const _TAWAMI_GALES = 60;
+const _TAWAMI_ANSWERS = 6;
+
+# What the air presses with depends on how things lie, and that on what the air presses with. Whoever just goes from
+# the one to the other, by turns, goes too far each time when the wind is stronger than the weight. So the next forces
+# to try come from the last few: those that would have answered themselves, if the answers changed evenly (Anderson,
+# "Iterative Procedures for Nonlinear Integral Equations", Journal of the ACM 12(4), 1965, as in Walker and Ni,
+# "Anderson Acceleration for Fixed-Point Iterations", SIAM Journal on Numerical Analysis 49(4), 2011).
+#
+# In `work`, for 3 · points numbers each: what was tried last, by how much the answer differed from it, and the
+# changes of both, _TAWAMI_ANSWERS times. The row `gales` has the answer to what was tried, and gets what to try next.
+# turn: how often this has been called before, for this world.
+fn _tawami_mix(w: *TawamiWorld, work: *f64, turn): i64 {
+    var n = 3 * tawami_points(w);
+    var gale: *f64 = _tawami_row(_tawami_gales(w), 0);
+    var last: *f64 = work;
+    var off: *f64 = work + n;
+    var many = turn - 1;
+    if (many > _TAWAMI_ANSWERS) { many = _TAWAMI_ANSWERS; }
+    if (turn == 0) {                                 # the first answer is tried as it is
+        for (var i = 0; i < n; i = i + 1) { last[i] = gale[i + i / 3]; }
+        return 0;
+    }
+    # The newest change goes where the oldest one was.
+    var slot = (turn - 2) % _TAWAMI_ANSWERS;
+    if (turn >= 2) {
+        var df: *f64 = work + (2 + 2 * slot) * n;
+        for (var i = 0; i < n; i = i + 1) { df[i] = (gale[i + i / 3] - last[i]) - off[i]; }
+    }
+    for (var i = 0; i < n; i = i + 1) { off[i] = gale[i + i / 3] - last[i]; }
+    # The parts of the changes that take the most away from `off`: the normal equations, by elimination, with a hair
+    # added to what stands on the diagonal.
+    var m: f64[_TAWAMI_ANSWERS * (_TAWAMI_ANSWERS + 1)];
+    var wide = _TAWAMI_ANSWERS + 1;
+    for (var a = 0; a < many; a = a + 1) {
+        var fa: *f64 = work + (2 + 2 * a) * n;
+        for (var b = 0; b <= many; b = b + 1) {
+            var fb: *f64 = off;
+            if (b < many) { fb = work + (2 + 2 * b) * n; }
+            var sum: f64 = 0.0;
+            for (var i = 0; i < n; i = i + 1) { sum = sum + fa[i] * fb[i]; }
+            if (a == b) {
+                sum = sum * 1.000000000001;
+                if (!(sum > 0.0)) { sum = 1.0; }     # a change of nothing takes nothing away
+            }
+            if (b == many) { m[a * wide + _TAWAMI_ANSWERS] = sum; } else { m[a * wide + b] = sum; }
+        }
+    }
+    for (var a = 0; a < many; a = a + 1) {
+        for (var b = a + 1; b < many; b = b + 1) {
+            var part: f64 = m[b * wide + a] / m[a * wide + a];
+            for (var c = a; c < many; c = c + 1) { m[b * wide + c] = m[b * wide + c] - part * m[a * wide + c]; }
+            m[b * wide + _TAWAMI_ANSWERS] = m[b * wide + _TAWAMI_ANSWERS] - part * m[a * wide + _TAWAMI_ANSWERS];
+        }
+    }
+    for (var a = many - 1; a >= 0; a = a - 1) {
+        var sum: f64 = m[a * wide + _TAWAMI_ANSWERS];
+        for (var c = a + 1; c < many; c = c + 1) { sum = sum - m[a * wide + c] * m[c * wide + _TAWAMI_ANSWERS]; }
+        m[a * wide + _TAWAMI_ANSWERS] = sum / m[a * wide + a];
+    }
+    # What is tried next, and how much that differs from the last, for the next call.
+    var to: *f64 = work + (3 + 2 * ((turn - 1) % _TAWAMI_ANSWERS)) * n;
+    for (var i = 0; i < n; i = i + 1) {
+        var go: f64 = off[i];
+        for (var a = 0; a < many; a = a + 1) {
+            var fa: *f64 = work + (2 + 2 * a) * n;
+            var ga: *f64 = work + (3 + 2 * a) * n;
+            go = go - m[a * wide + _TAWAMI_ANSWERS] * (fa[i] + ga[i]);
+        }
+        gale[i + i / 3] = go;
+    }
+    for (var i = 0; i < n; i = i + 1) {
+        to[i] = gale[i + i / 3];
+        last[i] = last[i] + to[i];
+        gale[i + i / 3] = last[i];
+    }
+    return 0;
+}
+
+# Moves every point to where nothing pulls any more, near to where it is: the resting place, without the mistakes of
+# small steps. Time stands still meanwhile. When it goes on, the world stays there; what lies on something may creep by
+# some thousandths of a millimetre. Let it settle first (tawami_settle), so that it finds the folds that gravity made
+# and not some others; a second or two is enough.
+#
+# Returns the largest force that is left on a point, in newtons, as tawami_unrest does: about 1e-11 for a cloth. -1.0
+# when the world has an error. Much more than that means that there is no such place, as when nothing holds a point,
+# or that it has not been reached. Then the world has come nearer to it, and calling this again goes on from there; or
+# it hasn't, and is as it was.
+#
+# In a wind it is the place where a steady one holds it, if there is one: a flag that flaps has none. The air presses
+# by how things lie, so it is asked again each time that they have moved, up to 60 times.
+#
+# Bodies, and cloths that touch each other, hold with all they have, also by rubbing. So there are many such places,
+# and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
+# takes longer: seconds for a few hundred points, and a minute or two for two thousand.
+#must_use
+fn tawami_rest(w: *TawamiWorld): f64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
+    if (tawami_points(w) == 0) { return 0.0; }
+    if (_tawami_windy(w) == 0) { return _tawami_come_to_rest(w); }
+    var first: f64 = tawami_unrest(w);
+    var left: f64 = first;
+    var enough: f64 = 0.0000000000001 * _tawami_strongest(w);
+    var c: TawamiBefore;
+    var work = fl_alloc(24 * tawami_points(w) * (2 + 2 * _TAWAMI_ANSWERS));
+    if (work == 0 || _tawami_before(w, &c) == 0) {
+        if (work != 0) { fl_free(work); }
+        _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        return -1.0;
+    }
+    for (var turn = 0; turn < _TAWAMI_GALES && left > enough && w.error == TAWAMI_ERR_NONE; turn = turn + 1) {
+        if (_tawami_gale(w) == 0) {
+            _tawami_fail(w, TAWAMI_ERR_MEMORY);
+            break;
+        }
+        _tawami_mix(w, _tawami_f64s(work), turn);
+        w.dead = 1;
+        var bad = _tawami_come_to_rest(w) < 0.0;
+        w.dead = 0;
+        if (bad == 1) { break; }
+        var now: f64 = tawami_unrest(w);
+        var stuck = turn > 8 && now > 0.99 * left;   # it doesn't get nearer
+        left = now;
+        if (stuck == 1) { break; }
+    }
+    fl_free(work);
+    _tawami_after(w, &c, !(left <= first));
+    if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
     return tawami_unrest(w);
 }

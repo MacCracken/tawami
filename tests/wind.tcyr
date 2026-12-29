@@ -1,0 +1,482 @@
+# wind.tcyr — what the air does: the pressure on a plate at every angle and on a cylinder, a sheet that falls in still
+# air, a rope that hangs in a wind, also in one that is stronger higher up, and what is light in a storm.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# The force on a plate by Hoerner's formula, in newtons: where the stream of `fast` m/s meets it at an angle with this
+# sine.
+fn hoerner(area: f64, density: f64, plate: f64, fast: f64, sine: f64): f64 {
+    return 0.5 * density * area * plate * fast * fast * sine / (0.56 + 0.44 * sine);
+}
+
+# What all points of a world have got in one small step, times their mass, over its time: the whole force on them, and
+# its moment about the origin.
+fn whole(w: *TawamiWorld, f: *f64, m: *f64) {
+    set(f, 0.0, 0.0, 0.0);
+    set(m, 0.0, 0.0, 0.0);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        var q: *f64 = _tawami_row(_tawami_was(w), i);
+        var g: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { g[k] = v[3] * v[k] / w.small; }
+        for (var k = 0; k < 3; k = k + 1) {
+            f[k] = f[k] + g[k];
+            m[k] = m[k] + q[(k + 1) % 3] * g[(k + 2) % 3] - q[(k + 2) % 3] * g[(k + 1) % 3];
+        }
+    }
+    return 0;
+}
+
+# A triangle and a cylinder in a stream, at angles all round: Hoerner's pressure at right angles to the plate, and the
+# cross-flow principle for the cylinder, both with rubbing along them, and no moment about their middles.
+fn test_laws() {
+    test_group("the pressure on a plate and on a cylinder");
+    var off: f64 = 0.0;
+    var turned: f64 = 0.0;
+    var round: f64 = 0.0;
+    for (var i = 0; i < 40; i = i + 1) {
+        var angle: f64 = 0.157 * f64_from(i) + 0.01;
+        var sine: f64 = ganita_f64_sin_cr(angle);
+        var cosine: f64 = ganita_f64_cos_cr(angle);
+        for (var kind = 0; kind < 2; kind = kind + 1) {
+            var w: TawamiWorld;
+            tawami_init(&w);
+            tawami_gravity(&w, 0.0, 0.0, 0.0);
+            var air: TawamiAir;
+            tawami_still_air(&air);
+            air.x = 7.0;
+            air.skin = 0.01;
+            tawami_air(&w, &air);
+            # Its middle is the origin. The plate lies along (cos, sin, 0) and z, and the cylinder along the first.
+            var size: f64 = 0.0;
+            if (kind == 0) {
+                tawami_point(&w, -0.2 * cosine, -0.2 * sine, -0.1, 1.0);
+                tawami_point(&w, 0.3 * cosine, 0.3 * sine, -0.2, 2.0);
+                tawami_point(&w, -0.1 * cosine, -0.1 * sine, 0.3, 3.0);
+                tawami_face(&w, 0, 1, 2);
+                size = 0.5 * (0.5 * 0.4 + 0.1 * 0.1);          # half of |(0.5, -0.1) × (0.1, 0.4)|
+            } else {
+                tawami_point(&w, -0.2 * cosine, -0.2 * sine, 0.0, 1.0);
+                tawami_point(&w, 0.2 * cosine, 0.2 * sine, 0.0, 2.0);
+                tawami_thread(&w, 0, 1);
+                tawami_thick(&w, 0, 2, 0.005);
+                size = 0.4 * 0.01;                   # length times diameter
+            }
+            _tawami_steps(&w, 1, 0.0, 0.0);
+            var f: f64[3];
+            var m: f64[3];
+            whole(&w, &f, &m);
+            # Beside the plate or the cylinder, and along it.
+            var into: f64 = f[0] * sine - f[1] * cosine;
+            var along: f64 = f[0] * cosine + f[1] * sine;
+            var want: f64 = hoerner(size, 1.225, 1.2, 7.0, f64_abs(sine));
+            var rub: f64 = 1.225 * size * 0.01 * 49.0 * cosine;
+            if (kind == 1) {
+                want = 0.5 * 1.225 * size * 1.1 * 49.0 * sine * sine;
+                rub = 1.5707963267948966 * 1.225 * size * 0.01 * 49.0 * cosine;
+            }
+            if (sine < 0.0) { want = -want; }
+            var wrong: f64 = worse(f64_abs(into - want), along - rub);
+            wrong = worse(wrong, f[2]) / 1.225;
+            if (kind == 0) { off = worse(off, wrong); } else { round = worse(round, wrong); }
+            turned = worse(worse(worse(turned, m[0]), m[1]), m[2]);
+            tawami_drop(&w);
+        }
+    }
+    told("the plate is off by, N", off);
+    told("the cylinder is off by, N", round);
+    told("moment about the middle, N·m", turned);
+    assert(off < 0.0000000001, "a plate: Hoerner's formula at every angle");
+    assert(round < 0.0000000001, "a cylinder: only what crosses it counts");
+    assert(turned < 0.0000000001, "and it acts in the middle");
+    return 0;
+}
+
+# A sheet of 100 g/m² that falls flat in still air reaches the speed at which the air carries it, V = √(2·m·g/(ρ·C)),
+# and on the way it has the speed V·tanh(g·t/V). The second has the mistake of a small step.
+fn test_falling() {
+    test_group("a sheet falls in still air");
+    var mistakes: f64[2];
+    for (var fine = 0; fine < 2; fine = fine + 1) {
+        var w: TawamiWorld;
+        var f: TawamiFabric;
+        var c: f64[3];
+        var a: f64[3];
+        var b: f64[3];
+        cotton(&f);
+        f.mass = 0.1;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 20 + 20 * fine);
+        set(&c, 0.0, 0.0, 0.0);
+        set(&a, 0.4, 0.0, 0.0);
+        set(&b, 0.0, 0.0, 0.4);
+        tawami_cloth(&w, &c, &a, &b, 4, 4, &f);
+        var air: TawamiAir;
+        tawami_still_air(&air);
+        tawami_air(&w, &air);
+        var last: f64 = f64_sqrt(2.0 * 0.1 * 9.81 / (1.225 * 1.2));
+        for (var i = 0; i < 6; i = i + 1) { tawami_frame(&w); }              # a tenth of a second
+        # The mean of all points, by mass.
+        var sum: f64 = 0.0;
+        for (var i = 0; i < 25; i = i + 1) {
+            var s: *f64 = _tawami_row(_tawami_speed(&w), i);
+            sum = sum - s[3] * s[1];
+        }
+        var x: f64 = 9.81 * 0.1 / last;
+        var up: f64 = ganita_f64_exp_cr(x);
+        var want: f64 = last * (up - 1.0 / up) / (up + 1.0 / up);
+        mistakes[fine] = sum / (0.1 * 0.16) / want - 1.0;
+        for (var i = 0; i < 180; i = i + 1) { tawami_frame(&w); }
+        sum = 0.0;
+        for (var i = 0; i < 25; i = i + 1) {
+            var s: *f64 = _tawami_row(_tawami_speed(&w), i);
+            sum = sum - s[3] * s[1];
+        }
+        if (fine == 1) {
+            told("after 0.1 s it is too fast by, of its speed, with 20 small steps", mistakes[0]);
+            told("  with 40", mistakes[1]);
+            told("after 3 s, of the speed at which the air carries it", sum / (0.1 * 0.16) / last);
+            assert(f64_abs(mistakes[0]) < 0.003, "V·tanh(g·t/V) within 0.3 %");
+            assert(f64_abs(mistakes[0] / mistakes[1] - 2.0) < 0.1, "half as wrong with twice the steps");
+            assert(f64_abs(sum / (0.1 * 0.16) / last - 1.0) < 0.000000001, "and the air carries it in the end");
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# The wind at a height as the suite's own calculation takes it: `layers` numbers of heights and speeds.
+fn speed_at(high: f64, heights: *f64, speeds: *f64, layers): f64 {
+    if (high <= heights[0]) { return speeds[0]; }
+    for (var i = 1; i < layers; i = i + 1) {
+        if (high <= heights[i]) {
+            var part: f64 = (high - heights[i - 1]) / (heights[i] - heights[i - 1]);
+            return speeds[i - 1] + (speeds[i] - speeds[i - 1]) * part;
+        }
+    }
+    return speeds[layers - 1];
+}
+
+# How a rope of `n` links hangs in a wind along x, by statics, from its lower end upward: a link lies along the pull
+# in it, and that is the weight and the wind of all below, half of its own included. Its own wind depends on how it
+# lies, so its angle is found by halving. The points into `out` (x and y, from the top), for a guess of how deep the
+# lower end hangs; how deep it hangs with that is returned. `top`: the height of the upper end.
+fn hang_in_wind(n, l: f64, weight: f64, wind: f64, stretch: f64, top: f64, deep: f64, heights: *f64, speeds: *f64,
+  layers, out: *f64): f64 {
+    # Below the lowest link: half a link's weight. Its half of the wind is added with the link itself.
+    var sx: f64 = 0.0;
+    var sy: f64 = 0.5 * weight;
+    var y: f64 = top - deep;
+    var x: f64 = 0.0;
+    out[2 * n] = 0.0;
+    out[2 * n + 1] = y;
+    for (var i = n - 1; i >= 0; i = i - 1) {
+        # The angle from the vertical, a: the pull at the lower point of the link is (sx + F/2, sy) plus what beside the
+        # link it presses with; along the link it goes on. F: 0.5·ρ·d·C·l·U²·cos² a, at right angles to the link.
+        var low: f64 = 0.0;
+        var high: f64 = 1.5707963267948966;
+        var px: f64 = 0.0;
+        var py: f64 = 0.0;
+        var fx: f64 = 0.0;
+        var fy: f64 = 0.0;
+        var long: f64 = l;
+        for (var turn = 0; turn < 200; turn = turn + 1) {
+            var a: f64 = 0.5 * (low + high);
+            var c: f64 = ganita_f64_cos_cr(a);
+            var s: f64 = ganita_f64_sin_cr(a);
+            var pull: f64 = f64_sqrt(px * px + py * py);
+            long = l * (1.0 + pull / stretch);
+            var u: f64 = speed_at(y + 0.5 * long * c, heights, speeds, layers);
+            var f: f64 = wind * long * u * u * c * c;
+            fx = f * c;                              # the wind blows along x, and lifts what leans
+            fy = f * s;
+            px = sx + 0.5 * fx;
+            py = sy - 0.5 * fy;
+            # What the lower point is pulled by has to lie along the link: px·c = py·s.
+            if (px * c > py * s) { low = a; } else { high = a; }
+        }
+        var a: f64 = 0.5 * (low + high);
+        x = x - long * ganita_f64_sin_cr(a);
+        y = y + long * ganita_f64_cos_cr(a);
+        out[2 * i] = x;
+        out[2 * i + 1] = y;
+        sx = sx + fx;
+        sy = sy - fy + weight;
+    }
+    for (var i = 0; i <= n; i = i + 1) { out[2 * i] = out[2 * i] - x; }
+    return y - (top - deep);
+}
+
+# A rope of 1 m and 8 mm that hangs in a wind of 9 m/s is straight, at the angle where its weight and the wind across it
+# cancel, W·sin a = 0.5·ρ·d·C·U²·cos² a: after settling, and by the last calculation. Then the same rope in a wind that
+# grows with the height, against the calculation above.
+fn test_rope() {
+    test_group("a rope hangs in a wind");
+    var heights: f64[4];
+    var speeds: f64[4];
+    heights[0] = -1.0;
+    heights[1] = -0.6;
+    heights[2] = -0.25;
+    heights[3] = 0.1;
+    for (var layered = 0; layered < 2; layered = layered + 1) {
+        speeds[0] = 9.0;
+        speeds[1] = 9.0;
+        speeds[2] = 9.0;
+        speeds[3] = 9.0;
+        if (layered == 1) {
+            speeds[0] = 2.0;
+            speeds[1] = 6.0;
+            speeds[2] = 15.0;
+            speeds[3] = 18.0;
+        }
+        for (var exact = 0; exact < 2; exact = exact + 1) {
+            var w: TawamiWorld;
+            var a: f64[3];
+            var b: f64[3];
+            tawami_init(&w);
+            set(&a, 0.0, 0.0, 0.0);
+            set(&b, 0.0, -1.0, 0.0);
+            tawami_rope(&w, &a, &b, 20, 0.06, 5000.0);
+            tawami_thick(&w, 0, 21, 0.004);
+            tawami_hold(&w, 0);
+            var air: TawamiAir;
+            tawami_still_air(&air);
+            air.x = 9.0;
+            tawami_air(&w, &air);
+            for (var i = 0; i < 4 && layered == 1; i = i + 1) { tawami_wind_at(&w, heights[i], speeds[i], 0.0, 0.0); }
+            if (exact == 0) { tawami_settle(&w, 30.0); } else { tawami_settle(&w, 1.0); }
+            var left: f64 = tawami_unrest(&w);
+            if (exact == 1) { left = tawami_rest(&w); }
+            # The suite's own: how deep it hangs is found by going on from each answer.
+            var out: f64[42];
+            var deep: f64 = 1.0;
+            for (var turn = 0; turn < 100; turn = turn + 1) {
+                var off: f64 = hang_in_wind(20, 0.05, 0.06 * 9.81 / 20.0, 0.5 * 1.225 * 0.008 * 1.1, 5000.0, 0.0, deep,
+                  &heights, &speeds, 4, &out) - deep;
+                deep = deep + off;
+            }
+            var most: f64 = 0.0;
+            for (var i = 0; i <= 20; i = i + 1) {
+                var p: f64[3];
+                tawami_where(&w, i, &p);
+                most = worse(worse(worse(most, p[0] - out[2 * i]), p[1] - out[2 * i + 1]), p[2]);
+            }
+            if (exact == 0) { told("force left after 30 s, N", left); }
+            if (exact == 1) { told("force left by the last calculation, N", left); }
+            told("  off from statics by, m", most);
+            assert(most < 0.000000001, "it hangs where statics says");
+            if (layered == 0 && exact == 1) {
+                # By the formula, without the suite's calculation: the angle, by halving.
+                var low: f64 = 0.0;
+                var high: f64 = 1.5707963267948966;
+                for (var turn = 0; turn < 200; turn = turn + 1) {
+                    var m: f64 = 0.5 * (low + high);
+                    var c: f64 = ganita_f64_cos_cr(m);
+                    var f: f64 = 0.5 * 1.225 * 0.008 * 1.1 * 81.0 * c * c;
+                    if (0.06 * 9.81 * ganita_f64_sin_cr(m) < f) { low = m; } else { high = m; }
+                }
+                var bent: f64 = 0.0;
+                var p: f64[3];
+                tawami_where(&w, 20, &p);
+                var slope: f64 = p[0] / -p[1];
+                for (var i = 1; i < 20; i = i + 1) {
+                    tawami_where(&w, i, &p);
+                    bent = worse(bent, p[0] + slope * p[1]);
+                }
+                var want: f64 = ganita_f64_sin_cr(low) / ganita_f64_cos_cr(low);
+                told("it leans by, over the formula", slope / want - 1.0);
+                told("  and is bent by, m", bent);
+                assert(f64_abs(slope / want - 1.0) < 0.0002, "it leans as the formula says, but for its stretch");
+                assert(bent < 0.00001, "and is straight, but for the same");
+            }
+            tawami_drop(&w);
+        }
+    }
+    return 0;
+}
+
+# A strip of cloth hangs in a wind of 1 m/s at the angle where μ·g·sin a = Hoerner's pressure for a stream that meets
+# it at 90° - a, for two sizes of its meshes.
+fn test_strip() {
+    test_group("a strip of cloth hangs in a wind");
+    var low: f64 = 0.0;
+    var high: f64 = 1.5707963267948966;
+    for (var turn = 0; turn < 200; turn = turn + 1) {
+        var m: f64 = 0.5 * (low + high);
+        if (0.15 * 9.81 * ganita_f64_sin_cr(m) < hoerner(1.0, 1.225, 2.0, 1.0, ganita_f64_cos_cr(m))) {
+            low = m;
+        } else {
+            high = m;
+        }
+    }
+    told("the angle, in degrees", low * 57.29577951308232);
+    var mistakes: f64[2];
+    for (var fine = 0; fine < 2; fine = fine + 1) {
+        var n = 10 + 10 * fine;
+        var w: TawamiWorld;
+        var f: TawamiFabric;
+        var c: f64[3];
+        var a: f64[3];
+        var b: f64[3];
+        cotton(&f);
+        tawami_init(&w);
+        set(&c, 0.0, 0.0, 0.0);
+        set(&a, 0.0, 0.0, 0.1);
+        set(&b, 0.0, -0.5, 0.0);
+        tawami_cloth(&w, &c, &a, &b, 1 + fine, n, &f);
+        for (var i = 0; i <= 1 + fine; i = i + 1) { tawami_hold(&w, i); }
+        var air: TawamiAir;
+        tawami_still_air(&air);
+        air.x = 1.0;
+        air.plate = 2.0;
+        tawami_air(&w, &air);
+        tawami_settle(&w, 5.0);
+        var left: f64 = tawami_rest(&w);
+        var p: f64[3];
+        tawami_where(&w, (n / 2) * (2 + fine), &p);
+        mistakes[fine] = p[0] / -p[1] / (ganita_f64_sin_cr(low) / ganita_f64_cos_cr(low)) - 1.0;
+        told("force left, N", left);
+        told("  the upper half leans too much by", mistakes[fine]);
+        assert(left < 0.0000000001, "it is at rest");
+        tawami_drop(&w);
+    }
+    var most: f64 = worse(f64_abs(mistakes[0]), mistakes[1]);
+    assert(most < 0.001, "it leans as Hoerner says, but for its stretch");
+    return 0;
+}
+
+# Silk of 15 g/m² in a storm of 40 m/s with 2 small steps in a frame: it is carried along and never gets faster than the
+# wind, whatever it does. In still air a cloth that is thrown never gains energy.
+fn test_storm() {
+    test_group("a storm, and still air");
+    var w: TawamiWorld;
+    var f: TawamiFabric;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    cotton(&f);
+    f.mass = 0.015;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 2);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    set(&c, 0.0, 0.0, 0.0);
+    set(&a, 0.0, 0.3, 0.1);
+    set(&b, 0.05, -0.1, 0.3);
+    tawami_cloth(&w, &c, &a, &b, 8, 8, &f);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.x = 40.0;
+    air.skin = 0.01;
+    tawami_air(&w, &air);
+    var most: f64 = 0.0;
+    for (var i = 0; i < 120; i = i + 1) {
+        tawami_frame(&w);
+        for (var j = 0; j < 81; j = j + 1) {
+            var v: f64[3];
+            tawami_how_fast(&w, j, &v);
+            most = worse(most, f64_sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
+        }
+    }
+    told("the fastest that a point ever was, over the wind", most / 40.0);
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "the storm doesn't tear the calculation apart");
+    assert(most > 38.0 && most < 44.0, "it goes with the wind");
+    tawami_drop(&w);
+    cotton(&f);
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    set(&a, 0.24, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.24);
+    tawami_cloth(&w, &c, &a, &b, 8, 8, &f);
+    for (var i = 0; i < 81; i = i + 1) { tawami_push(&w, i, 0.0, 5.0 + 0.05 * f64_from(i % 9), 2.0); }
+    air.x = 0.0;
+    tawami_air(&w, &air);
+    var before: f64 = 0.0;
+    var won: f64 = 0.0;
+    for (var i = 0; i < 81; i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+        before = before + 0.5 * v[3] * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    }
+    var given: f64 = before;
+    for (var i = 0; i < 60; i = i + 1) {
+        tawami_frame(&w);
+        var now: f64 = 0.0;
+        for (var j = 0; j < 81; j = j + 1) {
+            var v: *f64 = _tawami_row(_tawami_speed(&w), j);
+            now = now + 0.5 * v[3] * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        }
+        won = _tawami_more(won, now - before);
+        before = now;
+    }
+    told("motion left after a second in still air, of what it had", before / given);
+    told("  won in a frame at most, of what it had", won / given);
+    assert(won < 0.001 * given, "still air gives nothing");
+    assert(before < 0.1 * given, "it takes");
+    tawami_drop(&w);
+    return 0;
+}
+
+# What is refused, what begins anew, and what the wind is between two heights.
+fn test_calls() {
+    test_group("the calls");
+    var w: TawamiWorld;
+    var u: f64[3];
+    tawami_init(&w);
+    tawami_wind(&w, 1.0, 2.0, 3.0);
+    tawami_wind_here(&w, 77.0, &u);
+    assert(u[0] == 1.0 && u[1] == 2.0 && u[2] == 3.0, "the same at every height");
+    tawami_wind_at(&w, 1.0, 10.0, 0.0, 0.0);
+    tawami_wind_at(&w, 3.0, 20.0, 4.0, 0.0);
+    tawami_wind_at(&w, 4.0, 0.0, 0.0, 8.0);
+    tawami_wind_here(&w, 0.5, &u);
+    assert(u[0] == 10.0 && u[1] == 0.0 && u[2] == 0.0, "below the lowest it is as there");
+    tawami_wind_here(&w, 2.0, &u);
+    assert(u[0] == 15.0 && u[1] == 2.0 && u[2] == 0.0, "it changes evenly between two");
+    tawami_wind_here(&w, 3.0, &u);
+    assert(u[0] == 20.0 && u[1] == 4.0, "at a height it is what was said");
+    tawami_wind_here(&w, 3.75, &u);
+    assert(u[0] == 5.0 && u[1] == 1.0 && u[2] == 6.0, "and between the next two");
+    tawami_wind_here(&w, 9.0, &u);
+    assert(u[0] == 0.0 && u[2] == 8.0, "above the highest it is as there");
+    assert_eq(tawami_wind_at(&w, 4.0, 0.0, 0.0, 0.0), TAWAMI_ERR_VALUE, "heights have to rise");
+    tawami_drop(&w);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.density = -1.0;
+    assert_eq(tawami_air(&w, &air), TAWAMI_ERR_VALUE, "a density below zero is refused");
+    tawami_drop(&w);
+    for (var i = 0; i < 256; i = i + 1) { tawami_wind_at(&w, f64_from(i), 1.0, 0.0, 0.0); }
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "256 heights are taken");
+    assert_eq(tawami_wind_at(&w, 300.0, 1.0, 0.0, 0.0), TAWAMI_ERR_COUNT, "and no more");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_laws();
+    test_falling();
+    test_rope();
+    test_strip();
+    test_storm();
+    test_calls();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -67,9 +67,9 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
     return w.error;
 }
 
-# Adds up all that pulls at each point from within, in newtons, in its row of `load`: its weight, the springs and what
-# is bent. Springs that can't be stretched count with the force of the last small step, all others with what their
-# length says.
+# Adds up all that pulls at each point from within, in newtons, in its row of `load`: its weight, the springs, what is
+# bent, and what the air presses with when nothing moves. Springs that can't be stretched count with the force of the
+# last small step, all others with what their length says.
 fn _tawami_add_within(w: *TawamiWorld): i64 {
     var n = tawami_points(w);
     var rows: *TawamiBuf = _tawami_load(w);
@@ -79,6 +79,18 @@ fn _tawami_add_within(w: *TawamiWorld): i64 {
         l.x = v.w * w.gx;
         l.y = v.w * w.gy;
         l.z = v.w * w.gz;
+    }
+    if (w.dead == 1 || _tawami_windy(w) == 1) {
+        if (w.dead == 0 && _tawami_gale(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        var l: *TawamiFour = _tawami_row(rows, 0);
+        var g: *TawamiFour = _tawami_row(_tawami_gales(w), 0);
+        for (var i = 0; i < n; i = i + 1) {
+            l.x = l.x + g.x;
+            l.y = l.y + g.y;
+            l.z = l.z + g.z;
+            l = l + 1;
+            g = g + 1;
+        }
     }
     for (var i = 0; i < tawami_springs(w); i = i + 1) {
         var s: *TawamiSpring = _tawami_spring_at(w, i);

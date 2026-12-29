@@ -194,8 +194,11 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         _tawami_feel(w);
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     }
+    var windy = _tawami_windy(w);
+    if (windy == 1 && _tawami_air_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         w.eased = 0;
+        if (windy == 1) { _tawami_gust(w); }         # before all others, as it asks how fast things really are
         if (touch == 1 && i > 0) { _tawami_feel(w); }
         if (w.knows == 1) { _tawami_for_rules(w, &_tawami_remember_some); }
         if (touch == 1) {

@@ -1,0 +1,428 @@
+# wind.cyr — what the air does: wind, and still air for what falls (ADR 0021).
+#
+# Every face is a flat plate in a stream, and every thread that is no side of a face a long cylinder. The stream is the
+# wind less how fast the place itself moves. What presses on a plate at the angle a to the stream is
+#     C(a) = plate · sin a / (0.56 + 0.44 · sin a),
+# at right angles to it, whatever the angle (Hoerner, "Fluid-Dynamic Lift", as in Lindenburg, "Investigation into Rotor
+# Blade Aerodynamics", ECN-C--03-025, 2003, 2.3.1). `plate` is what holds for a stream that meets it squarely. A
+# cylinder feels only the part of the stream that crosses it (the cross-flow principle: Relf and Powell, 1917; Divaret,
+# Cadot, Moussou and Doaré, "Normal forces exerted upon a long cylinder oscillating in an axial flow", Journal of Fluid
+# Mechanics 752, 2014). Along both, the air rubs.
+#
+# One part doesn't shelter another, and the air isn't set in motion by the cloth.
+#
+# Only + - * / and a square root, as in the rest of a small step (note 003).
+
+# The wind at a height, in m/s.
+struct TawamiLayer { height: f64; x: f64; y: f64; z: f64; }
+
+# The most layers of wind.
+const _TAWAMI_LAYERS = 256;
+
+# What the air gives a patch, the mass that the patch carries, and the parts of its points in both. In a cloth and a
+# rope they are as in its mass, so that an even wind pushes everything evenly: a third of a triangle for each corner
+# would give every second point of a cloth twice as much as its neighbours. Elsewhere they are the same for all its
+# points, and then the air acts in its middle. How fast a patch is, is meant with these parts, too, or still air could
+# give energy.
+struct TawamiDraft { x: f64; y: f64; z: f64; mass: f64; wa: f64; wb: f64; wc: f64; airy; }
+
+fn _tawami_as_layers(p): *TawamiLayer { return p; }
+fn _tawami_as_drafts(p): *TawamiDraft { return p; }
+
+# Air at rest at sea level, on a day of the standard atmosphere, into `out`: 1.225 kg/m³, with the numbers of a cloth
+# that is no long strip, and without rubbing.
+fn tawami_still_air(out: *TawamiAir): i64 {
+    out.x = 0.0;
+    out.y = 0.0;
+    out.z = 0.0;
+    out.density = 1.225;
+    out.plate = 1.2;
+    out.round = 1.1;
+    out.skin = 0.0;
+    return 0;
+}
+
+# 1 when x is from 0 to `most`.
+#must_use
+fn _tawami_upto(x: f64, most: f64): i64 {
+    if (x >= 0.0 && x <= most) { return 1; }
+    return 0;
+}
+
+# Fills the world with air, the same everywhere: from now on it presses on all faces, and on all threads that are no
+# side of one. A rope feels it by its thickness (tawami_thick), and one without a thickness not at all. A density of 0
+# takes the air out again. An error code.
+fn tawami_air(w: *TawamiWorld, air: *TawamiAir): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var fine = _tawami_near(air.x, air.y, air.z) & _tawami_upto(air.density, 100000.0);
+    fine = fine & _tawami_upto(air.plate, 1000.0) & _tawami_upto(air.round, 1000.0) & _tawami_upto(air.skin, 1000.0);
+    if (fine == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    var to = _tawami_air_of(w);
+    memcpy(to, air, sizeof(TawamiAir));
+    var layers: *TawamiBuf = _tawami_layers(w);
+    layers.len = 0;
+    return TAWAMI_ERR_NONE;
+}
+
+# Changes the wind, in m/s, and nothing else about the air. It is the same everywhere then. For a gust, call it before
+# each frame. An error code.
+fn tawami_wind(w: *TawamiWorld, x: f64, y: f64, z: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    var air: *TawamiAir = _tawami_air_of(w);
+    air.x = x;
+    air.y = y;
+    air.z = z;
+    var layers: *TawamiBuf = _tawami_layers(w);
+    layers.len = 0;
+    return TAWAMI_ERR_NONE;
+}
+
+# Adds what the wind is at a height, in m/s, above all heights that have one already; up to 256 of them. Between two
+# of them it changes evenly, and below the first and above the last it is as there. tawami_wind and tawami_air begin
+# anew. An error code.
+fn tawami_wind_at(w: *TawamiWorld, height: f64, x: f64, y: f64, z: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var layers: *TawamiBuf = _tawami_layers(w);
+    var fine = _tawami_near(x, y, z) & _tawami_near(height, 0.0, 0.0);
+    if (layers.len > 0) {
+        var last: *TawamiLayer = _tawami_as_layers(layers.ptr) + (layers.len - 1);
+        if (!(height > last.height)) { fine = 0; }
+    }
+    if (fine == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    if (layers.len >= _TAWAMI_LAYERS) { return _tawami_fail(w, TAWAMI_ERR_COUNT); }
+    var l: *TawamiLayer = _tawami_as_layers(_tawami_buf_add(layers, 1, sizeof(TawamiLayer)));
+    if (l == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    l.height = height;
+    l.x = x;
+    l.y = y;
+    l.z = z;
+    return TAWAMI_ERR_NONE;
+}
+
+# The wind at a height, into the three f64s at `out`. Zero in a world without air.
+fn tawami_wind_here(w: *TawamiWorld, height: f64, out: *f64): i64 {
+    var u: TawamiFour;
+    _tawami_blow(w, height, &u);
+    out[0] = u.x;
+    out[1] = u.y;
+    out[2] = u.z;
+    return 0;
+}
+
+# The same into a TawamiFour.
+fn _tawami_blow(w: *TawamiWorld, height: f64, out: *TawamiFour): i64 {
+    var layers: *TawamiBuf = _tawami_layers(w);
+    if (layers.len == 0) {
+        var air: *TawamiAir = _tawami_air_of(w);
+        out.x = air.x;
+        out.y = air.y;
+        out.z = air.z;
+        return 0;
+    }
+    # The last layer that isn't above it, or the first.
+    var low = 0;
+    var high = layers.len;
+    var at: *TawamiLayer = _tawami_as_layers(layers.ptr);
+    while (high - low > 1) {
+        var middle = (low + high) / 2;
+        var m: *TawamiLayer = at + middle;
+        if (m.height <= height) { low = middle; } else { high = middle; }
+    }
+    at = at + low;
+    out.x = at.x;
+    out.y = at.y;
+    out.z = at.z;
+    if (!(height > at.height) || high >= layers.len) { return 0; }
+    var up: *TawamiLayer = at + 1;
+    var part: f64 = (height - at.height) / (up.height - at.height);
+    out.x = at.x + part * (up.x - at.x);
+    out.y = at.y + part * (up.y - at.y);
+    out.z = at.z + part * (up.z - at.z);
+    return 0;
+}
+
+# 1 when patch `i` feels the air by itself: a face, or a thread that is no side of one.
+#inline
+fn _tawami_airy(e: *TawamiPatch, owns, i): i64 { return e.c >= 0 || load64(owns + 8 * i) != 0; }
+
+# Notes for each point which patches it belongs to that feel the air, times 4, and as which of their points; and for
+# each of these patches the mass it carries: a share of each of its points, as many as there are such patches at it.
+# When nothing has been added since the last time, there is nothing to do. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_air_ready(w: *TawamiWorld): i64 {
+    var points = tawami_points(w);
+    var many = tawami_patches(w);
+    if (w.airy_points == points && w.airy_patches == many) { return 1; }
+    var owns: *TawamiBuf = _tawami_owns(w);
+    if (owns.len != many && _tawami_own(w) == 0) { return 0; }
+    var drafts: *TawamiBuf = _tawami_drafts(w);
+    var corners: *TawamiBuf = _tawami_corners(w);
+    drafts.len = 0;
+    corners.len = 0;
+    if (many > 0 && _tawami_buf_add(drafts, many, sizeof(TawamiDraft)) == 0) { return 0; }
+    # Where the list of each point begins, one word more for the end, and then the lists.
+    if (_tawami_buf_add(corners, points + 2 + 3 * many, 8) == 0) { return 0; }
+    var starts = corners.ptr + 8;
+    var b: *TawamiBuf = _tawami_patches(w);
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+        for (var i = 0; i < many; i = i + 1) {
+            if (_tawami_airy(e, owns.ptr, i) == 1) {
+                var ids: i64[3];
+                ids[0] = e.a;
+                ids[1] = e.b;
+                ids[2] = e.c;
+                for (var k = 0; k < 3; k = k + 1) {
+                    if (ids[k] < 0) { continue; }
+                    var at = starts + 8 * ids[k];
+                    var place = load64(at);
+                    if (turn == 1) { store64(corners.ptr + 8 * (points + 2 + place), 4 * i + k); }
+                    store64(at, place + 1);
+                }
+            }
+            e = e + 1;
+        }
+        var sum = 0;
+        for (var i = 0; i < points && turn == 0; i = i + 1) {
+            var here = load64(starts + 8 * i);
+            store64(starts + 8 * i, sum);
+            sum = sum + here;
+        }
+    }
+    # Each list ends now where the next one begins, and the first word is 0.
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+    var d: *TawamiDraft = _tawami_as_drafts(drafts.ptr);
+    for (var i = 0; i < many; i = i + 1) {
+        d.airy = _tawami_airy(e, owns.ptr, i);
+        if (d.airy == 1) {
+            d.wa = _tawami_part_of_mass(w, e.a);
+            d.wb = _tawami_part_of_mass(w, e.b);
+            d.wc = 0.0;
+            if (e.c >= 0) { d.wc = _tawami_part_of_mass(w, e.c); }
+            d.mass = d.wa + d.wb + d.wc;
+            if (_tawami_woven_together(w, e) == 1) {
+                d.wa = d.wa / d.mass;
+                d.wb = d.wb / d.mass;
+                d.wc = d.wc / d.mass;
+            } else {
+                d.wa = 0.5;
+                if (e.c >= 0) { d.wa = 0.3333333333333333; }
+                d.wb = d.wa;
+                if (e.c >= 0) { d.wc = d.wa; }
+            }
+        }
+        e = e + 1;
+        d = d + 1;
+    }
+    w.airy_points = points;
+    w.airy_patches = many;
+    return 1;
+}
+
+# 1 when all points of a patch belong to one cloth or rope.
+fn _tawami_woven_together(w: *TawamiWorld, e: *TawamiPatch): i64 {
+    var a: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.a);
+    var b: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.b);
+    if (!(a.w > 0.0) || a.w != b.w) { return 0; }
+    if (e.c < 0) { return 1; }
+    var c: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.c);
+    return a.w == c.w;
+}
+
+# The mass of point `id`, divided by how many patches at it feel the air.
+fn _tawami_part_of_mass(w: *TawamiWorld, id): f64 {
+    var corners: *TawamiBuf = _tawami_corners(w);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
+    var x: f64 = v.w / f64_from(load64(corners.ptr + 8 * id + 8) - load64(corners.ptr + 8 * id));
+    return x;
+}
+
+# What the air does to a patch, into d: a force in newtons when h is 0, and nothing moves then; else what it gives in
+# h seconds, in N·s. Then the stream is never turned round: what is light and is blown at hard would else fly back and
+# forth, faster each time.
+fn _tawami_draft(w: *TawamiWorld, e: *TawamiPatch, d: *TawamiDraft, h: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var air: *TawamiAir = _tawami_air_of(w);
+    var a: *TawamiFour = _tawami_row(place, e.a);
+    var b: *TawamiFour = _tawami_row(place, e.b);
+    var wa: f64 = d.wa;
+    var wb: f64 = d.wb;
+    var wc: f64 = d.wc;
+    var x: f64 = b.x - a.x;
+    var y: f64 = b.y - a.y;
+    var z: f64 = b.z - a.z;
+    var high: f64 = wa * a.y + wb * b.y;
+    var u: TawamiFour;
+    d.x = 0.0;
+    d.y = 0.0;
+    d.z = 0.0;
+    var vx: f64 = 0.0;
+    var vy: f64 = 0.0;
+    var vz: f64 = 0.0;
+    if (h > 0.0) {
+        var va: *TawamiFour = _tawami_row(speed, e.a);
+        var vb: *TawamiFour = _tawami_row(speed, e.b);
+        vx = wa * va.x + wb * vb.x;
+        vy = wa * va.y + wb * vb.y;
+        vz = wa * va.z + wb * vb.z;
+    }
+    if (e.c >= 0) {
+        var c: *TawamiFour = _tawami_row(place, e.c);
+        high = high + wc * c.y;
+        if (h > 0.0) {
+            var vc: *TawamiFour = _tawami_row(speed, e.c);
+            vx = vx + wc * vc.x;
+            vy = vy + wc * vc.y;
+            vz = vz + wc * vc.z;
+        }
+        # At right angles to the face, as long as twice its area.
+        var p: f64 = c.x - a.x;
+        var q: f64 = c.y - a.y;
+        var r: f64 = c.z - a.z;
+        var nx: f64 = y * r - z * q;
+        var ny: f64 = z * p - x * r;
+        var nz: f64 = x * q - y * p;
+        x = nx;
+        y = ny;
+        z = nz;
+    }
+    var size: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (!(size > 0.0)) { return 0; }
+    x = x / size;
+    y = y / size;
+    z = z / size;
+    _tawami_blow(w, high, &u);
+    var ux: f64 = u.x - vx;
+    var uy: f64 = u.y - vy;
+    var uz: f64 = u.z - vz;
+    var fast: f64 = f64_sqrt(ux * ux + uy * uy + uz * uz);
+    if (!(fast > 0.0)) { return 0; }
+    # The stream along (x, y, z), and what is left of it.
+    var meets: f64 = ux * x + uy * y + uz * z;
+    var sx: f64 = ux - meets * x;
+    var sy: f64 = uy - meets * y;
+    var sz: f64 = uz - meets * z;
+    # Newtons for each m/s: into the direction (x, y, z), and beside it.
+    var into: f64 = 0.0;
+    var beside: f64 = 0.0;
+    if (e.c >= 0) {
+        var area: f64 = 0.5 * size;
+        var sine: f64 = f64_abs(meets) / fast;
+        into = 0.5 * air.density * area * air.plate * fast / (0.56 + 0.44 * sine);
+        beside = air.density * area * air.skin * fast;         # both sides
+    } else {
+        var keep: *TawamiFour = _tawami_row(_tawami_was(w), 0);
+        var ka: *TawamiFour = keep + e.a;
+        var kb: *TawamiFour = keep + e.b;
+        var broad: f64 = (ka.w + kb.w) * size;       # its diameter times its length
+        var cross: f64 = f64_sqrt(sx * sx + sy * sy + sz * sz);
+        beside = 0.5 * air.density * broad * air.round * cross;
+        into = 1.5707963267948966 * air.density * broad * air.skin * fast;       # all around it: pi/2
+    }
+    if (h > 0.0) {
+        into = into * h;
+        beside = beside * h;
+        if (into > d.mass) { into = d.mass; }
+        if (beside > d.mass) { beside = d.mass; }
+    }
+    into = into * meets;
+    d.x = into * x + beside * sx;
+    d.y = into * y + beside * sy;
+    d.z = into * z + beside * sz;
+    return 0;
+}
+
+# How many patches a task has at least that asks the air about them.
+const _TAWAMI_DRAFTY = 64;
+
+# What the air gives to some patches in a small step, or, with about = 1, the forces of the air when nothing moves. A
+# job.
+fn _tawami_draft_some(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_patches(w);
+    var drafts: *TawamiBuf = _tawami_drafts(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_DRAFTY);
+    var to = _tawami_part_of(b.len, tasks, k + 1);
+    var from = _tawami_part_of(b.len, tasks, k);
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr) + from;
+    var d: *TawamiDraft = _tawami_as_drafts(drafts.ptr) + from;
+    var h: f64 = w.small;
+    if (about == 1) { h = 0.0; }
+    for (var i = from; i < to; i = i + 1) {
+        if (d.airy == 1) { _tawami_draft(w, e, d, h); }        # not the side of a face
+        e = e + 1;
+        d = d + 1;
+    }
+    return 0;
+}
+
+# Gives some points the speed that the air gives them in a small step, or, with about = 1, adds its forces to the row
+# `gales`. Each point asks its patches, always in the same order. A job.
+fn _tawami_gust_some(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var to = _tawami_first_of(w, k + 1);
+    var corners: *TawamiBuf = _tawami_corners(w);
+    var drafts: *TawamiBuf = _tawami_drafts(w);
+    var lists = corners.ptr + 8 * (tawami_points(w) + 2);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    if (about == 1) { v = _tawami_row(_tawami_gales(w), from); }
+    for (var i = from; i < to; i = i + 1) {
+        var end = lists + 8 * load64(corners.ptr + 8 * i + 8);
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        for (var at = lists + 8 * load64(corners.ptr + 8 * i); at < end; at = at + 8) {
+            var corner = load64(at);
+            var d: *TawamiDraft = _tawami_as_drafts(drafts.ptr + (corner >> 2) * sizeof(TawamiDraft));
+            var part: f64 = d.wa;
+            if ((corner & 3) == 1) { part = d.wb; }
+            if ((corner & 3) == 2) { part = d.wc; }
+            x = x + part * d.x;
+            y = y + part * d.y;
+            z = z + part * d.z;
+        }
+        if (about == 1) {
+            v.x = x;
+            v.y = y;
+            v.z = z;
+        } else {
+            v.x = v.x + p.w * x;
+            v.y = v.y + p.w * y;
+            v.z = v.z + p.w * z;
+        }
+        p = p + 1;
+        v = v + 1;
+    }
+    return 0;
+}
+
+# 1 when there is air.
+#must_use
+fn _tawami_windy(w: *TawamiWorld): i64 {
+    var air: *TawamiAir = _tawami_air_of(w);
+    return air.density > 0.0 && tawami_patches(w) > 0;
+}
+
+# The air acts on everything for a small step, by how fast it is at its beginning.
+fn _tawami_gust(w: *TawamiWorld): i64 {
+    _tawami_do(w, &_tawami_draft_some, 0, _tawami_tasks(tawami_patches(w), _TAWAMI_DRAFTY));
+    return _tawami_for_points(w, &_tawami_gust_some, 0);
+}
+
+# What the air presses with on each point where it is, when nothing moves, into the row `gales`, in newtons. Zero
+# without air. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_gale(w: *TawamiWorld): i64 {
+    var gales: *TawamiBuf = _tawami_gales(w);
+    var points = tawami_points(w);
+    if (_tawami_buf_room(gales, points, _TAWAMI_ROW) == 0) { return 0; }
+    gales.len = points;
+    memset(gales.ptr, 0, points * _TAWAMI_ROW);
+    if (_tawami_windy(w) == 0) { return 1; }
+    if (_tawami_air_ready(w) == 0) { return 0; }
+    _tawami_do(w, &_tawami_draft_some, 1, _tawami_tasks(tawami_patches(w), _TAWAMI_DRAFTY));
+    _tawami_for_points(w, &_tawami_gust_some, 1);
+    return 1;
+}

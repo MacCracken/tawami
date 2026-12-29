@@ -56,7 +56,8 @@ source.
       ([ADR 0019](../adr/0019-a-crew-that-waits-for-tasks.md)), and contacts in rounds ([ADR 0020](../adr/0020-contacts-in-rounds.md)). Beyond the plan: one core is faster, too: 1.2 to 1.5 times without cloth on cloth, and 1.6 to 2.3 times with it, from tighter loops and a new search. That part was held against 0.1.0 bit by bit
       ([note 013](../architecture/013-one-knot-says-nothing.md)). What is missing for the 4 ms is in [`state.md`](state.md#speed).
 - [ ] **3.2 Fabrics**: mass, stretch along both threads, shear, bending. Their sources are to be settled before (P3).
-- [ ] **3.3 Wind**, through pavan's fields.
+- [x] **3.3 Wind** (2026-12-29), through pavan's fields: `tawami_air`, `tawami_wind`, `tawami_wind_at`. Every face is a flat plate and every rope a cylinder in the stream ([ADR 0021](../adr/0021-the-air-meets-plates.md)), and still air slows what falls. Plates, cylinders, a falling sheet and hanging ropes against their formulas; `tawami_rest` in a wind.
+      A flag flaps by itself ([note 014](../architecture/014-what-flaps-has-no-rest.md)).
 - [ ] **3.4 Rest**: what doesn't move costs nothing. And `tawami_rest` with a decomposition that works on blocks and on several cores: it takes one to two minutes for a cloth of 45 × 45 points on a stool.
 - [ ] **Release 0.2.0**
 

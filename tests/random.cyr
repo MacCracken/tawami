@@ -55,6 +55,27 @@ fn random_fabric(f: *TawamiFabric) {
     return 0;
 }
 
+# Air of some density, with ropes of 2 cm in it; blows = 1: and a wind of up to 30 m/s, in one of three worlds another
+# one at each of some heights.
+fn random_air(w: *TawamiWorld, blows) {
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.density = 0.1 + 0.01 * f64_from(below(200));
+    air.skin = 0.001 * f64_from(below(20));
+    if (blows == 1) {
+        air.x = 17.0 * part();
+        air.y = 17.0 * part();
+        air.z = 17.0 * part();
+    }
+    tawami_air(w, &air);
+    if (tawami_points(w) > 0) { tawami_thick(w, 0, tawami_points(w), 0.01); }
+    if (blows == 0 || below(3) > 0) { return 0; }
+    for (var i = 0; i < 4; i = i + 1) {
+        tawami_wind_at(w, 0.5 * f64_from(i) - 1.0 + 0.2 * part(), 17.0 * part(), 17.0 * part(), 17.0 * part());
+    }
+    return 0;
+}
+
 # Some bodies of every kind, with sizes from 0.1 to 1.1.
 fn random_bodies(w: *TawamiWorld): i64 {
     for (var i = 1 + below(4); i > 0; i = i - 1) {

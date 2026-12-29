@@ -35,8 +35,8 @@ part_hygiene() {
     # The examples use the bundle, as a user gets it, and print what is written beside them.
     for f in docs/examples/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
-        # Those that take the second bundle get hisab and katachi in front of it.
-        cyrius build --features model "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
+        # Those that take the second bundle get hisab and katachi in front of it, and the flag its wind from pavan.
+        cyrius build --features model,wind "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
         ! grep 'warning:' "$OUT/example.log" || bad "warnings in $f"
         "$OUT/example" | diff - "${f%.cyr}.out" || bad "$f prints something else"
     done
@@ -89,7 +89,7 @@ part_fuzz() {
 
 PARTS=("$@")
 [ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe fuzz)
-cyrius deps --features model > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+cyrius deps --features model,wind > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }

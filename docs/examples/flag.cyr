@@ -1,0 +1,101 @@
+# flag.cyr — a flag in pavan's wind: how it hangs in a breeze and flies in a wind.
+#
+#     cyrius deps --features wind
+#     cyrius build --features wind docs/examples/flag.cyr build/flag && build/flag
+#
+# In a project of your own, pavan 2.1.1 is in `cyrius.cyml`, and `include "lib/tawami.cyr"` takes the place of the line
+# below. pavan gives the wind at each height over grass and the density of the air, and tawami what they do to a cloth.
+# Where the flag runs into itself it goes through; tawami_each_other would keep it from that, and takes longer.
+
+include "dist/tawami.cyr"
+include "lib/pavan.cyr"
+
+const POLE = 6.0;                                    # the upper corner of the flag is that high, in metres
+const GRASS = 0.03;                                  # its roughness, in metres (pavan_log_wind_profile)
+
+# Prints a name and a number with two decimals.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 2);
+    println(unit);
+    return 0;
+}
+
+# Fills the world with pavan's air at 200 m above the sea, with a wind that has `speed` m/s in the usual 10 m above the
+# ground and blows 30 degrees off the flag's plane. pavan has z up and tawami y, so its y is tawami's -z.
+fn weather(w: *TawamiWorld, speed: f64) {
+    var way: PavanWindField;
+    pavan_wind_from_speed_direction(&way, 1.0, 0.5235987755982988);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.density = pavan_standard_density(200.0);
+    air.skin = 0.004;                                # about what pavan_skin_friction_turbulent has for a flag
+    tawami_air(w, &air);
+    for (var i = 0; i <= 24; i = i + 1) {
+        var high: f64 = 4.0 + 0.1 * f64_from(i);
+        var there: f64 = pavan_log_wind_profile(speed, high, 10.0, GRASS);
+        tawami_wind_at(w, high, there * way.x, there * way.z, -there * way.y);
+    }
+    return 0;
+}
+
+# A flag of 90 cm × 60 cm, held along its pole, for five seconds each in a breeze, a wind, and a strong one. In the
+# last two seconds it is looked at in each frame.
+fn main(): i64 {
+    alloc_init();
+    var speeds: f64[3];
+    speeds[0] = 1.5;
+    speeds[1] = 4.0;
+    speeds[2] = 10.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 20);
+        var f: TawamiFabric;                         # no measured fabric: numbers in the range of a flag of polyester
+        f.mass = 0.11;                               # kg/m²
+        f.along = 4000.0;                            # N/m
+        f.across = 3000.0;
+        f.shear = 40.0;
+        f.bend_along = 0.000004;                     # N·m
+        f.bend_across = 0.000004;
+        var corner: f64[3];
+        var side: f64[3];
+        var down: f64[3];
+        for (var i = 0; i < 3; i = i + 1) {
+            corner[i] = 0.0;
+            side[i] = 0.0;
+            down[i] = 0.0;
+        }
+        corner[1] = POLE;
+        side[0] = 0.9;
+        down[1] = -0.6;
+        var flag = tawami_cloth(&w, &corner, &side, &down, 30, 20, &f);
+        for (var j = 0; j <= 20; j = j + 1) { tawami_hold(&w, flag + 31 * j); }
+        weather(&w, speeds[k]);
+        tawami_threads(&w, 4);
+        for (var i = 0; i < 180; i = i + 1) { tawami_frame(&w); }
+        # The middle of its outer edge: how far below the middle of the pole it is, and how far it goes to and fro.
+        var out = flag + 31 * 10 + 30;
+        var deep: f64 = 0.0;
+        var least: f64 = 1000.0;
+        var most: f64 = -1000.0;
+        for (var i = 0; i < 120; i = i + 1) {
+            tawami_frame(&w);
+            var p: f64[3];
+            tawami_where(&w, out, &p);
+            deep = deep + (POLE - 0.3 - p[1]) / 120.0;
+            var beside: f64 = p[0] * 0.5 + p[2] * 0.8660254037844386;          # across the wind
+            if (beside < least) { least = beside; }
+            if (beside > most) { most = beside; }
+        }
+        line("in a wind of ", speeds[k], " m/s:");
+        line("  the outer edge hangs below the pole's middle by ", 100.0 * deep, " cm");
+        line("  and goes to and fro by ", 100.0 * (most - least), " cm");
+        if (tawami_error(&w) != TAWAMI_ERR_NONE) { println("the flag has torn itself loose"); return 1; }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

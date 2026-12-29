@@ -26,6 +26,8 @@ fn worlds(): i64 {
         for (var again = 0; again < 2; again = again + 1) {
             seed = from;
             if (random_world(&w, turn % 2) != TAWAMI_ERR_NONE) { broken("a world was refused", turn); }
+            # Some in still air, which gives nothing, and some in a wind.
+            if (turn % 4 < 2) { random_air(&w, turn % 4); }
             if (again == 1) { tawami_threads(&w, 2 + turn % 3); }              # which must make no difference
             var most: f64 = tawami_energy(&w);
             for (var i = 0; i < 20; i = i + 1) {
@@ -56,7 +58,7 @@ fn odd_calls() {
     for (var turn = 0; turn < 3000; turn = turn + 1) {
         var w: TawamiWorld;
         random_world(&w, 1);
-        var k = below(20);
+        var k = below(22);
         if (k > 14) { random_bodies(&w); }
         var i = below(45) - 2;
         var j = below(45) - 2;
@@ -70,6 +72,15 @@ fn odd_calls() {
         if (k == 7) { tawami_settle(&w, odd()); }
         if (k == 8) { tawami_hold(&w, i); }
         if (k == 9) { tawami_let_go(&w, i); }
+        if (k == 20) {
+            var air: TawamiAir;
+            tawami_still_air(&air);
+            var at: *f64 = _tawami_f64s(&air);
+            at[below(7)] = odd();
+            tawami_air(&w, &air);
+            tawami_wind_at(&w, odd(), odd(), part(), part());
+        }
+        if (k == 21) { tawami_wind(&w, part(), odd(), odd()); }
         if (k == 10) {
             var a: f64[3];
             var b: f64[3];

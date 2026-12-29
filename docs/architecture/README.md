@@ -21,3 +21,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [011](011-a-known-force-can-build-up.md) | A known force can build up | light, tight strings, and `tawami_steps_wanted` |
 | [012](012-what-keeps-a-place-from-being-found.md) | What keeps a resting place with contact from being found | `tawami_rest`, and every change to it |
 | [013](013-one-knot-says-nothing.md) | One knot says nothing about an order | every change of the order in a small step, and every change for speed |
+| [014](014-what-flaps-has-no-rest.md) | What flaps has no rest | settling and `tawami_rest` in a wind |

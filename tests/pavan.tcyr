@@ -1,0 +1,98 @@
+# pavan.tcyr — wind from pavan: its axes, its profile by height, and its density, and that they arrive in a world.
+
+include "lib/bayan.cyr"
+include "lib/float_text.cyr"
+include "lib/pavan.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+# The wind of docs/guides/wind.md: `speed` m/s in 10 m, as `way` blows, over ground with this roughness, from `ground`
+# up, at `many` heights that grow by a tenth each.
+fn over_ground(w: *TawamiWorld, way: *PavanWindField, speed: f64, rough: f64, ground: f64, many) {
+    var high: f64 = rough;
+    for (var i = 0; i < many; i = i + 1) {
+        var there: f64 = pavan_log_wind_profile(speed, high, 10.0, rough);
+        tawami_wind_at(w, ground + high, there * way.x, there * way.z, -there * way.y);
+        high = high * 1.1;
+    }
+    return 0;
+}
+
+# pavan has x and y over the ground and z up; tawami has y up, and what is north there is -z here. A wind to the north
+# pushes a sail to -z, and one that rises lifts a sheet.
+fn test_axes() {
+    test_group("the axes");
+    for (var k = 0; k < 2; k = k + 1) {
+        var way: PavanWindField;
+        pavan_wind_from_speed_direction(&way, 5.0, 1.5707963267948966);      # to the north
+        if (k == 1) {
+            way.y = 0.0;
+            way.z = 5.0;
+        }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_point(&w, 0.0, 0.0, 0.0, 1.0);
+        tawami_point(&w, 1.0, 0.0, 0.0, 1.0);
+        if (k == 0) { tawami_point(&w, 0.0, 1.0, 0.0, 1.0); } else { tawami_point(&w, 0.0, 0.0, 1.0, 1.0); }
+        tawami_face(&w, 0, 1, 2);
+        var air: TawamiAir;
+        tawami_still_air(&air);
+        air.density = pavan_standard_density(0.0);
+        tawami_air(&w, &air);
+        tawami_wind(&w, way.x, way.z, -way.y);
+        tawami_frame(&w);
+        var v: f64[3];
+        tawami_how_fast(&w, 1, &v);
+        if (k == 0) {
+            assert(v[2] < 0.0 && f64_abs(v[0]) < 0.000001 && f64_abs(v[1]) < 0.000001, "north is -z");
+        } else {
+            assert(v[1] > 0.0 && f64_abs(v[0]) < 0.000001 && f64_abs(v[2]) < 0.000001, "and up is y");
+        }
+        tawami_drop(&w);
+    }
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    told("the density of still air here, over pavan's at sea level", air.density / pavan_standard_density(0.0));
+    assert(f64_abs(air.density / pavan_standard_density(0.0) - 1.0) < 0.000001, "still air is that of sea level");
+    return 0;
+}
+
+# Between two heights the wind changes evenly here and by a logarithm there. With heights that grow by a tenth it is
+# off by (the logarithm of q) - 1 + 1/q at most, q = 0.1/ln 1.1 being where that is most, of the wind over
+# ln(10/roughness).
+fn test_profile() {
+    test_group("the wind by heights");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var way: PavanWindField;
+    pavan_wind_from_speed_direction(&way, 1.0, 0.7);
+    over_ground(&w, &way, 8.0, 0.03, 2.0, 70);
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "70 heights are taken");
+    var most: f64 = 0.0;
+    for (var i = 1; i < 2000; i = i + 1) {
+        var high: f64 = 0.03 + 0.01 * f64_from(i);
+        var u: f64[3];
+        tawami_wind_here(&w, 2.0 + high, &u);
+        var want: f64 = pavan_log_wind_profile(8.0, high, 10.0, 0.03);
+        most = worse(worse(most, u[0] - want * way.x), u[2] + want * way.y);
+    }
+    var q: f64 = 0.1 / ganita_f64_ln_cr(1.1);
+    var least: f64 = 8.0 / ganita_f64_ln_cr(10.0 / 0.03) * (ganita_f64_ln_cr(q) - 1.0 + 1.0 / q);
+    told("off from the logarithm by, m/s", most);
+    told("  as it has to be at most, m/s", least);
+    assert(most <= least && most > 0.5 * least, "by no more than straight lines between the heights are");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_axes();
+    test_profile();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);
