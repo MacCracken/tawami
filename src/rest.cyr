@@ -1,0 +1,125 @@
+# rest.cyr — coming to rest, and how far a world is from it.
+#
+# A small step forgets how hard each spring pulled in the step before, and one pass is too short to find it anew. So
+# whatever hangs, hangs too low: a rope of n links by about g·h²·n²/2 (note 001). While a world settles, each spring
+# learns the force it needs: `learn` times what the pass still had to add, for each second. That force is there before
+# the points fall, and the less there is left to add, the smaller is the mistake. At rest it is gone.
+#
+# It must learn more slowly than the drag takes speed away. For a point on a spring, x'' = -c·x' - k·x - k·r·∫x: by
+# Routh's rule it comes to rest when r < c, and swings ever wider when r > c. Half of the drag is taken here.
+#
+# What the springs have learned stays with them when the world moves on. It changes no law: a spring that is longer
+# than it wants to be pulls as before, only more of it is there from the start.
+
+# The least drag with which a world settles, for each second.
+const _TAWAMI_CALM = 5;
+
+# Every spring gives its points the speed that the force it has learned gives them in a small step.
+fn _tawami_remember(w: *TawamiWorld): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var at = place.ptr;
+    var fast = speed.ptr;
+    var s: *TawamiSpring = _tawami_spring_at(w, 0);
+    var h: f64 = w.small;
+    for (var n = tawami_springs(w); n > 0; n = n - 1) {
+        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
+        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
+        var va: *f64 = _tawami_f64s(fast + s.a * _TAWAMI_ROW);
+        var vb: *f64 = _tawami_f64s(fast + s.b * _TAWAMI_ROW);
+        var x: f64 = a[0] - b[0];
+        var y: f64 = a[1] - b[1];
+        var z: f64 = a[2] - b[2];
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        if (far > 0.0) {
+            var f: f64 = h * s.knows / far;
+            var fa: f64 = a[3] * f;
+            var fb: f64 = b[3] * f;
+            va[0] = va[0] + fa * x;
+            va[1] = va[1] + fa * y;
+            va[2] = va[2] + fa * z;
+            vb[0] = vb[0] - fb * x;
+            vb[1] = vb[1] - fb * y;
+            vb[2] = vb[2] - fb * z;
+        }
+        s = s + 1;
+    }
+    return 0;
+}
+
+# Lets the world come to rest for `seconds`, from 0 to 3600: it moves on as with tawami_frame, but with a drag of at
+# least 5, and the springs learn what they have to hold. How well it rests is what tawami_unrest says. An error code.
+fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (!(seconds >= 0.0 && seconds <= 3600.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    var drag: f64 = f64_from(_TAWAMI_CALM);
+    if (w.drag > drag) { drag = w.drag; }
+    var frames = f64_to(seconds * f64_from(w.frames) + 0.5);
+    for (var i = 0; i < frames; i = i + 1) {
+        if (_tawami_steps(w, w.steps, drag, drag * 0.5) != TAWAMI_ERR_NONE) { return w.error; }
+    }
+    return TAWAMI_ERR_NONE;
+}
+
+# The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is
+# worked out from where the points are, but for springs that can't be stretched, whose force is that of the last small
+# step. Points that are held don't count. must_use
+fn tawami_unrest(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    var n = tawami_points(w);
+    var rows: *TawamiBuf = _tawami_load(w);
+    for (var i = 0; i < n; i = i + 1) {
+        var l: *f64 = _tawami_row(rows, i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        l[0] = v[3] * w.gx;
+        l[1] = v[3] * w.gy;
+        l[2] = v[3] * w.gz;
+    }
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
+        var far: f64 = _tawami_apart(w, s.a, s.b);
+        if (far > 0.0) {
+            var f: f64 = s.force;
+            if (s.soft > 0.0) { f = (s.length - far) / s.soft; }
+            f = f / far;
+            var la: *f64 = _tawami_row(rows, s.a);
+            var lb: *f64 = _tawami_row(rows, s.b);
+            for (var k = 0; k < 3; k = k + 1) {
+                var d: f64 = f * (a[k] - b[k]);
+                la[k] = la[k] + d;
+                lb[k] = lb[k] - d;
+            }
+        }
+    }
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var l: *f64 = _tawami_row(rows, i);
+        var f: f64 = f64_sqrt(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+        if (p[3] > 0.0 && f > most) { most = f; }
+    }
+    return most;
+}
+
+# All the energy there is, in joules: of motion, of height against gravity (0 at the origin), and in the springs.
+# While a world moves, that of stiff springs is too high, as a mistake of a tenth of a millimetre in their length
+# counts for much. must_use
+fn tawami_energy(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        var moving: f64 = 0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        var high: f64 = w.gx * p[0] + w.gy * p[1] + w.gz * p[2];
+        e = e + v[3] * (moving - high);
+    }
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        if (s.soft > 0.0) {
+            var d: f64 = _tawami_apart(w, s.a, s.b) - s.length;
+            e = e + 0.5 * d * d / s.soft;
+        }
+    }
+    return e;
+}

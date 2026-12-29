@@ -5,7 +5,7 @@
 # Build: cyrius build programs/smoke.cyr build/tawami-smoke
 # Run:   ./build/tawami-smoke   (exit 0 on success)
 
-include "src/main.cyr"
+include "src/lib.cyr"
 
 # Smoke entry: prints one line once the include chain has compiled.
 fn main() {

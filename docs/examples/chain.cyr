@@ -1,0 +1,49 @@
+# chain.cyr — a chain of 1.5 m and 300 g between two hooks a metre apart: how deep it hangs, and how hard it pulls.
+#
+#     cyrius build docs/examples/chain.cyr build/chain && build/chain
+#
+# In a program of your own, `include "lib/tawami.cyr"` takes the place of the line below.
+
+include "dist/tawami.cyr"
+
+# Prints a name, a number with four decimals, and its unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 4);
+    println(unit);
+    return 0;
+}
+
+# Makes the chain, lets it settle, and asks.
+fn main(): i64 {
+    alloc_init();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var from: f64[3];
+    var to: f64[3];
+    from[0] = 0.0;
+    from[1] = 2.0;
+    from[2] = 0.0;
+    to[0] = 1.5;
+    to[1] = 2.0;
+    to[2] = 0.0;
+    var first = tawami_rope(&w, &from, &to, 30, 0.3, 100000.0);
+    tawami_hold(&w, first);
+    tawami_hold(&w, first + 30);
+    tawami_move(&w, first + 30, 1.0, 2.0, 0.0);      # the second hook is only a metre away
+    tawami_settle(&w, 20.0);
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(tawami_error(&w)));
+        return 1;
+    }
+    var p: f64[3];
+    tawami_where(&w, first + 15, &p);
+    line("the lowest point hangs at ", p[1], " m");
+    line("the chain pulls at its hooks with ", tawami_tension(&w, 0), " N");
+    if (tawami_unrest(&w) < 0.000001) { println("and it is at rest"); }
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

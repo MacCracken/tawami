@@ -1,0 +1,131 @@
+# hang.tcyr — a tape and a chain that hang, against their formulas (note 001).
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+# A tape of 1 m and 50 g with `links` links, hung up at its upper end. `stretch` as tawami_rope takes it.
+fn tape(w: *TawamiWorld, links, stretch: f64, steps) {
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+    b[0] = 0.0; b[1] = -1.0; b[2] = 0.0;
+    tawami_init(w);
+    tawami_rate(w, 60, steps);
+    tawami_rope(w, &a, &b, links, 0.05, stretch);
+    tawami_hold(w, 0);
+    return 0;
+}
+
+# Hooke's law gives a hanging tape m·g·L/(2·stretch) more length, and exactly so for any number of links, because half
+# a link's mass sits at each end.
+fn test_tape() {
+    test_group("a hanging tape");
+    var w: TawamiWorld;
+    var rough: f64 = 0.0;
+    # Moving on frame by frame, it hangs too low. Four times as many steps make that 16 times better.
+    for (var steps = 5; steps <= 80; steps = steps * 4) {
+        tape(&w, 20, 1000.0, steps);
+        tawami_drag(&w, 5.0);
+        for (var i = 0; i < 600; i = i + 1) { tawami_frame(&w); }
+        var off: f64 = -1.0 - 0.05 * 9.81 / 2000.0 - height(&w, 20);
+        told("20 links, too low by, m", off);
+        if (steps > 5) { assert(f64_abs(rough / off - 16.0) < 0.01, "16 times better with four times the steps"); }
+        rough = off;
+        tawami_drop(&w);
+    }
+    # Settling, it hangs right, however few the steps and however many the links.
+    for (var k = 0; k < 4; k = k + 1) {
+        var links = 20;
+        var steps = 20;
+        var stretch: f64 = 1000.0;
+        if (k == 1) { steps = 5; }
+        if (k == 2) { links = 100; }
+        if (k == 3) { stretch = 5.0; }
+        tape(&w, links, stretch, steps);
+        tawami_settle(&w, 20.0);
+        var off: f64 = -1.0 - 0.05 * 9.81 / (2.0 * stretch) - height(&w, links);
+        told("settled, off by, m", off);
+        told("force left, N", tawami_unrest(&w));
+        assert(f64_abs(off) < 0.000000000001, "within 1e-12 m");
+        assert(tawami_unrest(&w) < 0.000000001, "no force left above 1e-9 N");
+        var top: f64 = tawami_tension(&w, 0);
+        var right: f64 = 0.05 * 9.81 * (1.0 - 0.5 / f64_from(links));
+        assert(f64_abs(top - right) < 0.0000000001, "the first link carries what hangs below its middle");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# The shape of a chain between two hooks, by statics: every link pulls sideways with the same force H, and the upright
+# part of its pull changes by one link's weight from each to the next. So a link of rest length l under the pull T =
+# sqrt(H² + V²) is l·(1 + T/stretch) long and lies along (H, V). H is what makes the links span the way between the
+# hooks, found by halving. Links of a chain that can't be stretched have stretch = infinity.
+fn chain_shape(links, l: f64, stretch: f64, weight: f64, span: f64, out: *f64) {
+    var low: f64 = 0.0;
+    var high: f64 = 1000.0;
+    for (var turn = 0; turn < 200; turn = turn + 1) {
+        var side: f64 = 0.5 * (low + high);
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        for (var i = 0; i < links; i = i + 1) {
+            var up: f64 = weight * (0.5 * f64_from(links - 1) - f64_from(i));
+            var pull: f64 = f64_sqrt(side * side + up * up);
+            var long: f64 = l * (1.0 + pull / stretch);
+            x = x + long * side / pull;
+            y = y - long * up / pull;
+            out[2 * i] = x;
+            out[2 * i + 1] = y;
+        }
+        if (x < span) { low = side; } else { high = side; }
+    }
+    return 0;
+}
+
+# A chain of 1.5 m between hooks 1 m apart: a soft one, a stiff one, and one of rods.
+fn test_chain() {
+    test_group("a hanging chain");
+    var right: f64[128];
+    for (var k = 0; k < 3; k = k + 1) {
+        var w: TawamiWorld;
+        var stretch: f64 = 20.0;
+        if (k == 1) { stretch = 100000.0; }
+        if (k == 2) { stretch = 0x7FF0000000000000; }
+        tawami_init(&w);
+        var a: f64[3];
+        var b: f64[3];
+        a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+        b[0] = 1.5; b[1] = 0.0; b[2] = 0.0;
+        tawami_rope(&w, &a, &b, 30, 0.3, stretch);
+        tawami_hold(&w, 0);
+        tawami_hold(&w, 30);
+        tawami_move(&w, 30, 1.0, 0.0, 0.0);
+        tawami_settle(&w, 30.0);
+        chain_shape(30, 0.05, stretch, 0.01 * 9.81, 1.0, &right);
+        var off: f64 = 0.0;
+        for (var i = 0; i < 30; i = i + 1) {
+            var p: f64[3];
+            tawami_where(&w, i + 1, &p);
+            off = worse(off, p[0] - right[2 * i]);
+            off = worse(off, p[1] - right[2 * i + 1]);
+            off = worse(off, p[2]);
+        }
+        told("lowest link, m", right[31]);
+        told("largest distance from the right shape, m", off);
+        told("force left, N", tawami_unrest(&w));
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "nothing went wrong");
+        assert(off < 0.0000000001, "every link within 1e-10 m");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_tape();
+    test_chain();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

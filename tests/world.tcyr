@@ -1,0 +1,172 @@
+# world.tcyr — points and springs made by hand, what is refused, and that a refusal changes nothing.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+# A world with two points a metre apart and a spring between them.
+fn start(w: *TawamiWorld) {
+    tawami_init(w);
+    tawami_point(w, 0.0, 1.0, 0.0, 2.0);
+    tawami_point(w, 1.0, 1.0, 0.0, 0.5);
+    tawami_spring(w, 0, 1, 1.0, 100.0);
+    return 0;
+}
+
+# Numbers, readers and the clock.
+fn test_making() {
+    test_group("points and springs");
+    var w: TawamiWorld;
+    start(&w);
+    assert_eq(tawami_points(&w), 2, "two points");
+    assert_eq(tawami_springs(&w), 1, "one spring");
+    var p: f64[3];
+    assert_eq(tawami_where(&w, 1, &p), 1, "point 1 is somewhere");
+    assert(p[0] == 1.0 && p[1] == 1.0 && p[2] == 0.0, "... where it was put");
+    assert_eq(tawami_where(&w, 2, &p), 0, "there is no point 2");
+    assert_eq(tawami_how_fast(&w, 0 - 1, &p), 0, "nor a point -1");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "which is no error of the world");
+    tawami_push(&w, 1, 0.0, 3.0, 0.0);
+    tawami_hold(&w, 0);
+    tawami_push(&w, 0, 5.0, 5.0, 5.0);
+    tawami_how_fast(&w, 0, &p);
+    assert(p[0] == 0.0 && p[1] == 0.0, "a held point can't be pushed");
+    tawami_let_go(&w, 0);
+    tawami_move(&w, 0, 0.0, 2.0, 0.0);
+    assert(height(&w, 0) == 2.0, "a point is moved");
+    tawami_rate(&w, 30, 10);
+    for (var i = 0; i < 45; i = i + 1) { tawami_frame(&w); }
+    assert(tawami_time(&w) == 1.5, "45 frames of 30 a second");
+    tawami_rate(&w, 60, 7);
+    for (var i = 0; i < 6; i = i + 1) { tawami_frame(&w); }
+    assert(tawami_time(&w) == 1.6, "and 6 of 60: the clock goes on");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "all of it worked");
+    tawami_drop(&w);
+    assert_eq(tawami_points(&w) + tawami_springs(&w), 0, "a dropped world is empty");
+    tawami_frame(&w);
+    assert(tawami_time(&w) > 0.0, "and time passes in it all the same");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Checks that the last call was refused with `code`, and that the world is as `start` makes it.
+fn refused(w: *TawamiWorld, code, what: cstring) {
+    assert_eq(tawami_error(w), code, what);
+    var p: f64[3];
+    var v: f64[3];
+    tawami_where(w, 1, &p);
+    tawami_how_fast(w, 1, &v);
+    var same = tawami_points(w) == 2 && tawami_springs(w) == 1 && p[0] == 1.0 && p[1] == 1.0 && v[1] == 0.0;
+    assert_eq(same, 1, "... and nothing changed");
+    var again = tawami_point(w, 0.0, 0.0, 0.0, 1.0);
+    assert(again == -1 && tawami_points(w) == 2, "... and nothing more is done");
+    tawami_drop(w);
+    start(w);
+    return 0;
+}
+
+# Every refusal.
+fn test_refusals() {
+    test_group("refusals");
+    var w: TawamiWorld;
+    var nan: f64 = 0x7FF8000000000000;
+    var inf: f64 = 0x7FF0000000000000;
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+    b[0] = 1.0; b[1] = 0.0; b[2] = 0.0;
+    start(&w);
+    tawami_point(&w, nan, 0.0, 0.0, 1.0);
+    refused(&w, TAWAMI_ERR_PLACE, "a point nowhere");
+    tawami_point(&w, 0.0, -1000001.0, 0.0, 1.0);
+    refused(&w, TAWAMI_ERR_PLACE, "a point too far away");
+    tawami_point(&w, 0.0, 0.0, 0.0, 0.0);
+    refused(&w, TAWAMI_ERR_MASS, "a point without mass");
+    tawami_point(&w, 0.0, 0.0, 0.0, inf);
+    refused(&w, TAWAMI_ERR_MASS, "a mass without end");
+    tawami_hold(&w, 2);
+    refused(&w, TAWAMI_ERR_POINT, "holding a point that isn't there");
+    tawami_let_go(&w, 0 - 1);
+    refused(&w, TAWAMI_ERR_POINT, "letting go of one");
+    tawami_move(&w, 1, 0.0, inf, 0.0);
+    refused(&w, TAWAMI_ERR_PLACE, "moving a point to nowhere");
+    tawami_push(&w, 1, 0.0, nan, 0.0);
+    refused(&w, TAWAMI_ERR_PLACE, "a speed that is no number");
+    tawami_spring(&w, 0, 2, 1.0, 1.0);
+    refused(&w, TAWAMI_ERR_POINT, "a spring to a point that isn't there");
+    tawami_spring(&w, 1, 1, 1.0, 1.0);
+    refused(&w, TAWAMI_ERR_POINT, "a spring to itself");
+    tawami_spring(&w, 0, 1, -0.1, 1.0);
+    refused(&w, TAWAMI_ERR_SPRING, "a length below 0");
+    tawami_spring(&w, 0, 1, 1.0, 0.0);
+    refused(&w, TAWAMI_ERR_SPRING, "a stiffness of 0");
+    tawami_spring(&w, 0, 1, 1.0, nan);
+    refused(&w, TAWAMI_ERR_SPRING, "a stiffness that is no number");
+    tawami_gravity(&w, 0.0, nan, 0.0);
+    refused(&w, TAWAMI_ERR_VALUE, "gravity that is no number");
+    tawami_drag(&w, -1.0);
+    refused(&w, TAWAMI_ERR_VALUE, "a drag below 0");
+    tawami_rate(&w, 0, 20);
+    refused(&w, TAWAMI_ERR_COUNT, "no frames");
+    tawami_rate(&w, 60, 10001);
+    refused(&w, TAWAMI_ERR_COUNT, "too many steps");
+    tawami_settle(&w, nan);
+    refused(&w, TAWAMI_ERR_VALUE, "settling for no time that is one");
+    tawami_rope(&w, &a, &b, 0, 1.0, 1.0);
+    refused(&w, TAWAMI_ERR_COUNT, "a rope without links");
+    tawami_rope(&w, &a, &a, 3, 1.0, 1.0);
+    refused(&w, TAWAMI_ERR_SPRING, "a rope from a place to itself");
+    tawami_rope(&w, &a, &b, 3, 0.0, 1.0);
+    refused(&w, TAWAMI_ERR_MASS, "a rope without mass");
+    tawami_rope(&w, &a, &b, 3, 1.0, 0.0);
+    refused(&w, TAWAMI_ERR_SPRING, "a rope that can't pull");
+    b[2] = nan;
+    tawami_rope(&w, &a, &b, 3, 1.0, 1.0);
+    refused(&w, TAWAMI_ERR_PLACE, "a rope to nowhere");
+    for (var c = 0; c <= TAWAMI_ERR_LOST; c = c + 1) {
+        assert_eq(streq(tawami_error_text(c), "unknown error"), 0, "every code has a text");
+    }
+    tawami_drop(&w);
+    return 0;
+}
+
+# What is odd, but allowed: two points in one place, a rod between held points, a push to the end of the world.
+fn test_edges() {
+    test_group("odd worlds");
+    var w: TawamiWorld;
+    var inf: f64 = 0x7FF0000000000000;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_point(&w, 1.0, 1.0, 1.0, 1.0);
+    tawami_point(&w, 1.0, 1.0, 1.0, 1.0);
+    tawami_spring(&w, 0, 1, 0.5, 10.0);
+    tawami_point(&w, 3.0, 0.0, 0.0, 1.0);
+    tawami_point(&w, 5.0, 0.0, 0.0, 1.0);
+    tawami_spring(&w, 2, 3, 1.0, inf);
+    tawami_hold(&w, 2);
+    tawami_hold(&w, 3);
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    var p: f64[3];
+    tawami_where(&w, 1, &p);
+    assert(p[0] == 1.0 && p[1] == 1.0, "a spring without a direction does nothing");
+    tawami_where(&w, 3, &p);
+    assert(p[0] == 5.0, "a rod can't move what is held");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "and nothing is wrong");
+    tawami_push(&w, 0, 900000.0, 0.0, 0.0);
+    var code = 0;
+    for (var i = 0; i < 300 && code == 0; i = i + 1) { code = tawami_frame(&w); }
+    assert_eq(code, TAWAMI_ERR_LOST, "a point that leaves the world is lost");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_making();
+    test_refusals();
+    test_edges();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

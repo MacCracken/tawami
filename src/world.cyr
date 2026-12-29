@@ -1,0 +1,236 @@
+# world.cyr — points with a mass, and the world they are in.
+#
+# Units are metres, seconds, kilograms and newtons, and y is up, as in glTF. Points and springs are numbered from 0 in
+# the order they were made, and are never renumbered.
+
+# What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
+# - place: x, y, z, and one over its mass, or 0 while it is held fast;
+# - was: where it was before the small step that is going on;
+# - speed: in m/s, and its mass;
+# - load: a scratch row for forces.
+struct TawamiWorld {
+    place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
+    gx: f64; gy: f64; gz: f64;                       # gravity, in m/s²
+    drag: f64;                                       # how fast speed is lost, for each second
+    frames; steps;                                   # frames in a second, and small steps in a frame
+    small: f64;                                      # a small step, in seconds: 1 over their product
+    done; past: f64;                                 # small steps since the rate was set, and seconds before that
+    knows;                                           # 1 once the springs know the pull they have at rest
+    error;
+}
+
+# The bytes of a point in each row.
+const _TAWAMI_ROW = 32;
+
+# The largest place, in metres, and the largest speed, in m/s.
+const _TAWAMI_FAR = 1000000;
+
+fn _tawami_place(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, place); }
+fn _tawami_was(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, was); }
+fn _tawami_speed(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, speed); }
+fn _tawami_load(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, load); }
+fn _tawami_springs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, springs); }
+
+# Row `b` of point `id`, which is in range.
+fn _tawami_row(b: *TawamiBuf, id): *f64 { return _tawami_f64s(b.ptr + id * _TAWAMI_ROW); }
+
+# Makes `w` an empty world: gravity 9.81 m/s² downward, no drag, 60 frames a second with 20 small steps each. Call it
+# on a new record before anything else.
+fn tawami_init(w: *TawamiWorld): i64 {
+    memset(w, 0, sizeof(TawamiWorld));
+    w.gx = 0.0;
+    w.gy = -9.81;
+    w.gz = 0.0;
+    w.drag = 0.0;
+    w.past = 0.0;
+    w.frames = 60;
+    w.steps = 20;
+    w.small = 1.0 / 1200.0;
+    return 0;
+}
+
+# Frees everything `w` holds and makes it a new, empty world.
+fn tawami_drop(w: *TawamiWorld): i64 {
+    _tawami_buf_drop(_tawami_place(w));
+    _tawami_buf_drop(_tawami_was(w));
+    _tawami_buf_drop(_tawami_speed(w));
+    _tawami_buf_drop(_tawami_load(w));
+    _tawami_buf_drop(_tawami_springs(w));
+    return tawami_init(w);
+}
+
+# The first thing that went wrong with `w`, or TAWAMI_ERR_NONE.
+# must_use
+fn tawami_error(w: *TawamiWorld): i64 { return w.error; }
+
+# Notes an error, unless there is one already. Returns the code that `w` holds.
+fn _tawami_fail(w: *TawamiWorld, code): i64 {
+    if (w.error == TAWAMI_ERR_NONE) { w.error = code; }
+    return w.error;
+}
+
+# 1 when |x| is at most `most` (a NaN isn't).
+# must_use
+fn _tawami_within(x: f64, most: f64): i64 {
+    if (x >= -most && x <= most) { return 1; }
+    return 0;
+}
+
+# 1 when all three are places in the world, or speeds.
+# must_use
+fn _tawami_near(x: f64, y: f64, z: f64): i64 {
+    var far: f64 = f64_from(_TAWAMI_FAR);
+    return _tawami_within(x, far) & _tawami_within(y, far) & _tawami_within(z, far);
+}
+
+# Sets gravity, in m/s². An error code.
+fn tawami_gravity(w: *TawamiWorld, x: f64, y: f64, z: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    w.gx = x;
+    w.gy = y;
+    w.gz = z;
+    return TAWAMI_ERR_NONE;
+}
+
+# Sets the drag: speed is lost as e^(-drag·t), as if all of space were a thin syrup. From 0 to 1000. An error code.
+fn tawami_drag(w: *TawamiWorld, drag: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (!(drag >= 0.0 && drag <= 1000.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    w.drag = drag;
+    return TAWAMI_ERR_NONE;
+}
+
+# Sets how many frames a second has, from 1 to 1000, and how many small steps a frame has, from 1 to 10000. More small
+# steps make a moving cloth more accurate; note 001 says how much. An error code.
+fn tawami_rate(w: *TawamiWorld, frames, steps): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (frames < 1 || frames > 1000 || steps < 1 || steps > 10000) { return _tawami_fail(w, TAWAMI_ERR_COUNT); }
+    w.past = tawami_time(w);
+    w.done = 0;
+    w.frames = frames;
+    w.steps = steps;
+    w.small = 1.0 / f64_from(frames * steps);
+    return TAWAMI_ERR_NONE;
+}
+
+# How many seconds have passed. It is counted in small steps, so it doesn't drift.
+# must_use
+fn tawami_time(w: *TawamiWorld): f64 {
+    var t: f64 = w.past + f64_from(w.done) / f64_from(w.frames * w.steps);
+    return t;
+}
+
+# How many points and springs there are.
+# must_use
+fn tawami_points(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_place(w); return b.len; }
+# See tawami_points.
+# must_use
+fn tawami_springs(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_springs(w); return b.len; }
+
+# Room for `n` more points in every row: 1, or 0 when memory is refused.
+# must_use
+fn _tawami_room(w: *TawamiWorld, n): i64 {
+    var need = tawami_points(w) + n;
+    if (_tawami_buf_room(_tawami_place(w), need, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_was(w), need, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_speed(w), need, _TAWAMI_ROW) == 0) { return 0; }
+    return _tawami_buf_room(_tawami_load(w), need, _TAWAMI_ROW);
+}
+
+# Adds a point of `mass` kg at (x, y, z), at rest: its number, or -1. A mass is from 1e-12 to 1e12 kg.
+fn tawami_point(w: *TawamiWorld, x: f64, y: f64, z: f64, mass: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (_tawami_near(x, y, z) == 0) { _tawami_fail(w, TAWAMI_ERR_PLACE); return -1; }
+    if (!(mass >= 0.000000000001 && mass <= 1000000000000.0)) { _tawami_fail(w, TAWAMI_ERR_MASS); return -1; }
+    if (_tawami_room(w, 1) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var id = tawami_points(w);
+    var p: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_place(w), 1, _TAWAMI_ROW));
+    var q: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_was(w), 1, _TAWAMI_ROW));
+    var v: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_speed(w), 1, _TAWAMI_ROW));
+    var l: *f64 = _tawami_f64s(_tawami_buf_add(_tawami_load(w), 1, _TAWAMI_ROW));
+    p[0] = x;
+    p[1] = y;
+    p[2] = z;
+    p[3] = 1.0 / mass;
+    q[0] = x;
+    q[1] = y;
+    q[2] = z;
+    v[3] = mass;
+    l[3] = 0.0;
+    return id;
+}
+
+# 1 when the world is well and has a point `id`; else 0, and the error is noted.
+# must_use
+fn _tawami_has(w: *TawamiWorld, id): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return 0; }
+    if (id < 0 || id >= tawami_points(w)) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
+    return 1;
+}
+
+# Holds point `id` fast where it is, whatever pulls at it. An error code.
+fn tawami_hold(w: *TawamiWorld, id): i64 {
+    if (_tawami_has(w, id) == 0) { return w.error; }
+    var p: *f64 = _tawami_row(_tawami_place(w), id);
+    var v: *f64 = _tawami_row(_tawami_speed(w), id);
+    p[3] = 0.0;
+    v[0] = 0.0;
+    v[1] = 0.0;
+    v[2] = 0.0;
+    return TAWAMI_ERR_NONE;
+}
+
+# Lets go of point `id`, which was held. An error code.
+fn tawami_let_go(w: *TawamiWorld, id): i64 {
+    if (_tawami_has(w, id) == 0) { return w.error; }
+    var p: *f64 = _tawami_row(_tawami_place(w), id);
+    var v: *f64 = _tawami_row(_tawami_speed(w), id);
+    p[3] = 1.0 / v[3];
+    return TAWAMI_ERR_NONE;
+}
+
+# Moves point `id` to (x, y, z), held or not. Its speed stays. An error code.
+fn tawami_move(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
+    if (_tawami_has(w, id) == 0) { return w.error; }
+    if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
+    var p: *f64 = _tawami_row(_tawami_place(w), id);
+    p[0] = x;
+    p[1] = y;
+    p[2] = z;
+    return TAWAMI_ERR_NONE;
+}
+
+# Gives point `id` a speed, in m/s. A point that is held doesn't move by it. An error code.
+fn tawami_push(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
+    if (_tawami_has(w, id) == 0) { return w.error; }
+    if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
+    var p: *f64 = _tawami_row(_tawami_place(w), id);
+    if (p[3] == 0.0) { return TAWAMI_ERR_NONE; }
+    var v: *f64 = _tawami_row(_tawami_speed(w), id);
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return TAWAMI_ERR_NONE;
+}
+
+# Where point `id` is, into the three f64s at `out`. 1, or 0 when there is no such point; that is no error of the
+# world.
+fn tawami_where(w: *TawamiWorld, id, out: *f64): i64 {
+    if (id < 0 || id >= tawami_points(w)) { return 0; }
+    var p: *f64 = _tawami_row(_tawami_place(w), id);
+    out[0] = p[0];
+    out[1] = p[1];
+    out[2] = p[2];
+    return 1;
+}
+
+# How fast point `id` is, in m/s, into the three f64s at `out`. 1, or 0 when there is no such point.
+fn tawami_how_fast(w: *TawamiWorld, id, out: *f64): i64 {
+    if (id < 0 || id >= tawami_points(w)) { return 0; }
+    var v: *f64 = _tawami_row(_tawami_speed(w), id);
+    out[0] = v[0];
+    out[1] = v[1];
+    out[2] = v[2];
+    return 1;
+}

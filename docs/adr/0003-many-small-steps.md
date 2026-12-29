@@ -18,7 +18,7 @@ in real units.
 - **Positive** — It stays stable whatever happens, and is short: 90 lines in the trial.
 - **Positive** — The inner loop needs only + − × ÷ and √ ([note 003](../architecture/003-same-bits-for-free.md)).
 - **Negative** — The mistake grows quickly with finer points ([note 001](../architecture/001-finer-needs-more-steps.md)).
-- **Neutral** — Whether a resting cloth is finished by a second method is open: D12 in the [plan](../development/plan.md#2-decisions).
+- **Neutral** — A cloth that has come to rest is finished by a second method ([ADR 0010](0010-the-resting-place.md)).
 
 ## Alternatives considered
 

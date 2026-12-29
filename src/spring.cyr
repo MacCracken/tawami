@@ -1,0 +1,95 @@
+# spring.cyr — what holds two points together: a length and a stiffness.
+
+# From point a to point b. soft: metres for each newton, one over its stiffness; 0 when it can't be stretched at all.
+# knows: the force it learned to have at rest (src/rest.cyr), and force: the one it had in the last small step, both
+# in newtons, above 0 when they push the points apart.
+struct TawamiSpring { a; b; length: f64; soft: f64; knows: f64; force: f64; }
+
+# The address `p` as a pointer to springs.
+fn _tawami_as_springs(p): *TawamiSpring { return p; }
+
+# Spring `i`, which is in range.
+fn _tawami_spring_at(w: *TawamiWorld, i): *TawamiSpring {
+    var b: *TawamiBuf = _tawami_springs(w);
+    return b.ptr + i * sizeof(TawamiSpring);
+}
+
+# How far points a and b are apart.
+# must_use
+fn _tawami_apart(w: *TawamiWorld, a, b): f64 {
+    var p: *f64 = _tawami_row(_tawami_place(w), a);
+    var q: *f64 = _tawami_row(_tawami_place(w), b);
+    var x: f64 = p[0] - q[0];
+    var y: f64 = p[1] - q[1];
+    var z: f64 = p[2] - q[2];
+    var r: f64 = f64_sqrt(x * x + y * y + z * z);
+    return r;
+}
+
+# Joins points a and b by a spring that is at rest when they are `length` metres apart, and pulls with `stiffness`
+# newtons for each metre beyond that: its number, or -1. A length is from 0 to 1e6; a stiffness is above 1e-12, and
+# may be infinite (0x7FF0000000000000) for a rod that doesn't give way at all.
+fn tawami_spring(w: *TawamiWorld, a, b, length: f64, stiffness: f64): i64 {
+    if (_tawami_has(w, a) == 0 || _tawami_has(w, b) == 0) { return -1; }
+    if (a == b) { _tawami_fail(w, TAWAMI_ERR_POINT); return -1; }
+    if (!(length >= 0.0 && length <= f64_from(_TAWAMI_FAR)) || !(stiffness >= 0.000000000001)) {
+        _tawami_fail(w, TAWAMI_ERR_SPRING);
+        return -1;
+    }
+    var id = tawami_springs(w);
+    var s: *TawamiSpring = _tawami_as_springs(_tawami_buf_add(_tawami_springs(w), 1, sizeof(TawamiSpring)));
+    if (s == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    s.a = a;
+    s.b = b;
+    s.length = length;
+    s.soft = 1.0 / stiffness;
+    s.knows = 0.0;
+    s.force = 0.0;
+    return id;
+}
+
+# How hard spring `i` pulls its points together, in newtons; below 0 when it pushes them apart. It is the force of the
+# last small step. 0 when there is no such spring. must_use
+fn tawami_tension(w: *TawamiWorld, i): f64 {
+    if (i < 0 || i >= tawami_springs(w)) { return 0.0; }
+    var s: *TawamiSpring = _tawami_spring_at(w, i);
+    var t: f64 = -s.force;
+    return t;
+}
+
+# A rope from the three f64s at `from` to those at `to`, as `links` springs in a row, 1 to 1000000: the number of its
+# first point, or -1. The others follow in order, links + 1 in all. `mass` is the whole rope's in kg, half a link's at
+# each end. `stretch` is the force in newtons that would make it twice as long, if it stayed as stiff: for a tape that
+# is its stiffness for a metre of width times its width.
+fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (links < 1 || links > 1000000) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
+    if (_tawami_near(from[0], from[1], from[2]) == 0 || _tawami_near(to[0], to[1], to[2]) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_PLACE);
+        return -1;
+    }
+    var n: f64 = f64_from(links);
+    var each: f64 = mass / n;
+    var x: f64 = to[0] - from[0];
+    var y: f64 = to[1] - from[1];
+    var z: f64 = to[2] - from[2];
+    var length: f64 = f64_sqrt(x * x + y * y + z * z) / n;
+    var stiff: f64 = stretch / length;
+    if (!(each * 0.5 >= 0.000000000001 && each <= 1000000000000.0)) { _tawami_fail(w, TAWAMI_ERR_MASS); return -1; }
+    if (!(length > 0.0) || !(stiff >= 0.000000000001)) { _tawami_fail(w, TAWAMI_ERR_SPRING); return -1; }
+    # Room for all of it first, so that a refusal leaves nothing half made.
+    if (_tawami_room(w, links + 1) == 0
+      || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + links, sizeof(TawamiSpring)) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        return -1;
+    }
+    var first = tawami_points(w);
+    for (var i = 0; i <= links; i = i + 1) {
+        var part: f64 = f64_from(i) / n;
+        var m: f64 = each;
+        if (i == 0 || i == links) { m = each * 0.5; }
+        tawami_point(w, from[0] + part * x, from[1] + part * y, from[2] + part * z, m);
+        if (i > 0) { tawami_spring(w, first + i - 1, first + i, length, stiff); }
+    }
+    return first;
+}

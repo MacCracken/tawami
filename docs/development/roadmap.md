@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | next |
+| **0.1.0** | A cloth that is right | M1 and M2 | 1.1 done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -24,18 +24,21 @@ keeps priority over all of this.
 should, within the stated mistakes.
 
 - [x] **M0 Preparation** — repository, decisions, probes
-- [ ] **1.1 Points, rules, small steps.** The tape and the hanging chain against their formulas. The second calculation (Newton's method) as part of the tests.
-      The gate on three targets comes with it.
+- [x] **1.1 Points, rules, small steps** (2026-12-28). The tape and the hanging chain against their formulas, and nets against the second calculation (Newton's
+      method), which is part of the tests. The gate on three targets came with it. Beyond the plan: springs learn what they have to hold, so that what rests hangs
+      right ([ADR 0011](../adr/0011-springs-learn.md)).
 - [ ] **1.2 Bending**, between neighbouring triangles and along a rope. The strip of note 001, at three distances of points. How many steps are enough follows from
       the distance, and the library says so when there are too few.
-- [ ] **1.3 Simple bodies**: ball, box, disc, capsule, floor. Contact that adds no speed, and rubbing.
-- [ ] **1.4 Contact between the points**: edges and faces of the cloth against the edge of a seat.
-- [ ] **1.5 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.
+- [ ] **1.3 The resting place, without contact** ([ADR 0010](../adr/0010-the-resting-place.md)): Newton's method on hisab's solvers. **1.1 reached its goal already**, by
+      learning. Proposed: dropped, once 1.2 has shown the same for bending; the maintainer decides.
+- [ ] **1.4 Simple bodies**: ball, box, disc, capsule, floor. Contact that adds no speed, and rubbing.
+- [ ] **1.5 Contact between the points**: edges and faces of the cloth against the edge of a seat.
+- [ ] **1.6 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.
 - [ ] **2.1 The cloth and itself**: near points, then points against triangles and edges against edges, also when they move fast.
-- [ ] **2.2 The stool** in katachi's examples.
+- [ ] **2.2 The resting place, with contact**: points that touch and may let go, and rubbing that holds. The largest force that nothing holds is reported. Whether it
+      needs more than learning is seen in 1.4.
+- [ ] **2.3 The stool** in katachi's examples.
 - [ ] **Release 0.1.0**
-
-If the maintainer takes D12 of the plan, two phases join these: the resting place without contact after 1.2, and with contact after 2.1.
 
 ## 0.2.0 — Real fabrics, in real time
 
@@ -67,11 +70,12 @@ source.
 
 ## 0.5.0 — Grains and snow
 
-The work is pravash's (V1 to V5 in the [plan](plan.md#5-pravashs-part)) and can be done at any time. Before snow, somebody looks at the patent.
+The work is pravash's (V1 to V5 in the [plan](plan.md#5-pravashs-part)) and can be done at any time. For games there may be another way, with grains as points of this
+library (the plan, §5.1): the maintainer decides before 6.2. Before snow, somebody looks at the patent.
 
 *Done when* dry sand rests at the angle its friction gives, in 3D, and a cloth carries a heap of it.
 
-- [ ] **6.1 V1 and V2** in pravash: 3D, smoother weights
+- [x] **6.1 V1 and V2** in pravash: 3D, smoother weights (2026-12-28, ahead of the others, for its 2.2.0)
 - [ ] **6.2 V3 and V4** in pravash: snow, threads, the longest safe step
 - [ ] **6.3 V5**: grains meet cloth and solids
 - [ ] **Release 0.5.0**

@@ -10,12 +10,20 @@ cyrius = "6.7.24"
 [build]
 entry = "programs/smoke.cyr"
 output = "build/tawami-smoke"
+dce = true
 
 [lib]
-modules = ["src/main.cyr"]
+modules = [
+    "src/error.cyr",
+    "src/buf.cyr",
+    "src/world.cyr",
+    "src/spring.cyr",
+    "src/step.cyr",
+    "src/rest.cyr",
+]
 
 [deps]
-stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls"]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist"]
 
 [test]
-stdlib = ["assert", "bench"]
+stdlib = ["assert", "bench", "float_text"]

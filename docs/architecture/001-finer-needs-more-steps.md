@@ -9,6 +9,12 @@ Measured on 2026-12-28 with a strip of 4 cm that bends under its own weight (150
 Once there are enough steps, four times as many make the mistake sixteen times smaller, and halving the distance makes it about twenty times larger. Before that,
 neither holds. `scripts/probes/order.py` shows both.
 
+**At rest this is mended since phase 1.1**: while a world settles, its springs learn what they have to hold ([ADR 0011](../adr/0011-springs-learn.md)), and the mistake goes away. It holds for
+everything that moves: a flag, a skirt, a rope that swings.
+
+For a rope of n links that hangs, the mistake is g·h²·n(n − 1)/2, h being the small step (all points equally heavy, the springs taken from the top). It doesn't depend on the
+stiffness.
+
 What follows:
 - A statement about the mistake names the distance of the points.
 - Two runs with different numbers of steps show whether "enough" is reached: the difference has to shrink sixteen times when the steps grow four times.

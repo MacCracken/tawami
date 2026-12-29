@@ -6,7 +6,8 @@ The methods that tawami's code will follow. A function names its source in its c
 |---|---|---|
 | The solver | Macklin, Müller and Chentanez, *XPBD: Position-Based Simulation of Compliant Constrained Dynamics*, 2016 | 1.1 |
 | Many small steps | Macklin and others, *Small Steps in Physics Simulation*, SCA 2019 | 1.1 |
-| The second calculation | Newton's method on the energy; Baraff and Witkin, *Large Steps in Cloth Simulation*, SIGGRAPH 1998 | 1.1 |
+| The second calculation, and the resting place | Newton's method on the energy; Baraff and Witkin, *Large Steps in Cloth Simulation*, SIGGRAPH 1998 | 1.1, 1.3, 2.2 |
+| Learning slower than the drag | Routh's rule for equations of the third degree; Åström and Murray, *Feedback Systems*, on integral control | 1.1 |
 | Bending | Bergou, Wardetzky, Harmon, Zorin and Grinspun, *A Quadratic Bending Model for Inextensible Surfaces*, SGP 2006 | 1.2 |
 | Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 | 2.1 |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |

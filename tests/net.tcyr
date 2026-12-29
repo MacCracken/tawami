@@ -1,0 +1,92 @@
+# net.tcyr — nets that sag, compared with the second calculation (tests/newton.cyr), as they have no formula.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+
+# Joins a and b in both worlds, at rest as they are now.
+fn join(w: *TawamiWorld, t: *Newton, a, b, stiff: f64) {
+    var l: f64 = _tawami_apart(w, a, b);
+    tawami_spring(w, a, b, l, stiff);
+    nw_spring(t, a, b, l, stiff);
+    return 0;
+}
+
+# A net of side × side knots, 0.8 m wide, 0.2 kg/m², held at its corners: threads of `along` N/m, and `across` between
+# them. The sides of the net are heavier, so that the shape has no symmetry to hide behind.
+fn net(w: *TawamiWorld, t: *Newton, side, along: f64, across: f64) {
+    tawami_init(w);
+    nw_new(t, side * side, 4 * side * side);
+    var d: f64 = 0.8 / f64_from(side - 1);
+    for (var i = 0; i < side * side; i = i + 1) {
+        var x: f64 = f64_from(i % side) * d;
+        var z: f64 = f64_from(i / side) * d;
+        var m: f64 = 0.2 * d * d * (1.0 + x + 0.5 * z);
+        var corner = (i % side == 0 || i % side == side - 1) && (i < side || i >= side * (side - 1));
+        tawami_point(w, x, 0.0, z, m);
+        nw_point(t, x, 0.0, z, m, 1 - corner);
+        if (corner == 1) { tawami_hold(w, i); }
+    }
+    for (var i = 0; i < side * side; i = i + 1) {
+        var right = i % side < side - 1;
+        var below = i < side * (side - 1);
+        if (right == 1) { join(w, t, i, i + 1, along); }
+        if (below == 1) { join(w, t, i, i + side, along); }
+        if (right == 1 && below == 1) {
+            join(w, t, i, i + side + 1, across);
+            join(w, t, i + 1, i + side, across);
+        }
+    }
+    return 0;
+}
+
+# Lets a net come to rest and compares every knot with where Newton's method puts it.
+fn check(side, along: f64, across: f64, steps, seconds: f64) {
+    var w: TawamiWorld;
+    var t: Newton;
+    net(&w, &t, side, along, across);
+    tawami_rate(&w, 60, steps);
+    tawami_settle(&w, seconds);
+    var n = tawami_points(&w);
+    var x: *f64 = nw_f64s(t.x);
+    for (var i = 0; i < n; i = i + 1) { tawami_where(&w, i, x + 3 * i); }
+    var left: f64 = nw_rest(&t);
+    var off: f64 = 0.0;
+    var low: f64 = 0.0;
+    for (var i = 0; i < n; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        for (var k = 0; k < 3; k = k + 1) { off = worse(off, p[k] - x[3 * i + k]); }
+        if (p[1] < low) { low = p[1]; }
+    }
+    told("lowest knot, m", low);
+    told("force left by Newton's method, N", left);
+    told("force left by the solver, N", tawami_unrest(&w));
+    told("largest difference, m", off);
+    assert(left >= 0.0 && left < 0.000000000001, "Newton's method finds a place to rest");
+    assert(off < 0.00000001, "every knot within 1e-8 m of it");
+    nw_drop(&t);
+    tawami_drop(&w);
+    return 0;
+}
+
+# A soft net, a stiff one, and a stiff one with few steps.
+fn test_nets() {
+    test_group("a soft net of 9 x 9 knots");
+    check(9, 20.0, 5.0, 20, 15.0);
+    test_group("a stiff net");
+    check(9, 2000.0, 100.0, 20, 15.0);
+    test_group("the same with 5 small steps in a frame");
+    check(9, 2000.0, 100.0, 5, 45.0);                # it learns as fast, but has more to learn
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_nets();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

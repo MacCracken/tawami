@@ -1,0 +1,157 @@
+# newton.cyr — the second calculation: where points on springs come to rest, by Newton's method on their energy.
+#
+# It knows nothing of time or of steps, and shares no code with src/: it has its own points, springs and forces. It
+# looks for the place where no force is left, by solving the full system of equations for all points at once
+# (Cholesky). It begins where the solver ended, because a net can rest in more than one shape, and the one next to
+# that is the one meant.
+
+# The address `p` as a pointer to f64s.
+fn nw_f64s(p): *f64 { return p; }
+
+# n points: at (x, y, z), of mass m, free or not. s springs: from a to b, length l, stiffness k. All rows are f64s.
+struct Newton { n; s; x; m; free; a; b; l; k; }
+
+# An empty calculation with room for `n` points and `s` springs.
+fn nw_new(t: *Newton, n, s) {
+    t.n = 0;
+    t.s = 0;
+    t.x = fl_alloc(24 * n);
+    t.m = fl_alloc(8 * n);
+    t.free = fl_alloc(8 * n);
+    t.a = fl_alloc(8 * s);
+    t.b = fl_alloc(8 * s);
+    t.l = fl_alloc(8 * s);
+    t.k = fl_alloc(8 * s);
+    return 0;
+}
+
+# Frees it.
+fn nw_drop(t: *Newton) {
+    fl_free(t.x);
+    fl_free(t.m);
+    fl_free(t.free);
+    fl_free(t.a);
+    fl_free(t.b);
+    fl_free(t.l);
+    fl_free(t.k);
+    return 0;
+}
+
+# Adds a point.
+fn nw_point(t: *Newton, x: f64, y: f64, z: f64, m: f64, free) {
+    var p: *f64 = nw_f64s(t.x + 24 * t.n);
+    p[0] = x;
+    p[1] = y;
+    p[2] = z;
+    p = nw_f64s(t.m + 8 * t.n);
+    p[0] = m;
+    store64(t.free + 8 * t.n, free);
+    t.n = t.n + 1;
+    return 0;
+}
+
+# Adds a spring.
+fn nw_spring(t: *Newton, a, b, l: f64, k: f64) {
+    store64(t.a + 8 * t.s, a);
+    store64(t.b + 8 * t.s, b);
+    var p: *f64 = nw_f64s(t.l + 8 * t.s);
+    p[0] = l;
+    p = nw_f64s(t.k + 8 * t.s);
+    p[0] = k;
+    t.s = t.s + 1;
+    return 0;
+}
+
+# The slope of the energy at x into g (3n), and its second derivatives into h (3n × 3n), gravity being 9.81 downward.
+fn nw_slopes(t: *Newton, g: *f64, h: *f64) {
+    var w = 3 * t.n;
+    memset(g, 0, 8 * w);
+    memset(h, 0, 8 * w * w);
+    var m: *f64 = nw_f64s(t.m);
+    for (var i = 0; i < t.n; i = i + 1) { g[3 * i + 1] = 9.81 * m[i]; }
+    var x: *f64 = nw_f64s(t.x);
+    var ls: *f64 = nw_f64s(t.l);
+    var ks: *f64 = nw_f64s(t.k);
+    for (var s = 0; s < t.s; s = s + 1) {
+        var a = 3 * load64(t.a + 8 * s);
+        var b = 3 * load64(t.b + 8 * s);
+        var u: f64[3];
+        var r: f64 = 0.0;
+        for (var i = 0; i < 3; i = i + 1) { u[i] = x[a + i] - x[b + i]; r = r + u[i] * u[i]; }
+        r = f64_sqrt(r);
+        for (var i = 0; i < 3; i = i + 1) { u[i] = u[i] / r; }
+        var bare: f64 = 1.0 - ls[s] / r;
+        for (var i = 0; i < 3; i = i + 1) {
+            var f: f64 = ks[s] * (r - ls[s]) * u[i];
+            g[a + i] = g[a + i] + f;
+            g[b + i] = g[b + i] - f;
+            for (var j = 0; j < 3; j = j + 1) {
+                var c: f64 = (1.0 - bare) * u[i] * u[j];
+                if (i == j) { c = c + bare; }
+                c = ks[s] * c;
+                h[(a + i) * w + a + j] = h[(a + i) * w + a + j] + c;
+                h[(b + i) * w + b + j] = h[(b + i) * w + b + j] + c;
+                h[(a + i) * w + b + j] = h[(a + i) * w + b + j] - c;
+                h[(b + i) * w + a + j] = h[(b + i) * w + a + j] - c;
+            }
+        }
+    }
+    # A point that is held has no slope and moves on its own, by nothing.
+    for (var i = 0; i < w; i = i + 1) {
+        if (load64(t.free + 8 * (i / 3)) == 0) {
+            g[i] = 0.0;
+            for (var j = 0; j < w; j = j + 1) { h[i * w + j] = 0.0; h[j * w + i] = 0.0; }
+            h[i * w + i] = 1.0;
+        }
+    }
+    return 0;
+}
+
+# Solves h·d = g for d, in place of g, by Cholesky's decomposition of the w × w matrix h, which it overwrites. 1, or 0
+# when h has a direction in which the energy doesn't rise: then this is no place to rest.
+fn nw_solve(h: *f64, g: *f64, w): i64 {
+    for (var i = 0; i < w; i = i + 1) {
+        for (var j = 0; j <= i; j = j + 1) {
+            var c: f64 = h[i * w + j];
+            for (var k = 0; k < j; k = k + 1) { c = c - h[i * w + k] * h[j * w + k]; }
+            if (i == j) {
+                if (!(c > 0.0)) { return 0; }
+                h[i * w + i] = f64_sqrt(c);
+            } else {
+                h[i * w + j] = c / h[j * w + j];
+            }
+        }
+    }
+    for (var i = 0; i < w; i = i + 1) {
+        var c: f64 = g[i];
+        for (var k = 0; k < i; k = k + 1) { c = c - h[i * w + k] * g[k]; }
+        g[i] = c / h[i * w + i];
+    }
+    for (var i = w - 1; i >= 0; i = i - 1) {
+        var c: f64 = g[i];
+        for (var k = i + 1; k < w; k = k + 1) { c = c - h[k * w + i] * g[k]; }
+        g[i] = c / h[i * w + i];
+    }
+    return 1;
+}
+
+# Moves the points to where no force is left: the largest one that is, in newtons, or -1 when there is no such place
+# near.
+fn nw_rest(t: *Newton): f64 {
+    var w = 3 * t.n;
+    var g: *f64 = nw_f64s(fl_alloc(8 * w));
+    var h: *f64 = nw_f64s(fl_alloc(8 * w * w));
+    var x: *f64 = nw_f64s(t.x);
+    var left: f64 = -1.0;
+    for (var turn = 0; turn < 30; turn = turn + 1) {
+        nw_slopes(t, g, h);
+        left = 0.0;
+        for (var i = 0; i < w; i = i + 1) { if (f64_abs(g[i]) > left) { left = f64_abs(g[i]); } }
+        if (left < 0.0000000000001) { break; }
+        if (nw_solve(h, g, w) == 0) { left = -1.0; break; }
+        for (var i = 0; i < w; i = i + 1) { x[i] = x[i] - g[i]; }
+    }
+    fl_free(g);
+    fl_free(h);
+    return left;
+}

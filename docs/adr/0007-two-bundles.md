@@ -9,7 +9,8 @@ A game wants the solver and nothing else. A model wants katachi, and materials f
 
 ## Decision
 
-`dist/tawami.cyr` has the solver and depends only on the standard library. `dist/tawami-model.cyr` adds the ways from and to katachi, and dravya's materials.
+`dist/tawami.cyr` has the solver and depends only on the standard library. `dist/tawami-model.cyr` adds the ways from and to katachi, dravya's
+materials, and the last calculation of [ADR 0010](0010-the-resting-place.md), which needs hisab.
 
 ## Consequences
 

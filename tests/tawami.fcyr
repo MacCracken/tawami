@@ -1,16 +1,189 @@
-# tawami fuzz harness
+# tawami.fcyr — random worlds: nothing crashes, nothing is lost without an error, the same world moves the same way
+# twice, and no energy comes from nothing. The seed is fixed, so a failure can be repeated.
 
-# Fuzz target: checks the `len` bytes at `data`; returns 0 when they are handled.
-fn fuzz_main(data, len) {
-    if (len == 0) { return 0; }
+include "src/lib.cyr"
+
+var seed = 88172645463325252;
+
+# The next random word (Marsaglia's xorshift).
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# From 0 to n - 1.
+fn below(n): i64 { return (next() >> 16) % n; }
+
+# From -1 to 1.
+fn part(): f64 {
+    var x: f64 = f64_from(below(2000001) - 1000000) / 1000000.0;
+    return x;
+}
+
+# Numbers that go wrong in most programs.
+fn odd(): f64 {
+    var k = below(8);
+    if (k == 0) { return 0x7FF8000000000000; }
+    if (k == 1) { return 0x7FF0000000000000; }
+    if (k == 2) { return 0xFFF0000000000000; }
+    if (k == 3) { return 0x0000000000000001; }
+    if (k == 4) { return 0x7FEFFFFFFFFFFFFF; }
+    if (k == 5) { return 0x8000000000000000; }
+    if (k == 6) { return -1.0; }
+    return 0.0;
+}
+
+# A stiffness from 1e-3 to 1e6 N/m.
+fn stiffness(): f64 {
+    var x: f64 = 0.001;
+    for (var i = below(10); i > 0; i = i - 1) { x = x * 10.0; }
+    return x;
+}
+
+# A random world: points, some in one place, springs, some points held. rods: may some springs not give way at all?
+# Returns the world's error.
+fn random_world(w: *TawamiWorld, rods): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 1 + below(20));
+    tawami_drag(w, part() + 1.0);
+    var n = 1 + below(40);
+    for (var i = 0; i < n; i = i + 1) {
+        if (i > 0 && below(10) == 0) {
+            var p: f64[3];
+            tawami_where(w, i - 1, &p);
+            tawami_point(w, p[0], p[1], p[2], 0.1);
+        } else {
+            tawami_point(w, part(), part(), part(), 0.01 + 0.01 * f64_from(below(200)));
+        }
+        tawami_push(w, i, part(), part(), part());
+        if (below(8) == 0) { tawami_hold(w, i); }
+    }
+    for (var i = below(4 * n); i > 0 && n > 1; i = i - 1) {
+        var a = below(n);
+        var b = (a + 1 + below(n - 1)) % n;
+        var k: f64 = stiffness();
+        if (rods == 1 && below(6) == 0) { k = 0x7FF0000000000000; }
+        tawami_spring(w, a, b, part() + 1.0, k);
+    }
+    return tawami_error(w);
+}
+
+# A number that depends on every place's bits.
+fn digest(w: *TawamiWorld): i64 {
+    var sum = tawami_error(w);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        for (var k = 0; k < 3; k = k + 1) { sum = (sum * 1099511628211) ^ load64(p + k); }
+    }
+    return sum;
+}
+
+# The energy of motion and height (tests/motion.tcyr says why the springs' is left out).
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 9.81 * p[1]);
+    }
+    return e;
+}
+
+# Ends the harness with a reason and the number of the world.
+fn broken(what: cstring, turn) {
+    var t: u8[32];
+    print("fuzz failed: ", 13);
+    print(what, strlen(what));
+    fmt_int_buf(turn, &t);
+    print(" in world ", 10);
+    println(&t);
+    sys_exit_group(1);
     return 0;
 }
 
-# Runs fuzz_main once on a fixed input and reports it.
+# 600 random worlds, each moved twice from the same start. Returns how many flew apart, with an error that says so.
+fn worlds(): i64 {
+    var lost = 0;
+    for (var turn = 0; turn < 600; turn = turn + 1) {
+        var w: TawamiWorld;
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            if (random_world(&w, turn % 2) != TAWAMI_ERR_NONE) { broken("a world was refused", turn); }
+            var most: f64 = tawami_energy(&w);
+            for (var i = 0; i < 20; i = i + 1) {
+                tawami_frame(&w);
+                # A rod that begins with the wrong length brings energy of its own: worlds with rods are left out.
+                if (turn % 2 == 0 && lively(&w) > most + 0.000001 * (1.0 + f64_abs(most))) {
+                    broken("energy from nothing", turn);
+                }
+            }
+            if (turn % 3 == 0) {
+                tawami_settle(&w, 0.5);
+                tawami_frame(&w);
+            }
+            var fine = tawami_error(&w) == TAWAMI_ERR_NONE;
+            if (fine == 1 && _tawami_all_there(&w) == 0) { broken("a point was lost in silence", turn); }
+            if (fine == 1 && f64_is_finite(tawami_unrest(&w)) == 0) { broken("unrest is no number", turn); }
+            if (fine == 0 && again == 0) { lost = lost + 1; }
+            if (again == 1 && digest(&w) != sum) { broken("the same world moved in another way", turn); }
+            sum = digest(&w);
+            tawami_drop(&w);
+        }
+    }
+    return lost;
+}
+
+# 3000 random worlds, each with one call that gets odd numbers.
+fn odd_calls() {
+    for (var turn = 0; turn < 3000; turn = turn + 1) {
+        var w: TawamiWorld;
+        random_world(&w, 1);
+        var k = below(11);
+        var i = below(45) - 2;
+        var j = below(45) - 2;
+        if (k == 0) { tawami_point(&w, odd(), part(), odd(), odd()); }
+        if (k == 1) { tawami_move(&w, i, odd(), odd(), part()); }
+        if (k == 2) { tawami_push(&w, i, odd(), part(), odd()); }
+        if (k == 3) { tawami_spring(&w, i, j, odd(), odd()); }
+        if (k == 4) { tawami_gravity(&w, odd(), odd(), odd()); }
+        if (k == 5) { tawami_drag(&w, odd()); }
+        if (k == 6) { tawami_rate(&w, i * j, j * 300); }
+        if (k == 7) { tawami_settle(&w, odd()); }
+        if (k == 8) { tawami_hold(&w, i); }
+        if (k == 9) { tawami_let_go(&w, i); }
+        if (k == 10) {
+            var a: f64[3];
+            var b: f64[3];
+            for (var c = 0; c < 3; c = c + 1) {
+                a[c] = part();
+                b[c] = part();
+            }
+            b[below(3)] = odd();
+            tawami_rope(&w, &a, &b, i, odd(), odd());
+        }
+        tawami_frame(&w);
+        if (tawami_error(&w) == TAWAMI_ERR_NONE && _tawami_all_there(&w) == 0) {
+            broken("a point was lost in silence", turn);
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# The harness.
 fn main() {
     alloc_init();
-    fuzz_main("test", 4);
-    println("fuzz: ok");
+    var lost = worlds();
+    odd_calls();
+    var what = "fuzz: 600 random worlds, each moved twice, and 3000 odd calls; flown apart, with an error: ";
+    var t: u8[32];
+    fmt_int_buf(lost, &t);
+    print(what, strlen(what));
+    println(&t);
     return 0;
 }
 

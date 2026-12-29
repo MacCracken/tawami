@@ -1,0 +1,123 @@
+# step.cyr — the solver: many small steps, each with one pass over the springs (ADR 0003).
+#
+# Extended position-based dynamics (Macklin, Müller and Chentanez, "XPBD: Position-Based Simulation of Compliant
+# Constrained Dynamics", 2016) with one pass for each small step (Macklin and others, "Small Steps in Physics
+# Simulation", 2019). In a small step of h seconds every point first moves as if nothing held it. Then each spring in
+# turn moves its two points along the line between them, by as much as its force would in h². How fast a point is, is
+# how far it came.
+#
+# Everything in the loops is + - * / and a square root, so the bits are the same on every target (note 003).
+
+# Every point moves for a small step as if nothing held it.
+fn _tawami_fall(w: *TawamiWorld): i64 {
+    var p: *f64 = _tawami_row(_tawami_place(w), 0);
+    var q: *f64 = _tawami_row(_tawami_was(w), 0);
+    var v: *f64 = _tawami_row(_tawami_speed(w), 0);
+    var h: f64 = w.small;
+    var x: f64 = w.gx * h;
+    var y: f64 = w.gy * h;
+    var z: f64 = w.gz * h;
+    for (var n = tawami_points(w); n > 0; n = n - 1) {
+        q[0] = p[0];
+        q[1] = p[1];
+        q[2] = p[2];
+        if (p[3] > 0.0) {
+            p[0] = p[0] + h * (v[0] + x);
+            p[1] = p[1] + h * (v[1] + y);
+            p[2] = p[2] + h * (v[2] + z);
+        }
+        p = p + 4;
+        q = q + 4;
+        v = v + 4;
+    }
+    return 0;
+}
+
+# Every spring in turn pulls its points together or pushes them apart. `learn` is the part of a second that this small
+# step teaches them (src/rest.cyr), or 0.
+fn _tawami_pull(w: *TawamiWorld, learn: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var at = place.ptr;
+    var s: *TawamiSpring = _tawami_spring_at(w, 0);
+    var h: f64 = w.small;
+    var hh: f64 = 1.0 / (h * h);
+    for (var n = tawami_springs(w); n > 0; n = n - 1) {
+        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
+        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
+        var x: f64 = a[0] - b[0];
+        var y: f64 = a[1] - b[1];
+        var z: f64 = a[2] - b[2];
+        var wa: f64 = a[3];
+        var wb: f64 = b[3];
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        var give: f64 = wa + wb + s.soft * hh;
+        if (far > 0.0 && give > 0.0) {               # two points in one place have no line between them
+            var more: f64 = (s.length - far - s.soft * s.knows) / give;
+            var f: f64 = more / far;
+            var fa: f64 = wa * f;
+            var fb: f64 = wb * f;
+            a[0] = a[0] + fa * x;
+            a[1] = a[1] + fa * y;
+            a[2] = a[2] + fa * z;
+            b[0] = b[0] - fb * x;
+            b[1] = b[1] - fb * y;
+            b[2] = b[2] - fb * z;
+            var newtons: f64 = more * hh;
+            s.force = s.knows + newtons;
+            s.knows = s.knows + learn * newtons;
+        }
+        s = s + 1;
+    }
+    return 0;
+}
+
+# How fast every point has become, `keep` of which is left by the drag.
+fn _tawami_speed_up(w: *TawamiWorld, keep: f64): i64 {
+    var p: *f64 = _tawami_row(_tawami_place(w), 0);
+    var q: *f64 = _tawami_row(_tawami_was(w), 0);
+    var v: *f64 = _tawami_row(_tawami_speed(w), 0);
+    var back: f64 = keep / w.small;
+    for (var n = tawami_points(w); n > 0; n = n - 1) {
+        v[0] = (p[0] - q[0]) * back;
+        v[1] = (p[1] - q[1]) * back;
+        v[2] = (p[2] - q[2]) * back;
+        p = p + 4;
+        q = q + 4;
+        v = v + 4;
+    }
+    return 0;
+}
+
+# 1 when every point still is somewhere.
+# must_use
+fn _tawami_all_there(w: *TawamiWorld): i64 {
+    var p: *f64 = _tawami_row(_tawami_place(w), 0);
+    for (var n = tawami_points(w); n > 0; n = n - 1) {
+        if (_tawami_near(p[0], p[1], p[2]) == 0) { return 0; }
+        p = p + 4;
+    }
+    return 1;
+}
+
+# `count` small steps with a drag, and a rate of learning for each second. An error code.
+fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
+    if (tawami_points(w) == 0) { w.done = w.done + count; return TAWAMI_ERR_NONE; }
+    var h: f64 = w.small;
+    var keep: f64 = ganita_f64_exp_cr(-drag * h);
+    if (learn > 0.0) { w.knows = 1; }
+    for (var i = 0; i < count; i = i + 1) {
+        if (w.knows == 1) { _tawami_remember(w); }
+        _tawami_fall(w);
+        _tawami_pull(w, learn * h);
+        _tawami_speed_up(w, keep);
+    }
+    w.done = w.done + count;
+    if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }
+    return TAWAMI_ERR_NONE;
+}
+
+# The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
+fn tawami_frame(w: *TawamiWorld): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    return _tawami_steps(w, w.steps, w.drag, 0.0);
+}

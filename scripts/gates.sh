@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# gates.sh — every check there is. CI runs this script whole.
+#
+#   bash scripts/gates.sh                  # everything; logs in build/gates/
+#   bash scripts/gates.sh hygiene elf      # some parts
+#
+# The parts run at the same time: hygiene, elf, bounds, aarch64, pe and fuzz. It needs qemu-aarch64 and wine for the other
+# targets; what is missing is skipped by name. After them, `same` compares what the suites measured on each target, to the
+# last digit (ADR 0004).
+set -u
+cd "$(dirname "$0")/.." || exit 2
+OUT=build/gates
+mkdir -p "$OUT"
+export WINEDEBUG=-all
+
+have() { command -v "$1" > /dev/null; }
+bad() { echo "FAILED: $*"; exit 1; }
+
+part_hygiene() {
+    local f
+    cyrius deps --verify > "$OUT/deps.log" 2>&1 || { tail -5 "$OUT/deps.log"; bad "cyrius.lock"; }
+    for f in src/*.cyr programs/*.cyr tests/*.*cyr; do
+        cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
+        # The same as `cyrius audit` asks for: no line is too long, and every function has a comment.
+        ! cyrius lint "$f" 2>&1 | grep 'warn line' || bad "lint of $f"
+        ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
+    done
+    # src/lib.cyr and [lib] name the same modules in the same order.
+    diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
+        || bad "src/lib.cyr and [lib] differ"
+    cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/tawami.cyr is not current"; }
+    # The examples use the bundle, as a user gets it, and print what is written beside them.
+    for f in docs/examples/*.cyr; do
+        cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
+        cyrius build "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
+        ! grep 'warning:' "$OUT/example.log" || bad "warnings in $f"
+        "$OUT/example" | diff - "${f%.cyr}.out" || bad "$f prints something else"
+    done
+}
+
+suites() { # suites <name> [flags...]
+    local name=$1 log="$OUT/$1.log" n
+    shift
+    n=$(find tests -name '*.tcyr' | wc -l)
+    : > "$OUT/$name.told"
+    cyrius test "$@" tests > "$log" 2>&1 || { grep -E 'FAIL|error' "$log" | head -10; bad "the suites on $name"; }
+    grep -q "^$n passed, 0 failed" "$log" || bad "not all $n suites ran on $name"
+    ! grep -q 'warning:' "$log" || { grep 'warning:' "$log" | head -5; bad "warnings on $name"; }
+    tr -d '\r' < "$log" | grep -E '^    [a-zA-Z0-9].*: ' > "$OUT/$name.told"
+    tr -d '\r' < "$log" | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
+}
+part_elf() { suites elf; }
+part_bounds() { suites bounds --bounds; }
+part_aarch64() { if have qemu-aarch64; then suites aarch64 --aarch64; else echo "SKIPPED: no qemu-aarch64"; fi; }
+part_pe() {
+    if ! have wine; then echo "SKIPPED: no wine"; return; fi
+    # A Wine of its own, with a server that stays until the part ends (katachi's gate says why).
+    export WINEPREFIX="$PWD/$OUT/wine"
+    [ -f "$WINEPREFIX/system.reg" ] || { mkdir -p "$WINEPREFIX" && wineboot -i > /dev/null 2>&1; }
+    wineserver -w
+    wineserver -p
+    trap 'wineserver -k' EXIT
+    suites pe --win
+}
+part_fuzz() {
+    cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
+    grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
+}
+
+PARTS=("$@")
+[ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe fuzz)
+cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+PIDS=()
+for p in "${PARTS[@]}"; do
+    declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }
+    ("part_$p") > "$OUT/$p.out" 2>&1 &
+    PIDS+=($!)
+done
+FAILED=0
+RAN=" ${PARTS[*]} "
+for i in "${!PARTS[@]}"; do
+    if wait "${PIDS[$i]}"; then echo "=== ${PARTS[$i]}: ok"; else echo "=== ${PARTS[$i]}: FAILED"; FAILED=1; fi
+    sed 's/^/    /' "$OUT/${PARTS[$i]}.out"
+done
+# Every number that a suite measured, on every target that ran just now.
+for t in bounds aarch64 pe; do
+    [[ $RAN == *" elf "* && $RAN == *" $t "* ]] || continue
+    ! grep -q SKIPPED "$OUT/$t.out" || continue
+    if [ -s "$OUT/elf.told" ] && diff "$OUT/elf.told" "$OUT/$t.told" > "$OUT/$t.diff"; then
+        echo "=== same on $t: $(wc -l < "$OUT/$t.told") numbers, to the last digit"
+    else
+        echo "=== same on $t: FAILED"
+        head -5 "$OUT/$t.diff"
+        FAILED=1
+    fi
+done
+exit $FAILED
