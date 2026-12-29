@@ -30,12 +30,13 @@ What has been learned stays when the world moves on, but nothing more is learned
 - **Positive** — `tawami_unrest` tells whether it is there yet: a stiff net with 5 steps needs 45 seconds of settling, and one with 20 steps 15.
 - **Negative** — A frame takes 1.7 times as long once a world has learned something.
 - **Negative** — It helps what rests. What moves is as wrong as before, and note 001 still holds for it.
-- **Neutral** — [ADR 0010](0010-the-resting-place.md) wanted Newton's method for the same purpose. Without contact it is no longer needed, unless bending (1.2) shows otherwise; with contact it is
-  open until 1.4. A trial with M0's strip and cloth, which bend, ended within 0.0012 mm with 20 small steps.
+- **Negative** — It is slow where bending is stiff or the points are close, and a cloth with wrinkles never rests when the small steps are too long
+  ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)). Both were found in phase 1.2.
+- **Neutral** — [ADR 0010](0010-the-resting-place.md) wanted Newton's method for the same purpose. After phase 1.1 it looked as if learning could take its place. It can't, for the reasons just given.
 
 ## Alternatives considered
 
 - **Remembering all of it.** Flew apart in ten of eleven trials, and was worse than nothing in the last. Remembering 99 % was hardly better.
 - **Learning faster.** With r = 10 and a drag of 5, two of ten trials went wrong; with r = 2.5 none.
 - **Two passes, there and back.** Better for soft springs, hardly for stiff ones, at twice the time.
-- **Newton's method** at the end (ADR 0010).
+- **Newton's method** at the end (ADR 0010). It comes as well, in phase 1.3.

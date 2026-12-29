@@ -55,7 +55,8 @@ fn refused(w: *TawamiWorld, code, what: cstring) {
     var v: f64[3];
     tawami_where(w, 1, &p);
     tawami_how_fast(w, 1, &v);
-    var same = tawami_points(w) == 2 && tawami_springs(w) == 1 && p[0] == 1.0 && p[1] == 1.0 && v[1] == 0.0;
+    var bare = tawami_bends(w) + tawami_twists(w) == 0;
+    var same = bare && tawami_points(w) == 2 && tawami_springs(w) == 1 && p[0] == 1.0 && p[1] == 1.0 && v[1] == 0.0;
     assert_eq(same, 1, "... and nothing changed");
     var again = tawami_point(w, 0.0, 0.0, 0.0, 1.0);
     assert(again == -1 && tawami_points(w) == 2, "... and nothing more is done");
@@ -122,7 +123,45 @@ fn test_refusals() {
     b[2] = nan;
     tawami_rope(&w, &a, &b, 3, 1.0, 1.0);
     refused(&w, TAWAMI_ERR_PLACE, "a rope to nowhere");
-    for (var c = 0; c <= TAWAMI_ERR_LOST; c = c + 1) {
+    b[2] = 0.0;
+    tawami_bend(&w, 0, 1, 2, 1.0);
+    refused(&w, TAWAMI_ERR_POINT, "a bend at a point that isn't there");
+    tawami_bend(&w, 0, 1, 0, 1.0);
+    refused(&w, TAWAMI_ERR_POINT, "a bend from a point to itself");
+    tawami_stiffen(&w, 0, 2, 1.0);
+    refused(&w, TAWAMI_ERR_POINT, "a rope that is longer than it is");
+    tawami_stiffen(&w, 0, 1, -1.0);
+    refused(&w, TAWAMI_ERR_BEND, "a stiffness below 0");
+    var d: f64[3];
+    d[0] = 0.0;
+    d[1] = 0.0;
+    d[2] = 1.0;
+    var f: TawamiFabric;
+    for (var k = 0; k < 7; k = k + 1) {
+        f.mass = 0.1;
+        f.along = 500.0;
+        f.across = 400.0;
+        f.shear = 20.0;
+        f.bend_along = 0.00001;
+        f.bend_across = 0.00001;
+        var row: *f64 = _tawami_f64s(&f);
+        if (k < 6) {
+            row[k] = 0.0;
+        } else {
+            f.across = 40.0;                         # a thread this weak can't carry the diagonals' share
+            f.shear = 400.0;
+        }
+        tawami_cloth(&w, &a, &b, &d, 2, 2, &f);
+        refused(&w, TAWAMI_ERR_FABRIC, "a fabric with a 0 in it, or with more shear than its threads hold");
+    }
+    f.across = 400.0;
+    f.shear = 20.0;
+    tawami_cloth(&w, &a, &b, &d, 0, 2, &f);
+    refused(&w, TAWAMI_ERR_COUNT, "a cloth without meshes");
+    d[0] = 0.5;
+    tawami_cloth(&w, &a, &b, &d, 2, 2, &f);
+    refused(&w, TAWAMI_ERR_PLACE, "a cloth without right angles");
+    for (var c = 0; c <= TAWAMI_ERR_FABRIC; c = c + 1) {
         assert_eq(streq(tawami_error_text(c), "unknown error"), 0, "every code has a text");
     }
     tawami_drop(&w);

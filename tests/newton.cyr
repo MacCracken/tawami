@@ -9,12 +9,16 @@
 fn nw_f64s(p): *f64 { return p; }
 
 # n points: at (x, y, z), of mass m, free or not. s springs: from a to b, length l, stiffness k. All rows are f64s.
-struct Newton { n; s; x; m; free; a; b; l; k; }
+# r rules for bending: four points each in `rp`, the last one -1 for three in a row, and a stiffness in `rk`.
+struct Newton { n; s; x; m; free; a; b; l; k; r; rp; rk; }
 
-# An empty calculation with room for `n` points and `s` springs.
-fn nw_new(t: *Newton, n, s) {
+# An empty calculation with room for `n` points, `s` springs and `r` rules.
+fn nw_new(t: *Newton, n, s, r) {
     t.n = 0;
     t.s = 0;
+    t.r = 0;
+    t.rp = fl_alloc(32 * r + 8);
+    t.rk = fl_alloc(8 * r + 8);
     t.x = fl_alloc(24 * n);
     t.m = fl_alloc(8 * n);
     t.free = fl_alloc(8 * n);
@@ -34,6 +38,91 @@ fn nw_drop(t: *Newton) {
     fl_free(t.b);
     fl_free(t.l);
     fl_free(t.k);
+    fl_free(t.rp);
+    fl_free(t.rk);
+    return 0;
+}
+
+# Adds a rule: b wants to lie on the line from a to c (d = -1), or the diagonal a-d wants to touch the diagonal b-c.
+fn nw_rule(t: *Newton, a, b, c, d, stiff: f64) {
+    var p = t.rp + 32 * t.r;
+    store64(p, a);
+    store64(p + 8, b);
+    store64(p + 16, c);
+    store64(p + 24, d);
+    var k: *f64 = nw_f64s(t.rk + 8 * t.r);
+    k[0] = stiff;
+    t.r = t.r + 1;
+    return 0;
+}
+
+# u × v into o.
+fn nw_cross(u: *f64, v: *f64, o: *f64) {
+    o[0] = u[1] * v[2] - u[2] * v[1];
+    o[1] = u[2] * v[0] - u[0] * v[2];
+    o[2] = u[0] * v[1] - u[1] * v[0];
+    return 0;
+}
+
+# u · v.
+fn nw_dot(u: *f64, v: *f64): f64 {
+    var x: f64 = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    return x;
+}
+
+# The slope of a rule's energy at its points q (12 f64s) into g (12). For three in a row the energy is k/2 times u² -
+# (u·e)²/e², with u = b - a and e = c - a, while the nearest place lies between a and c. For a mesh it is k/2 times
+# (N·r)²/N², with N = p × q, p = d - a, q = c - b and r = a - b. Both are differentiated as they stand.
+fn nw_rule_slope(q: *f64, three, k: f64, g: *f64) {
+    var u: f64[3];
+    var e: f64[3];
+    var r: f64[3];
+    if (three == 1) {
+        for (var i = 0; i < 3; i = i + 1) { u[i] = q[3 + i] - q[i]; e[i] = q[6 + i] - q[i]; }
+        var part: f64 = nw_dot(&u, &e) / nw_dot(&e, &e);
+        if (part < 0.0 || part > 1.0) {              # past an end: k/2 times the square of the distance to it
+            var near = 0;
+            if (part > 1.0) { near = 6; }
+            for (var i = 0; i < 12; i = i + 1) { g[i] = 0.0; }
+            for (var i = 0; i < 3; i = i + 1) {
+                g[3 + i] = k * (q[3 + i] - q[near + i]);
+                g[near + i] = -g[3 + i];
+            }
+            return 0;
+        }
+        for (var i = 0; i < 3; i = i + 1) {
+            var gu: f64 = k * (u[i] - part * e[i]);
+            var ge: f64 = k * part * (part * e[i] - u[i]);
+            g[i] = -(gu + ge);
+            g[3 + i] = gu;
+            g[6 + i] = ge;
+            g[9 + i] = 0.0;
+        }
+        return 0;
+    }
+    var n: f64[3];
+    var x: f64[3];
+    var y: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        u[i] = q[9 + i] - q[i];
+        e[i] = q[6 + i] - q[3 + i];
+        r[i] = q[i] - q[3 + i];
+    }
+    nw_cross(&u, &e, &n);
+    var nn: f64 = nw_dot(&n, &n);
+    var h: f64 = nw_dot(&n, &r);
+    # d(h²/nn)/2 = h/nn·dh - h²/nn²·(n·dn), with dh = r·dn + n·dr. So N takes part by m = h/nn·r - h²/nn²·n.
+    var m: f64[3];
+    for (var i = 0; i < 3; i = i + 1) { m[i] = k * (h / nn * r[i] - h / nn * (h / nn) * n[i]); }
+    nw_cross(&e, &m, &x);                            # m·(du × e) = du·(e × m)
+    nw_cross(&m, &u, &y);                            # m·(u × de) = de·(m × u)
+    for (var i = 0; i < 3; i = i + 1) {
+        var gr: f64 = k * h / nn * n[i];
+        g[i] = gr - x[i];
+        g[3 + i] = -gr - y[i];
+        g[6 + i] = y[i];
+        g[9 + i] = x[i];
+    }
     return 0;
 }
 
@@ -93,6 +182,34 @@ fn nw_slopes(t: *Newton, g: *f64, h: *f64) {
                 h[(b + i) * w + b + j] = h[(b + i) * w + b + j] + c;
                 h[(a + i) * w + b + j] = h[(a + i) * w + b + j] - c;
                 h[(b + i) * w + a + j] = h[(b + i) * w + a + j] - c;
+            }
+        }
+    }
+    # Bending: its slopes, and their own slopes by differences.
+    for (var r = 0; r < t.r; r = r + 1) {
+        var k: *f64 = nw_f64s(t.rk + 8 * r);
+        var three = load64(t.rp + 32 * r + 24) < 0;
+        var q: f64[12];
+        var up: f64[12];
+        var low: f64[12];
+        var ids: i64[4];
+        for (var i = 0; i < 4 - three; i = i + 1) {
+            ids[i] = 3 * load64(t.rp + 32 * r + 8 * i);
+            for (var e = 0; e < 3; e = e + 1) { q[3 * i + e] = x[ids[i] + e]; }
+        }
+        nw_rule_slope(&q, three, k[0], &up);
+        for (var i = 0; i < 12 - 3 * three; i = i + 1) { g[ids[i / 3] + i % 3] = g[ids[i / 3] + i % 3] + up[i]; }
+        for (var j = 0; j < 12 - 3 * three; j = j + 1) {
+            var was: f64 = q[j];
+            var step: f64 = 0.0000001;
+            q[j] = was + step;
+            nw_rule_slope(&q, three, k[0], &up);
+            q[j] = was - step;
+            nw_rule_slope(&q, three, k[0], &low);
+            q[j] = was;
+            for (var i = 0; i < 12 - 3 * three; i = i + 1) {
+                var at = (ids[i / 3] + i % 3) * w + ids[j / 3] + j % 3;
+                h[at] = h[at] + (up[i] - low[i]) / (2.0 * step);
             }
         }
     }

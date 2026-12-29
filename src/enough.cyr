@@ -1,0 +1,61 @@
+# enough.cyr — are there enough small steps? Two answers: one before anything moves, for bending, and one while it
+# moves, for length. What has settled needs neither (src/rest.cyr).
+
+# How many small steps a frame should have, so that whatever bends swings at the right pace, and no spring is too long,
+# both within `part`: 0.01 for one in a hundred. From 1 to 10000, and 0 for a `part` that is not above 0.
+#
+# Bending is known from the start. A pass treats it as softer than it is, and the more so, the closer the points are.
+# For a strip whose points lie l apart, a swing takes longer by about h²·B/(ρ·l⁴) of its time, h being the small step, B
+# its stiffness for each metre of width and ρ its mass for each square metre (note 006 has the measurements). In terms
+# of a rule that is a sixth of h² times how fast its force alone would bring its points back; for the twist of a mesh,
+# an eighth. Lengths have to be seen first: tawami_too_long is taken from the last small step, and goes with h². So ask
+# again when the world has moved for a while.
+#must_use
+fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
+    if (!(part > 0.0)) { return 0; }
+    var most: f64 = 0.0;
+    var row: *TawamiBuf = _tawami_place(w);
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var s: *TawamiBend = _tawami_bend_at(w, i);
+        var a: *f64 = _tawami_row(row, s.a);
+        var b: *f64 = _tawami_row(row, s.b);
+        var c: *f64 = _tawami_row(row, s.c);
+        var quick: f64 = (0.25 * a[3] + b[3] + 0.25 * c[3]) / (6.0 * s.soft);
+        if (quick > most) { most = quick; }
+    }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) {
+        var s: *TawamiTwist = _tawami_twist_at(w, i);
+        var a: *f64 = _tawami_row(row, s.a);
+        var b: *f64 = _tawami_row(row, s.b);
+        var c: *f64 = _tawami_row(row, s.c);
+        var d: *f64 = _tawami_row(row, s.d);
+        var quick: f64 = 0.25 * (a[3] + b[3] + c[3] + d[3]) / (8.0 * s.soft);
+        if (quick > most) { most = quick; }
+    }
+    # h² · most = part, and h is one over frames times steps.
+    var want: f64 = f64_sqrt(most / part) / f64_from(w.frames);
+    var long: f64 = f64_sqrt(tawami_too_long(w) / part) * f64_from(w.steps);
+    if (long > want) { want = long; }
+    if (!(want < 10000.0)) { return 10000; }
+    var n = f64_to(want);
+    if (f64_from(n) < want) { n = n + 1; }
+    if (n < 1) { n = 1; }
+    return n;
+}
+
+# How much too long, as a part of its length, the worst spring was after the last small step: longer (or shorter) than
+# its own force makes it. 0.003 is 3 mm in a metre. More small steps bring it down with their square. Springs that
+# want to have no length don't count.
+#must_use
+fn tawami_too_long(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        if (s.length > 0.0) {
+            var off: f64 = (_tawami_apart(w, s.a, s.b) - (s.length - s.soft * s.force)) / s.length;
+            if (off < 0.0) { off = -off; }
+            if (off > most) { most = off; }
+        }
+    }
+    return most;
+}

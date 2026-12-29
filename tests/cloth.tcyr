@@ -1,0 +1,150 @@
+# cloth.tcyr — cloths as a whole: how they stretch, and how they hang.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+
+# What a cloth of any shape does has no formula: hung up at two corners, or lying with one half over the edge of a
+# table.
+fn test_cloth() {
+    test_group("a cloth hung up at two corners");
+    var f: TawamiFabric;
+    cotton(&f);
+    var w: TawamiWorld;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+    s[0] = 0.24; s[1] = 0.0; s[2] = 0.0;
+    d[0] = 0.0; d[1] = 0.0; d[2] = 0.24;
+    tawami_init(&w);
+    tawami_cloth(&w, &c, &s, &d, 8, 8, &f);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 8);
+    tawami_move(&w, 8, 0.235, 0.0, 0.0);            # the corners are nearer to each other than the cloth is wide
+    tawami_settle(&w, 20.0);
+    told("its lowest corner hangs at, m", height(&w, 80));
+    assert(against_newton(&w) < 0.0000001, "within 1e-7 m");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A strip of cloth that hangs: Hooke's law, m·g·L/(2·along·width), though its threads and diagonals share the pull,
+# and it gets narrower on the way.
+fn test_stretch() {
+    test_group("a hanging strip of cloth gets longer");
+    var f: TawamiFabric;
+    cotton(&f);
+    var w: TawamiWorld;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+    s[0] = 0.0; s[1] = -1.0; s[2] = 0.0;
+    d[0] = 0.0; d[1] = 0.0; d[2] = 0.1;
+    tawami_init(&w);
+    tawami_cloth(&w, &c, &s, &d, 30, 3, &f);
+    for (var j = 0; j < 4; j = j + 1) { tawami_hold(&w, 31 * j); }
+    tawami_settle(&w, 8.0);
+    var longer: f64 = -1.0 - height(&w, 30 + 31);
+    var right: f64 = 0.15 * 9.81 / (2.0 * 1000.0);
+    told("longer by, m", longer);
+    told("by the formula", right);
+    # Its upper end is held as wide as it was, which stiffens it a little there.
+    assert(f64_abs(longer / right - 1.0) < 0.005, "within 5 thousandths");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A cloth that hangs in wrinkles comes to rest only when the small steps are short enough (note 007). With 3 in a frame
+# this one goes on for ever, with 10 nothing is left. Which wrinkles it ends in is another matter: it has several.
+fn test_wrinkles() {
+    test_group("short enough steps to come to rest");
+    var left: f64[2];
+    for (var k = 0; k < 2; k = k + 1) {
+        var steps = 3 + 7 * k;
+        var f: TawamiFabric;
+        cotton(&f);
+        var w: TawamiWorld;
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+        s[0] = 0.9; s[1] = 0.0; s[2] = 0.0;
+        d[0] = 0.0; d[1] = 0.0; d[2] = 0.9;
+        tawami_init(&w);
+        tawami_rate(&w, 60, steps);
+        tawami_cloth(&w, &c, &s, &d, 12, 12, &f);
+        tawami_hold(&w, 0);
+        tawami_hold(&w, 12);
+        tawami_move(&w, 12, 0.66, 0.0, 0.0);
+        tawami_settle(&w, 12.0);
+        left[k] = tawami_unrest(&w);
+        told("small steps", f64_from(steps));
+        told("  force left, N", left[k]);
+        tawami_drop(&w);
+    }
+    assert(left[0] > 0.01, "too few, and it says so");
+    assert(left[1] < 0.000001, "enough, and it is at rest");
+    return 0;
+}
+
+# The energy of motion and height (tests/motion.tcyr says why the springs' is left out).
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 9.81 * height(w, i));
+    }
+    return e;
+}
+
+# A cloth that has settled is pushed, and flaps for 8 seconds without drag: never with more energy than it was given,
+# though its springs, bends and twists hold what they have learned.
+fn test_flap() {
+    test_group("a cloth that flaps");
+    var f: TawamiFabric;
+    cotton(&f);
+    var w: TawamiWorld;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+    s[0] = 0.24; s[1] = 0.0; s[2] = 0.0;
+    d[0] = 0.0; d[1] = -0.24; d[2] = 0.0;
+    tawami_init(&w);
+    tawami_cloth(&w, &c, &s, &d, 8, 8, &f);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 8);
+    tawami_settle(&w, 3.0);
+    var rest: f64 = lively(&w);
+    for (var i = 9; i < 81; i = i + 1) { tawami_push(&w, i, 0.1, 0.0, 0.02 * f64_from(i)); }
+    var given: f64 = lively(&w) - rest;
+    var won: f64 = 0.0;
+    for (var i = 0; i < 480; i = i + 1) {
+        tawami_frame(&w);
+        var more: f64 = lively(&w) - rest - given;
+        if (more > won) { won = more; }
+    }
+    told("given, J", given);
+    told("won", won);
+    told("left after 8 s", lively(&w) - rest);
+    assert(won < 0.001 * given, "none worth the name");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "and nothing flew off");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_wrinkles();
+    test_flap();
+    test_cloth();
+    test_stretch();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

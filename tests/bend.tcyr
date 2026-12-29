@@ -1,0 +1,190 @@
+# bend.tcyr — strips and cloths that bend, against the formulas for beams and Newton's method.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+
+# A strip of 4 cm, clamped at one end, sticking out level: note 001's strip, 2 cm wide, 150 g/m², 5e-6 N·m. The rope
+# begins one link inside the clamp. Half of the bend at the clamp belongs to the clamp, so that one is twice as stiff.
+fn strip(w: *TawamiWorld, links) {
+    var a: f64[3];
+    var b: f64[3];
+    var l: f64 = 0.04 / f64_from(links);
+    a[0] = -l; a[1] = 0.0; a[2] = 0.0;
+    b[0] = 0.04; b[1] = 0.0; b[2] = 0.0;
+    tawami_init(w);
+    tawami_rope(w, &a, &b, links + 1, 0.15 * 0.02 * (0.04 + l), 1000.0 * 0.02);
+    tawami_stiffen(w, 1, links, 0.0000001);
+    tawami_bend(w, 0, 1, 2, 0.0000002);
+    tawami_hold(w, 0);
+    tawami_hold(w, 1);
+    return 0;
+}
+
+# Under a hundred-thousandth of the earth's gravity the strip hardly bends, and sinks by q·L⁴/(8·B) at its end, q
+# being its weight for each metre. The mistake of n links shrinks with n².
+fn test_beam() {
+    test_group("a strip that hardly bends is a beam");
+    var right: f64 = 0.15 * 0.02 * 0.0000981 * 0.04 * 0.04 * 0.04 * 0.04 / (8.0 * 0.0000001);
+    var before: f64 = 0.0;
+    for (var links = 5; links <= 20; links = links * 2) {
+        var w: TawamiWorld;
+        strip(&w, links);
+        tawami_gravity(&w, 0.0, -0.0000981, 0.0);
+        tawami_settle(&w, 12.0);
+        var off: f64 = -height(&w, links + 1) / right - 1.0;
+        told("off by this part of the formula", off);
+        if (links > 5) { assert(f64_abs(before / off - 4.0) < 0.1, "twice the links, a quarter of the mistake"); }
+        before = off;
+        tawami_drop(&w);
+    }
+    assert(f64_abs(before) < 0.005, "within 5 thousandths with 20 links");
+    return 0;
+}
+
+# The strip of note 001, which bends right down, with its points 8, 4 and 2 mm apart.
+fn test_strip() {
+    test_group("a soft strip");
+    for (var links = 5; links <= 20; links = links * 2) {
+        var w: TawamiWorld;
+        strip(&w, links);
+        tawami_settle(&w, 20.0);
+        told("its end hangs at, m", height(&w, links + 1));
+        assert(against_newton(&w) < 0.0000001, "within 1e-7 m");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A cloth that sticks out 5 cm from a clamp and hardly bends is a beam once more, whether it lies along its threads
+# one way or the other, or anyhow in the plane. Two rows of points are held. The bends there belong half to the clamp,
+# but are as soft as the others, so the cloth sinks by 2·l/L more than a beam, l being the length of a mesh.
+fn test_plate() {
+    test_group("a cloth that hardly bends is a beam, whichever way it lies");
+    var f: TawamiFabric;
+    cotton(&f);
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, -0.0001, 0.0);
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+        s[0] = 0.055; s[1] = 0.0; s[2] = 0.0;
+        d[0] = 0.0; d[1] = 0.0; d[2] = 0.02;
+        var m = 11;
+        var n = 4;
+        var bend: f64 = 0.000005;
+        f.bend_across = 0.000002;
+        if (turn == 1) {
+            s[0] = 0.02;
+            d[2] = 0.055;
+            m = 4;
+            n = 11;
+            bend = 0.000002;
+        }
+        if (turn == 2) { s[0] = 0.055 * 0.6; s[2] = 0.055 * 0.8; d[0] = -0.016; d[2] = 0.012; }
+        assert_eq(tawami_cloth(&w, &c, &s, &d, m, n, &f), 0, "a cloth");
+        for (var i = 0; i < (m + 1) * (n + 1); i = i + 1) {
+            var along = i % (m + 1);
+            if (turn == 1) { along = i / (m + 1); }
+            if (along < 2) { tawami_hold(&w, i); }
+        }
+        tawami_settle(&w, 8.0);
+        var right: f64 = 0.15 * 0.0001 * 0.05 * 0.05 * 0.05 * 0.05 / (8.0 * bend) * (1.0 + 2.0 * 0.005 / 0.05);
+        var sunk: f64 = -height(&w, (m + 1) * (n + 1) - 1) / right;
+        told("sinks by, over the formula for a beam", sunk);
+        assert(f64_abs(sunk - 1.0) < 0.01, "within a hundredth");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A square that is held at three corners and carries a weight P at the fourth is twisted alike everywhere, with
+# nothing bent along its threads. Two times B, the resistance against twist, times the twist is P, so the corner sinks
+# by P·L²/(2·B). With unequal threads B is their geometric mean.
+fn test_twist() {
+    test_group("a square that is only twisted");
+    var f: TawamiFabric;
+    cotton(&f);
+    f.mass = 0.001;
+    f.bend_across = 0.00002;
+    var w: TawamiWorld;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+    s[0] = 0.05; s[1] = 0.0; s[2] = 0.0;
+    d[0] = 0.0; d[1] = 0.0; d[2] = 0.05;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    tawami_gravity(&w, 0.0, -0.002, 0.0);
+    tawami_cloth(&w, &c, &s, &d, 6, 6, &f);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 6);
+    tawami_hold(&w, 42);
+    var p: *f64 = _tawami_row(_tawami_place(&w), 48);
+    var v: *f64 = _tawami_row(_tawami_speed(&w), 48);
+    p[3] = 1000.0;                                   # a gram
+    v[3] = 0.001;
+    tawami_settle(&w, 12.0);
+    var right: f64 = 0.001 * 0.002 * 0.05 * 0.05 / (2.0 * 0.00001);
+    told("sinks by, m", -height(&w, 48));
+    told("by the formula", right);
+    told("force left, N", tawami_unrest(&w));
+    assert(f64_abs(-height(&w, 48) / right - 1.0) < 0.01, "within a hundredth");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Three points, the last of which is turned back until it lies beside the first: the energy must grow all the way, up to
+# k/2 times the square of the shorter leg, k being 2·EI·(l + m)/(l·m)². Before this was tested, a shut fold counted as
+# straight. One that is open by 0.3 opens by itself.
+fn test_shut() {
+    test_group("a fold that shuts");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_point(&w, -0.05, 0.0, 0.0, 0.001);
+    tawami_point(&w, 0.0, 0.0, 0.0, 0.001);
+    tawami_point(&w, 0.049, 0.0, 0.0, 0.001);
+    tawami_spring(&w, 0, 1, 0.05, 1000.0);
+    tawami_spring(&w, 1, 2, 0.049, 1000.0);
+    tawami_bend(&w, 0, 1, 2, 0.00001);
+    var before: f64 = 0.0;
+    var grows = 1;
+    for (var i = 1; i <= 100; i = i + 1) {
+        var open: f64 = 3.141592653589793 * f64_from(100 - i) / 100.0;
+        tawami_move(&w, 2, -0.049 * ganita_f64_cos_cr(open), 0.049 * ganita_f64_sin_cr(open), 0.0);
+        var e: f64 = tawami_energy(&w);
+        if (e < before * 0.999999999999) { grows = 0; }
+        before = e;
+    }
+    var k: f64 = 2.0 * 0.00001 * 0.099 / (0.05 * 0.049 * (0.05 * 0.049));
+    told("shut, J", before);
+    told("by the formula", 0.5 * k * 0.049 * 0.049);
+    assert(grows == 1, "the more it is shut, the more it is bent");
+    assert(f64_abs(before / (0.5 * k * 0.049 * 0.049) - 1.0) < 0.000000000001, "as much as the formula says");
+    tawami_move(&w, 2, -0.049 * ganita_f64_cos_cr(0.3), 0.049 * ganita_f64_sin_cr(0.3), 0.0);
+    tawami_settle(&w, 10.0);
+    told("opens to, m", _tawami_apart(&w, 0, 2));
+    assert(f64_abs(_tawami_apart(&w, 0, 2) - 0.099) < 0.0000001, "and it opens until it is straight");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_beam();
+    test_strip();
+    test_plate();
+    test_twist();
+    test_shut();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -38,16 +38,22 @@ part_hygiene() {
     done
 }
 
-suites() { # suites <name> [flags...]
-    local name=$1 log="$OUT/$1.log" n
+suites() { # suites <name> [flags...]: every suite at the same time, each with a log of its own
+    local name=$1 dir="$OUT/$1" f jobs=() names=() i
     shift
-    n=$(find tests -name '*.tcyr' | wc -l)
+    mkdir -p "$dir"
     : > "$OUT/$name.told"
-    cyrius test "$@" tests > "$log" 2>&1 || { grep -E 'FAIL|error' "$log" | head -10; bad "the suites on $name"; }
-    grep -q "^$n passed, 0 failed" "$log" || bad "not all $n suites ran on $name"
-    ! grep -q 'warning:' "$log" || { grep 'warning:' "$log" | head -5; bad "warnings on $name"; }
-    tr -d '\r' < "$log" | grep -E '^    [a-zA-Z0-9].*: ' > "$OUT/$name.told"
-    tr -d '\r' < "$log" | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
+    for f in tests/*.tcyr; do
+        cyrius test "$@" "$f" > "$dir/$(basename "$f" .tcyr).log" 2>&1 & jobs+=($!)
+        names+=("$(basename "$f" .tcyr)")
+    done
+    for i in "${!jobs[@]}"; do
+        wait "${jobs[$i]}" || { grep -E 'FAIL|error' "$dir/${names[$i]}.log" | head -10; bad "${names[$i]} on $name"; }
+        grep -q 'passed, 0 failed (' "$dir/${names[$i]}.log" || bad "${names[$i]} didn't run on $name"
+        ! grep 'warning:' "$dir/${names[$i]}.log" || bad "warnings in ${names[$i]} on $name"
+        { echo "${names[$i]}"; tr -d '\r' < "$dir/${names[$i]}.log" | grep -E '^    .*: '; } >> "$OUT/$name.told"
+    done
+    cat "$dir"/*.log | tr -d '\r' | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
 }
 part_elf() { suites elf; }
 part_bounds() { suites bounds --bounds; }
@@ -64,6 +70,7 @@ part_pe() {
 }
 part_fuzz() {
     cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
+    ! grep 'warning:' "$OUT/fuzz.log" || bad "warnings in the fuzzer"
     grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
 }
 
@@ -87,7 +94,7 @@ for t in bounds aarch64 pe; do
     [[ $RAN == *" elf "* && $RAN == *" $t "* ]] || continue
     ! grep -q SKIPPED "$OUT/$t.out" || continue
     if [ -s "$OUT/elf.told" ] && diff "$OUT/elf.told" "$OUT/$t.told" > "$OUT/$t.diff"; then
-        echo "=== same on $t: $(wc -l < "$OUT/$t.told") numbers, to the last digit"
+        echo "=== same on $t: $(grep -c '^    ' "$OUT/$t.told") numbers, to the last digit"
     else
         echo "=== same on $t: FAILED"
         head -5 "$OUT/$t.diff"

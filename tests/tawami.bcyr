@@ -2,23 +2,27 @@
 
 include "src/lib.cyr"
 
-# A net of side × side knots held at two corners, with threads and diagonals.
-fn net(w: *TawamiWorld, side) {
+# A cotton cloth of 90 cm with side × side points, hung up at two corners.
+fn cloth(w: *TawamiWorld, side) {
+    var f: TawamiFabric;
+    f.mass = 0.15;
+    f.along = 1000.0;
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;
+    f.bend_across = 0.000005;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        c[i] = 0.0;
+        s[i] = 0.0;
+        d[i] = 0.0;
+    }
+    s[0] = 0.9;
+    d[2] = 0.9;
     tawami_init(w);
-    var d: f64 = 0.9 / f64_from(side - 1);
-    for (var i = 0; i < side * side; i = i + 1) {
-        tawami_point(w, f64_from(i % side) * d, 0.0, f64_from(i / side) * d, 0.2 * d * d);
-    }
-    for (var i = 0; i < side * side; i = i + 1) {
-        var right = i % side < side - 1;
-        var below = i < side * (side - 1);
-        if (right == 1) { tawami_spring(w, i, i + 1, d, 1000.0); }
-        if (below == 1) { tawami_spring(w, i, i + side, d, 1000.0); }
-        if (right == 1 && below == 1) {
-            tawami_spring(w, i, i + side + 1, d * 1.4142135623730951, 60.0);
-            tawami_spring(w, i + 1, i + side, d * 1.4142135623730951, 60.0);
-        }
-    }
+    tawami_cloth(w, &c, &s, &d, side - 1, side - 1, &f);
     tawami_hold(w, 0);
     tawami_hold(w, side - 1);
     return 0;
@@ -40,10 +44,10 @@ fn frames(name: cstring, w: *TawamiWorld, count) {
 fn main(): i64 {
     alloc_init();
     var w: TawamiWorld;
-    net(&w, 32);
-    frames("frame/net_32x32_3906_springs", &w, 10);
+    cloth(&w, 32);
+    frames("frame/cloth_32x32", &w, 10);
     tawami_settle(&w, 0.2);
-    frames("frame/net_32x32_that_has_learned", &w, 10);
+    frames("frame/cloth_32x32_that_has_learned", &w, 10);
     tawami_drop(&w);
     var a: f64[3];
     var b: f64[3];

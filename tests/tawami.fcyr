@@ -28,7 +28,12 @@ fn odd(): f64 {
     if (k == 0) { return 0x7FF8000000000000; }
     if (k == 1) { return 0x7FF0000000000000; }
     if (k == 2) { return 0xFFF0000000000000; }
-    if (k == 3) { return 0x0000000000000001; }
+    if (k == 3) {
+        var bits: i64[1];                            # the smallest number there is
+        bits[0] = 1;
+        var x: f64 = load64(&bits);
+        return x;
+    }
     if (k == 4) { return 0x7FEFFFFFFFFFFFFF; }
     if (k == 5) { return 0x8000000000000000; }
     if (k == 6) { return -1.0; }
@@ -40,6 +45,17 @@ fn stiffness(): f64 {
     var x: f64 = 0.001;
     for (var i = below(10); i > 0; i = i - 1) { x = x * 10.0; }
     return x;
+}
+
+# A fabric between silk and canvas.
+fn random_fabric(f: *TawamiFabric) {
+    f.mass = 0.02 + 0.001 * f64_from(below(500));
+    f.along = 200.0 + f64_from(below(10000));
+    f.across = 200.0 + f64_from(below(10000));
+    f.shear = 1.0 + f64_from(below(40));
+    f.bend_along = 0.000001 * f64_from(1 + below(300));
+    f.bend_across = 0.000001 * f64_from(1 + below(300));
+    return 0;
 }
 
 # A random world: points, some in one place, springs, some points held. rods: may some springs not give way at all?
@@ -66,6 +82,36 @@ fn random_world(w: *TawamiWorld, rods): i64 {
         var k: f64 = stiffness();
         if (rods == 1 && below(6) == 0) { k = 0x7FF0000000000000; }
         tawami_spring(w, a, b, part() + 1.0, k);
+    }
+    for (var i = below(n); i > 0 && n > 2; i = i - 1) {
+        var a = below(n - 2);
+        var p: f64[3];
+        var q: f64[3];
+        tawami_where(w, a, &p);
+        tawami_where(w, a + 1, &q);
+        if (p[0] == q[0]) { continue; }              # two points in one place can't bend
+        tawami_where(w, a + 2, &p);
+        if (p[0] == q[0]) { continue; }
+        tawami_bend(w, a, a + 1, a + 2, 0.00001 * stiffness());
+    }
+    if (below(3) == 0) {
+        var f: TawamiFabric;
+        random_fabric(&f);
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        for (var i = 0; i < 3; i = i + 1) {
+            c[i] = part();
+            s[i] = 0.0;
+            d[i] = 0.0;
+        }
+        var m = 1 + below(5);
+        var n = 1 + below(5);
+        s[below(2)] = 0.05 * f64_from(m);
+        d[2] = 0.06 * f64_from(n);
+        var first = tawami_cloth(w, &c, &s, &d, m, n, &f);
+        if (first >= 0 && below(2) == 0) { tawami_hold(w, first + below(m + 1)); }
+        if (first >= 0) { tawami_spring(w, 0, first, 0.1, stiffness()); }
     }
     return tawami_error(w);
 }
@@ -142,7 +188,7 @@ fn odd_calls() {
     for (var turn = 0; turn < 3000; turn = turn + 1) {
         var w: TawamiWorld;
         random_world(&w, 1);
-        var k = below(11);
+        var k = below(15);
         var i = below(45) - 2;
         var j = below(45) - 2;
         if (k == 0) { tawami_point(&w, odd(), part(), odd(), odd()); }
@@ -165,6 +211,28 @@ fn odd_calls() {
             b[below(3)] = odd();
             tawami_rope(&w, &a, &b, i, odd(), odd());
         }
+        if (k == 11) { tawami_bend(&w, i, j, below(45) - 2, odd()); }
+        if (k == 12) { tawami_stiffen(&w, i, j, odd()); }
+        if (k == 13) {
+            var f: TawamiFabric;
+            random_fabric(&f);
+            var row: *f64 = _tawami_f64s(&f);
+            row[below(6)] = odd();
+            var a: f64[3];
+            var b: f64[3];
+            for (var c = 0; c < 3; c = c + 1) {
+                a[c] = part();
+                b[c] = 0.0;
+            }
+            b[0] = 0.5;
+            var d: f64[3];
+            d[0] = 0.0;
+            d[1] = 0.4;
+            d[2] = 0.0;
+            if (below(2) == 0) { b[below(3)] = odd(); }
+            tawami_cloth(&w, &a, &b, &d, i, j, &f);
+        }
+        if (k == 14 && (tawami_steps_wanted(&w, odd()) < 0 || tawami_too_long(&w) < 0.0)) { broken("steps", turn); }
         tawami_frame(&w);
         if (tawami_error(&w) == TAWAMI_ERR_NONE && _tawami_all_there(&w) == 0) {
             broken("a point was lost in silence", turn);

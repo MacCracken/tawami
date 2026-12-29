@@ -6,6 +6,7 @@
 # Requires (compile-verified; the leaves of dist/tawami.deps):
 include "lib/freelist.cyr"
 include "lib/string.cyr"
+include "lib/math.cyr"
 include "lib/ganita.cyr"
 
 # --- error.cyr ---
@@ -27,10 +28,12 @@ enum TawamiErrorCode {
     TAWAMI_ERR_COUNT = 6;            # too few or too many links, frames or steps
     TAWAMI_ERR_VALUE = 7;            # gravity, drag or a time that is not finite, negative or too large
     TAWAMI_ERR_LOST = 8;             # a point flew off to where no place is
+    TAWAMI_ERR_BEND = 9;             # a stiffness against bending out of range, or points too close to bend
+    TAWAMI_ERR_FABRIC = 10;          # a fabric with a number out of range, or with more shear than its threads allow
 }
 
 # The text for a code, in lower case and without a full stop.
-# must_use
+#must_use
 fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_NONE) { return "no error"; }
     if (code == TAWAMI_ERR_MEMORY) { return "out of memory"; }
@@ -41,6 +44,10 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_COUNT) { return "too few or too many links, frames or steps"; }
     if (code == TAWAMI_ERR_VALUE) { return "gravity, drag or a time is not finite, negative or too large"; }
     if (code == TAWAMI_ERR_LOST) { return "a point flew off: a speed or a stiffness is too large"; }
+    if (code == TAWAMI_ERR_BEND) { return "a stiffness against bending is out of range, or points are too close"; }
+    if (code == TAWAMI_ERR_FABRIC) {
+        return "a number of the fabric is out of range, or its shear is too large for such threads or meshes";
+    }
     return "unknown error";
 }
 
@@ -72,7 +79,7 @@ fn _tawami_buf_drop(b: *TawamiBuf): i64 {
 }
 
 # Room in `b` for `need` elements of `size` bytes: 1, or 0 when memory is refused.
-# must_use
+#must_use
 fn _tawami_buf_room(b: *TawamiBuf, need, size): i64 {
     if (need < 0 || need > _TAWAMI_BUF_MAX / size) { return 0; }
     if (need * size <= b.cap) { return 1; }
@@ -89,7 +96,7 @@ fn _tawami_buf_room(b: *TawamiBuf, need, size): i64 {
 }
 
 # Adds `n` elements of `size` bytes, all zero: the address of the first, or 0 when memory is refused.
-# must_use
+#must_use
 fn _tawami_buf_add(b: *TawamiBuf, n, size): i64 {
     if (n < 0 || n > _TAWAMI_BUF_MAX) { return 0; }
     if (_tawami_buf_room(b, b.len + n, size) == 0) { return 0; }
@@ -99,8 +106,9 @@ fn _tawami_buf_add(b: *TawamiBuf, n, size): i64 {
     return p;
 }
 
-# The address `p` as a pointer to f64s.
+# The address `p` as a pointer to f64s, or to words.
 fn _tawami_f64s(p): *f64 { return p; }
+fn _tawami_i64s(p): *i64 { return p; }
 
 # --- world.cyr ---
 
@@ -116,6 +124,7 @@ fn _tawami_f64s(p): *f64 { return p; }
 # - load: a scratch row for forces.
 struct TawamiWorld {
     place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
+    bends: TawamiBuf; twists: TawamiBuf;
     gx: f64; gy: f64; gz: f64;                       # gravity, in m/s²
     drag: f64;                                       # how fast speed is lost, for each second
     frames; steps;                                   # frames in a second, and small steps in a frame
@@ -136,6 +145,8 @@ fn _tawami_was(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(Taw
 fn _tawami_speed(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, speed); }
 fn _tawami_load(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, load); }
 fn _tawami_springs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, springs); }
+fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bends); }
+fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
 
 # Row `b` of point `id`, which is in range.
 fn _tawami_row(b: *TawamiBuf, id): *f64 { return _tawami_f64s(b.ptr + id * _TAWAMI_ROW); }
@@ -162,11 +173,13 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_speed(w));
     _tawami_buf_drop(_tawami_load(w));
     _tawami_buf_drop(_tawami_springs(w));
+    _tawami_buf_drop(_tawami_bends(w));
+    _tawami_buf_drop(_tawami_twists(w));
     return tawami_init(w);
 }
 
 # The first thing that went wrong with `w`, or TAWAMI_ERR_NONE.
-# must_use
+#must_use
 fn tawami_error(w: *TawamiWorld): i64 { return w.error; }
 
 # Notes an error, unless there is one already. Returns the code that `w` holds.
@@ -176,14 +189,14 @@ fn _tawami_fail(w: *TawamiWorld, code): i64 {
 }
 
 # 1 when |x| is at most `most` (a NaN isn't).
-# must_use
+#must_use
 fn _tawami_within(x: f64, most: f64): i64 {
     if (x >= -most && x <= most) { return 1; }
     return 0;
 }
 
 # 1 when all three are places in the world, or speeds.
-# must_use
+#must_use
 fn _tawami_near(x: f64, y: f64, z: f64): i64 {
     var far: f64 = f64_from(_TAWAMI_FAR);
     return _tawami_within(x, far) & _tawami_within(y, far) & _tawami_within(z, far);
@@ -221,21 +234,21 @@ fn tawami_rate(w: *TawamiWorld, frames, steps): i64 {
 }
 
 # How many seconds have passed. It is counted in small steps, so it doesn't drift.
-# must_use
+#must_use
 fn tawami_time(w: *TawamiWorld): f64 {
     var t: f64 = w.past + f64_from(w.done) / f64_from(w.frames * w.steps);
     return t;
 }
 
 # How many points and springs there are.
-# must_use
+#must_use
 fn tawami_points(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_place(w); return b.len; }
 # See tawami_points.
-# must_use
+#must_use
 fn tawami_springs(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_springs(w); return b.len; }
 
 # Room for `n` more points in every row: 1, or 0 when memory is refused.
-# must_use
+#must_use
 fn _tawami_room(w: *TawamiWorld, n): i64 {
     var need = tawami_points(w) + n;
     if (_tawami_buf_room(_tawami_place(w), need, _TAWAMI_ROW) == 0) { return 0; }
@@ -268,7 +281,7 @@ fn tawami_point(w: *TawamiWorld, x: f64, y: f64, z: f64, mass: f64): i64 {
 }
 
 # 1 when the world is well and has a point `id`; else 0, and the error is noted.
-# must_use
+#must_use
 fn _tawami_has(w: *TawamiWorld, id): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return 0; }
     if (id < 0 || id >= tawami_points(w)) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
@@ -360,7 +373,7 @@ fn _tawami_spring_at(w: *TawamiWorld, i): *TawamiSpring {
 }
 
 # How far points a and b are apart.
-# must_use
+#must_use
 fn _tawami_apart(w: *TawamiWorld, a, b): f64 {
     var p: *f64 = _tawami_row(_tawami_place(w), a);
     var q: *f64 = _tawami_row(_tawami_place(w), b);
@@ -394,7 +407,8 @@ fn tawami_spring(w: *TawamiWorld, a, b, length: f64, stiffness: f64): i64 {
 }
 
 # How hard spring `i` pulls its points together, in newtons; below 0 when it pushes them apart. It is the force of the
-# last small step. 0 when there is no such spring. must_use
+# last small step. 0 when there is no such spring.
+#must_use
 fn tawami_tension(w: *TawamiWorld, i): f64 {
     if (i < 0 || i >= tawami_springs(w)) { return 0.0; }
     var s: *TawamiSpring = _tawami_spring_at(w, i);
@@ -436,6 +450,509 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
         tawami_point(w, from[0] + part * x, from[1] + part * y, from[2] + part * z, m);
         if (i > 0) { tawami_spring(w, first + i - 1, first + i, length, stiff); }
     }
+    return first;
+}
+
+# --- bend.cyr ---
+
+# bend.cyr — what resists bending: along a rope or a thread, and the twist of a mesh.
+#
+# Bending is a distance, and what resists it is a spring that wants the distance to be 0:
+# - three points in a row bend by as much as the middle one is away from the piece of line between the others. With l
+#   between them and a radius r that is l²/(2·r), so a beam's E·I acts as 4·E·I/l³ newtons for each metre. It has to be
+#   the piece: the line goes on behind its ends, and a fold that is shut would lie on it again, as if it were straight;
+# - a mesh twists by as much as its two diagonals pass each other by. These distances know nothing of stretching.
+#   Rules that also resist it, such as a - 2·b + c, work against the springs, and a world with both hardly settles
+#   (note 005). Their slopes are exact (the point of a line that is nearest takes part by as much as it is near to
+#   either end), so what they do keeps momentum and angular momentum.
+
+# b between a and c. soft: metres for each newton. knows and force: as in a spring, but in every direction, and on b;
+# what acts on a and c is the opposite, shared out.
+struct TawamiBend {
+    a; b; c;
+    soft: f64;
+    knows: f64; knows_y: f64; knows_z: f64;
+    force: f64; force_y: f64; force_z: f64;
+}
+
+# The diagonal from a to d and the one from b to c. The force pushes them apart when it is above 0.
+struct TawamiTwist { a; b; c; d; soft: f64; knows: f64; force: f64; }
+
+# The address `p` as a pointer to bends, or to twists.
+fn _tawami_as_bends(p): *TawamiBend { return p; }
+fn _tawami_as_twists(p): *TawamiTwist { return p; }
+
+# Bend `i`, or twist `i`, which is in range.
+fn _tawami_bend_at(w: *TawamiWorld, i): *TawamiBend {
+    var b: *TawamiBuf = _tawami_bends(w);
+    return b.ptr + i * sizeof(TawamiBend);
+}
+fn _tawami_twist_at(w: *TawamiWorld, i): *TawamiTwist {
+    var b: *TawamiBuf = _tawami_twists(w);
+    return b.ptr + i * sizeof(TawamiTwist);
+}
+
+# How many bends there are.
+#must_use
+fn tawami_bends(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_bends(w); return b.len; }
+
+# How many meshes resist twist.
+#must_use
+fn tawami_twists(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_twists(w); return b.len; }
+
+# Makes the points a, b and c want to lie in a straight line, b in the middle: the number of the bend, or -1.
+# `stiffness` is that of a beam, E·I, in N·m²: the moment it takes to bend it to a radius of one metre. How far the
+# points are apart is taken from where they are now.
+fn tawami_bend(w: *TawamiWorld, a, b, c, stiffness: f64): i64 {
+    if (_tawami_has(w, a) == 0 || _tawami_has(w, b) == 0 || _tawami_has(w, c) == 0) { return -1; }
+    if (a == b || b == c || a == c) { _tawami_fail(w, TAWAMI_ERR_POINT); return -1; }
+    var l: f64 = _tawami_apart(w, a, b);
+    var m: f64 = _tawami_apart(w, b, c);
+    # The curvature is 2·distance/(l·m), and it holds for half of either side: E·I·(l + m)/2·(2/(l·m))².
+    var soft: f64 = l * m * (l * m) / (2.0 * stiffness * (l + m));
+    if (!(stiffness > 0.0) || !(soft > 0.0) || f64_is_finite(soft) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_BEND);
+        return -1;
+    }
+    var id = tawami_bends(w);
+    var s: *TawamiBend = _tawami_as_bends(_tawami_buf_add(_tawami_bends(w), 1, sizeof(TawamiBend)));
+    if (s == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    s.a = a;
+    s.b = b;
+    s.c = c;
+    s.soft = soft;
+    s.knows = 0.0;
+    s.knows_y = 0.0;
+    s.knows_z = 0.0;
+    s.force = 0.0;
+    s.force_y = 0.0;
+    s.force_z = 0.0;
+    return id;
+}
+
+# Makes a rope of `links` links, which begins with point `first`, resist bending all along: `stiffness` as in
+# tawami_bend. An error code.
+fn tawami_stiffen(w: *TawamiWorld, first, links, stiffness: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (links < 1) { return _tawami_fail(w, TAWAMI_ERR_COUNT); }
+    if (first < 0 || links > tawami_points(w) || first > tawami_points(w) - 1 - links) {
+        return _tawami_fail(w, TAWAMI_ERR_POINT);
+    }
+    if (!(stiffness > 0.0) || f64_is_finite(stiffness) == 0) { return _tawami_fail(w, TAWAMI_ERR_BEND); }
+    if (_tawami_buf_room(_tawami_bends(w), tawami_bends(w) + links, sizeof(TawamiBend)) == 0) {
+        return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+    }
+    for (var i = 1; i < links; i = i + 1) { tawami_bend(w, first + i - 1, first + i, first + i + 1, stiffness); }
+    return w.error;
+}
+
+# Makes the four corners of a mesh want to lie in one plane: the number of the twist, or -1. a and d are opposite
+# corners, and so are b and c. `stiffness` is in newtons for each metre that the diagonals pass each other by.
+fn _tawami_twist(w: *TawamiWorld, a, b, c, d, stiffness: f64): i64 {
+    var soft: f64 = 1.0 / stiffness;
+    if (!(soft > 0.0) || f64_is_finite(soft) == 0) { _tawami_fail(w, TAWAMI_ERR_BEND); return -1; }
+    var id = tawami_twists(w);
+    var s: *TawamiTwist = _tawami_as_twists(_tawami_buf_add(_tawami_twists(w), 1, sizeof(TawamiTwist)));
+    if (s == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    s.a = a;
+    s.b = b;
+    s.c = c;
+    s.d = d;
+    s.soft = soft;
+    s.knows = 0.0;
+    s.force = 0.0;
+    return id;
+}
+
+# Every bend in turn moves its middle point towards the line, and the line towards it. `learn` as in _tawami_pull.
+fn _tawami_straighten(w: *TawamiWorld, learn: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var at = place.ptr;
+    var s: *TawamiBend = _tawami_bend_at(w, 0);
+    var h: f64 = w.small;
+    var hh: f64 = 1.0 / (h * h);
+    for (var n = tawami_bends(w); n > 0; n = n - 1) {
+        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
+        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
+        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
+        var ex: f64 = c[0] - a[0];
+        var ey: f64 = c[1] - a[1];
+        var ez: f64 = c[2] - a[2];
+        var ux: f64 = b[0] - a[0];
+        var uy: f64 = b[1] - a[1];
+        var uz: f64 = b[2] - a[2];
+        var ee: f64 = ex * ex + ey * ey + ez * ez;
+        var ue: f64 = ux * ex + uy * ey + uz * ez;
+        var fx: f64 = s.knows;
+        var fy: f64 = s.knows_y;
+        var fz: f64 = s.knows_z;
+        var t: f64 = 0.0;                            # how far from a to c the nearest place is: 0 to 1
+        if (ue >= ee && ee > 0.0) { t = 1.0; }
+        if (ue > 0.0 && ue < ee) {
+            t = ue / ee;
+            # What it has learned counts only as far as it still points away from the line.
+            var gone: f64 = (fx * ex + fy * ey + fz * ez) / ee;
+            fx = fx - gone * ex;
+            fy = fy - gone * ey;
+            fz = fz - gone * ez;
+        }
+        var r: f64 = 1.0 - t;
+        var wa: f64 = a[3] * r;
+        var wb: f64 = b[3];
+        var wc: f64 = c[3] * t;
+        var whole: f64 = wa * r + wb + wc * t + s.soft * hh;
+        if (whole > 0.0) {                           # above 0 unless all three are held and the bend is hard
+            var give: f64 = -1.0 / whole;
+            var x: f64 = (ux - t * ex + s.soft * fx) * give;
+            var y: f64 = (uy - t * ey + s.soft * fy) * give;
+            var z: f64 = (uz - t * ez + s.soft * fz) * give;
+            a[0] = a[0] - wa * x;
+            a[1] = a[1] - wa * y;
+            a[2] = a[2] - wa * z;
+            b[0] = b[0] + wb * x;
+            b[1] = b[1] + wb * y;
+            b[2] = b[2] + wb * z;
+            c[0] = c[0] - wc * x;
+            c[1] = c[1] - wc * y;
+            c[2] = c[2] - wc * z;
+            s.force = fx + x * hh;
+            s.force_y = fy + y * hh;
+            s.force_z = fz + z * hh;
+            s.knows = fx + learn * (x * hh);
+            s.knows_y = fy + learn * (y * hh);
+            s.knows_z = fz + learn * (z * hh);
+        }
+        s = s + 1;
+    }
+    return 0;
+}
+
+# How two lines pass each other: the one from a to d and the one from b to c, all four rows of f64s. Into `out`: the
+# direction from the second to the first where they are nearest (three f64s of length 1), how far they are apart in
+# that direction, and how far along each of them that is, from 0 at a to 1 at d, and from 0 at b to 1 at c. 1, or 0
+# when they run side by side or have no length.
+fn _tawami_pass(a: *f64, b: *f64, c: *f64, d: *f64, out: *f64): i64 {
+    var px: f64 = d[0] - a[0];
+    var py: f64 = d[1] - a[1];
+    var pz: f64 = d[2] - a[2];
+    var qx: f64 = c[0] - b[0];
+    var qy: f64 = c[1] - b[1];
+    var qz: f64 = c[2] - b[2];
+    var rx: f64 = a[0] - b[0];
+    var ry: f64 = a[1] - b[1];
+    var rz: f64 = a[2] - b[2];
+    var nx: f64 = py * qz - pz * qy;
+    var ny: f64 = pz * qx - px * qz;
+    var nz: f64 = px * qy - py * qx;
+    var pp: f64 = px * px + py * py + pz * pz;
+    var qq: f64 = qx * qx + qy * qy + qz * qz;
+    var pq: f64 = px * qx + py * qy + pz * qz;
+    var nn: f64 = nx * nx + ny * ny + nz * nz;
+    if (!(nn > 0.000000000001 * (pp * qq))) { return 0; }
+    var pr: f64 = px * rx + py * ry + pz * rz;
+    var qr: f64 = qx * rx + qy * ry + qz * rz;
+    var one: f64 = 1.0 / f64_sqrt(nn);
+    out[0] = nx * one;
+    out[1] = ny * one;
+    out[2] = nz * one;
+    out[3] = (nx * rx + ny * ry + nz * rz) * one;
+    out[4] = (pq * qr - qq * pr) / nn;
+    out[5] = (pp * qr - pq * pr) / nn;
+    return 1;
+}
+
+# Every mesh in turn moves its diagonals towards each other. `learn` as in _tawami_pull.
+fn _tawami_flatten(w: *TawamiWorld, learn: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var at = place.ptr;
+    var s: *TawamiTwist = _tawami_twist_at(w, 0);
+    var h: f64 = w.small;
+    var hh: f64 = 1.0 / (h * h);
+    var o: f64[6];
+    for (var n = tawami_twists(w); n > 0; n = n - 1) {
+        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
+        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
+        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
+        var d: *f64 = _tawami_f64s(at + s.d * _TAWAMI_ROW);
+        if (_tawami_pass(a, b, c, d, &o) == 1) {
+            var t: f64 = o[4];
+            var u: f64 = o[5];
+            var r: f64 = 1.0 - t;
+            var v: f64 = 1.0 - u;
+            var wa: f64 = a[3] * r;
+            var wb: f64 = b[3] * v;
+            var wc: f64 = c[3] * u;
+            var wd: f64 = d[3] * t;
+            var give: f64 = wa * r + wb * v + wc * u + wd * t + s.soft * hh;
+            var more: f64 = -(o[3] + s.soft * s.knows) / give;
+            var x: f64 = more * o[0];
+            var y: f64 = more * o[1];
+            var z: f64 = more * o[2];
+            a[0] = a[0] + wa * x;
+            a[1] = a[1] + wa * y;
+            a[2] = a[2] + wa * z;
+            b[0] = b[0] - wb * x;
+            b[1] = b[1] - wb * y;
+            b[2] = b[2] - wb * z;
+            c[0] = c[0] - wc * x;
+            c[1] = c[1] - wc * y;
+            c[2] = c[2] - wc * z;
+            d[0] = d[0] + wd * x;
+            d[1] = d[1] + wd * y;
+            d[2] = d[2] + wd * z;
+            var newtons: f64 = more * hh;
+            s.force = s.knows + newtons;
+            s.knows = s.knows + learn * newtons;
+        }
+        s = s + 1;
+    }
+    return 0;
+}
+
+# How far along the piece from a to c, 0 to 1, the place is that is nearest to b.
+fn _tawami_beside(a: *f64, b: *f64, c: *f64): f64 {
+    var ee: f64 = 0.0;
+    var ue: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        ee = ee + (c[k] - a[k]) * (c[k] - a[k]);
+        ue = ue + (b[k] - a[k]) * (c[k] - a[k]);
+    }
+    if (!(ue > 0.0)) { return 0.0; }
+    if (ue >= ee) { return 1.0; }
+    return ue / ee;
+}
+
+# Adds `f` times the direction at `n`, times `part`, to the three f64s at v.
+fn _tawami_add(v: *f64, n: *f64, f: f64): i64 {
+    v[0] = v[0] + f * n[0];
+    v[1] = v[1] + f * n[1];
+    v[2] = v[2] + f * n[2];
+    return 0;
+}
+
+# Adds what every bend and every twist does to its points to the rows of `rows`, each point's part times `h`, and
+# times one over its mass when `light` is 1. With what = 0 it is the force they have learned, with 1 the one that
+# their softness gives for where the points are.
+fn _tawami_bend_forces(w: *TawamiWorld, rows: *TawamiBuf, h: f64, light, what): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var at = place.ptr;
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var s: *TawamiBend = _tawami_bend_at(w, i);
+        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
+        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
+        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
+        var t: f64 = _tawami_beside(a, b, c);
+        var f: f64[3];
+        f[0] = s.knows;
+        f[1] = s.knows_y;
+        f[2] = s.knows_z;
+        if (what == 1) {
+            for (var k = 0; k < 3; k = k + 1) { f[k] = (a[k] - b[k] + t * (c[k] - a[k])) / s.soft; }
+        }
+        if (what == 0 && t > 0.0 && t < 1.0) {
+            var ee: f64 = 0.0;
+            var fe: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                ee = ee + (c[k] - a[k]) * (c[k] - a[k]);
+                fe = fe + f[k] * (c[k] - a[k]);
+            }
+            for (var k = 0; k < 3; k = k + 1) { f[k] = f[k] - fe / ee * (c[k] - a[k]); }
+        }
+        var ma: f64 = h;
+        var mb: f64 = h;
+        var mc: f64 = h;
+        if (light == 1) {
+            ma = h * a[3];
+            mb = h * b[3];
+            mc = h * c[3];
+        }
+        _tawami_add(_tawami_row(rows, s.a), &f, (t - 1.0) * ma);
+        _tawami_add(_tawami_row(rows, s.b), &f, mb);
+        _tawami_add(_tawami_row(rows, s.c), &f, -t * mc);
+    }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) {
+        var s: *TawamiTwist = _tawami_twist_at(w, i);
+        var a: *f64 = _tawami_f64s(at + s.a * _TAWAMI_ROW);
+        var b: *f64 = _tawami_f64s(at + s.b * _TAWAMI_ROW);
+        var c: *f64 = _tawami_f64s(at + s.c * _TAWAMI_ROW);
+        var d: *f64 = _tawami_f64s(at + s.d * _TAWAMI_ROW);
+        var o: f64[6];
+        if (_tawami_pass(a, b, c, d, &o) == 1) {
+            var f: f64 = s.knows;
+            if (what == 1) { f = -o[3] / s.soft; }
+            f = f * h;
+            var ma: f64 = 1.0;
+            var mb: f64 = 1.0;
+            var mc: f64 = 1.0;
+            var md: f64 = 1.0;
+            if (light == 1) {
+                ma = a[3];
+                mb = b[3];
+                mc = c[3];
+                md = d[3];
+            }
+            _tawami_add(_tawami_row(rows, s.a), &o, f * (1.0 - o[4]) * ma);
+            _tawami_add(_tawami_row(rows, s.b), &o, f * (o[5] - 1.0) * mb);
+            _tawami_add(_tawami_row(rows, s.c), &o, -f * o[5] * mc);
+            _tawami_add(_tawami_row(rows, s.d), &o, f * o[4] * md);
+        }
+    }
+    return 0;
+}
+
+# The energy of everything that is bent or twisted, in joules.
+fn _tawami_bend_energy(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var s: *TawamiBend = _tawami_bend_at(w, i);
+        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
+        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
+        var t: f64 = _tawami_beside(a, b, c);
+        for (var k = 0; k < 3; k = k + 1) {
+            var off: f64 = b[k] - a[k] - t * (c[k] - a[k]);
+            e = e + 0.5 * off * off / s.soft;
+        }
+    }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) {
+        var s: *TawamiTwist = _tawami_twist_at(w, i);
+        var o: f64[6];
+        var row: *TawamiBuf = _tawami_place(w);
+        var a: *f64 = _tawami_row(row, s.a);
+        var b: *f64 = _tawami_row(row, s.b);
+        if (_tawami_pass(a, b, _tawami_row(row, s.c), _tawami_row(row, s.d), &o) == 1) {
+            e = e + 0.5 * o[3] * o[3] / s.soft;
+        }
+    }
+    return e;
+}
+
+# --- cloth.cyr ---
+
+# cloth.cyr — a piece of fabric: threads along and across, and what resists shear and bending.
+
+# A fabric, in SI units.
+# - mass: of a square metre, in kg.
+# - along and across: the force, for each metre of width, that would make it twice as long if it stayed as stiff, in
+#   N/m, in the direction of either thread, while the other direction is free to give.
+# - shear: the same for sliding the two threads against each other, G in N/m.
+# - bend_along and bend_across: the moment, for each metre of width, that bends the one or the other thread to a
+#   radius of one metre, in N·m. Against twist it resists with their geometric mean, so that a fabric with two equal
+#   threads bends alike in every direction.
+struct TawamiFabric { mass: f64; along: f64; across: f64; shear: f64; bend_along: f64; bend_across: f64; }
+
+# 1 when a number is above 0 and finite.
+#must_use
+fn _tawami_plain(x: f64): i64 {
+    if (x > 0.0 && f64_is_finite(x) == 1) { return 1; }
+    return 0;
+}
+
+# The springs of a net that act as a fabric does. A square metre of threads and diagonals answers a small strain with
+#     along: A + G·r², across: C + G/r², both together: G, shear: G,
+# r being how long a mesh is over how wide. A strip that is pulled while its sides are free answers with (A + G·r²) -
+# G²/(C + G/r²). A and C are chosen so that this is the fabric's `along`, and the same the other way. They are found
+# by turns; it settles quickly, because G is small beside them. 1, or 0 when shear is too large for that.
+fn _tawami_threads(f: *TawamiFabric, r: f64, a: *f64, c: *f64): i64 {
+    var g: f64 = f.shear;
+    var full: f64 = f.along;
+    var wide: f64 = f.across;
+    for (var i = 0; i < 60; i = i + 1) {
+        full = f.along + g * g / wide;
+        wide = f.across + g * g / full;
+    }
+    a[0] = full - g * r * r;
+    c[0] = wide - g / (r * r);
+    return _tawami_plain(a[0]) & _tawami_plain(c[0]);
+}
+
+# Adds a piece of fabric: a rectangle whose first corner is at `corner`, with one side along `side` and the other
+# along `down`, all three f64s, the two at right angles. `m` meshes lie along `side` and `n` along `down`, 1 to 2000
+# each. Returns the number of its first point, or -1. The points follow row by row: point i of row j is that number +
+# j·(m + 1) + i. The threads called `along` run along `side`. Meshes should be about as long as
+# wide: the diagonals carry shear times the square of that ratio along the longer way, and when that is more than the
+# threads have, the fabric is refused.
+fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: *TawamiFabric): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (m < 1 || n < 1 || m > 2000 || n > 2000) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
+    var far: f64 = 0.0;
+    var deep: f64 = 0.0;
+    var tilt: f64 = 0.0;
+    for (var i = 0; i < 3; i = i + 1) {
+        far = far + side[i] * side[i];
+        deep = deep + down[i] * down[i];
+        tilt = tilt + side[i] * down[i];
+    }
+    var x: f64 = f64_sqrt(far) / f64_from(m);
+    var y: f64 = f64_sqrt(deep) / f64_from(n);
+    var right = _tawami_plain(x) & _tawami_plain(y) & _tawami_near(corner[0], corner[1], corner[2]);
+    if (right == 0 || !(f64_abs(tilt) <= 0.000000001 * f64_sqrt(far * deep))) {
+        _tawami_fail(w, TAWAMI_ERR_PLACE);
+        return -1;
+    }
+    var threads: f64[2];
+    right = _tawami_plain(f.mass) & _tawami_plain(f.along) & _tawami_plain(f.across) & _tawami_plain(f.shear);
+    right = right & _tawami_plain(f.bend_along) & _tawami_plain(f.bend_across);
+    if (right == 0 || _tawami_threads(f, x / y, &threads, &threads + 8) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_FABRIC);
+        return -1;
+    }
+    var row = m + 1;
+    if (_tawami_room(w, row * (n + 1)) == 0
+      || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + 4 * row * (n + 1), sizeof(TawamiSpring)) == 0
+      || _tawami_buf_room(_tawami_bends(w), tawami_bends(w) + 2 * row * (n + 1), sizeof(TawamiBend)) == 0
+      || _tawami_buf_room(_tawami_twists(w), tawami_twists(w) + m * n, sizeof(TawamiTwist)) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        return -1;
+    }
+    # Every point stands for the fabric around it: half as much at a side, a quarter at a corner. So do the threads.
+    var first = tawami_points(w);
+    for (var j = 0; j <= n; j = j + 1) {
+        var v: f64 = f64_from(j) / f64_from(n);
+        var high: f64 = y;
+        if (j == 0 || j == n) { high = 0.5 * y; }
+        for (var i = 0; i <= m; i = i + 1) {
+            var u: f64 = f64_from(i) / f64_from(m);
+            var wide: f64 = x;
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
+              corner[2] + u * side[2] + v * down[2], f.mass * wide * high);
+        }
+    }
+    var slant: f64 = f64_sqrt(x * x + y * y);
+    var brace: f64 = f.shear * slant * slant / (2.0 * x * y);
+    for (var j = 0; j <= n; j = j + 1) {
+        for (var i = 0; i <= m; i = i + 1) {
+            var p = first + j * row + i;
+            var high: f64 = y;
+            var wide: f64 = x;
+            if (j == 0 || j == n) { high = 0.5 * y; }
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            if (i < m) { tawami_spring(w, p, p + 1, x, threads[0] * high / x); }
+            if (j < n) { tawami_spring(w, p, p + row, y, threads[1] * wide / y); }
+            if (i < m && j < n) {
+                tawami_spring(w, p, p + row + 1, slant, brace);
+                tawami_spring(w, p + 1, p + row, slant, brace);
+            }
+        }
+    }
+    # Every thread is a beam as wide as the fabric it stands for, and every mesh resists twist. As a plate this has
+    # the energy B·κx² + C·κz² + 2·√(B·C)·κxz², over 2, for each square metre. Diagonals that pass each other by d in
+    # a mesh of x by y mean a twist κxz of 2·d/(x·y).
+    var twist: f64 = 8.0 * f64_sqrt(f.bend_along * f.bend_across) / (x * y);
+    for (var j = 0; j <= n; j = j + 1) {
+        for (var i = 0; i <= m; i = i + 1) {
+            var p = first + j * row + i;
+            var high: f64 = y;
+            var wide: f64 = x;
+            if (j == 0 || j == n) { high = 0.5 * y; }
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            if (i > 0 && i < m) { tawami_bend(w, p - 1, p, p + 1, f.bend_along * high); }
+            if (j > 0 && j < n) { tawami_bend(w, p - row, p, p + row, f.bend_across * wide); }
+            if (i < m && j < n) { _tawami_twist(w, p, p + 1, p + row, p + row + 1, twist); }
+        }
+    }
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
     return first;
 }
 
@@ -532,7 +1049,7 @@ fn _tawami_speed_up(w: *TawamiWorld, keep: f64): i64 {
 }
 
 # 1 when every point still is somewhere.
-# must_use
+#must_use
 fn _tawami_all_there(w: *TawamiWorld): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), 0);
     for (var n = tawami_points(w); n > 0; n = n - 1) {
@@ -549,9 +1066,14 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var keep: f64 = ganita_f64_exp_cr(-drag * h);
     if (learn > 0.0) { w.knows = 1; }
     for (var i = 0; i < count; i = i + 1) {
-        if (w.knows == 1) { _tawami_remember(w); }
+        if (w.knows == 1) {
+            _tawami_remember(w);
+            _tawami_bend_forces(w, _tawami_speed(w), h, 1, 0);
+        }
         _tawami_fall(w);
         _tawami_pull(w, learn * h);
+        _tawami_straighten(w, learn * h);
+        _tawami_flatten(w, learn * h);
         _tawami_speed_up(w, keep);
     }
     w.done = w.done + count;
@@ -632,7 +1154,8 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
 
 # The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is
 # worked out from where the points are, but for springs that can't be stretched, whose force is that of the last small
-# step. Points that are held don't count. must_use
+# step. Points that are held don't count.
+#must_use
 fn tawami_unrest(w: *TawamiWorld): f64 {
     var most: f64 = 0.0;
     var n = tawami_points(w);
@@ -662,6 +1185,7 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
             }
         }
     }
+    _tawami_bend_forces(w, rows, 1.0, 0, 1);
     for (var i = 0; i < n; i = i + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), i);
         var l: *f64 = _tawami_row(rows, i);
@@ -671,9 +1195,11 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
     return most;
 }
 
-# All the energy there is, in joules: of motion, of height against gravity (0 at the origin), and in the springs.
+# All the energy there is, in joules: of motion, of height against gravity (0 at the origin), in the springs, and in
+# what is bent.
 # While a world moves, that of stiff springs is too high, as a mistake of a tenth of a millimetre in their length
-# counts for much. must_use
+# counts for much.
+#must_use
 fn tawami_energy(w: *TawamiWorld): f64 {
     var e: f64 = 0.0;
     for (var i = 0; i < tawami_points(w); i = i + 1) {
@@ -690,5 +1216,70 @@ fn tawami_energy(w: *TawamiWorld): f64 {
             e = e + 0.5 * d * d / s.soft;
         }
     }
+    e = e + _tawami_bend_energy(w);
     return e;
+}
+
+# --- enough.cyr ---
+
+# enough.cyr — are there enough small steps? Two answers: one before anything moves, for bending, and one while it
+# moves, for length. What has settled needs neither (src/rest.cyr).
+
+# How many small steps a frame should have, so that whatever bends swings at the right pace, and no spring is too long,
+# both within `part`: 0.01 for one in a hundred. From 1 to 10000, and 0 for a `part` that is not above 0.
+#
+# Bending is known from the start. A pass treats it as softer than it is, and the more so, the closer the points are.
+# For a strip whose points lie l apart, a swing takes longer by about h²·B/(ρ·l⁴) of its time, h being the small step, B
+# its stiffness for each metre of width and ρ its mass for each square metre (note 006 has the measurements). In terms
+# of a rule that is a sixth of h² times how fast its force alone would bring its points back; for the twist of a mesh,
+# an eighth. Lengths have to be seen first: tawami_too_long is taken from the last small step, and goes with h². So ask
+# again when the world has moved for a while.
+#must_use
+fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
+    if (!(part > 0.0)) { return 0; }
+    var most: f64 = 0.0;
+    var row: *TawamiBuf = _tawami_place(w);
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var s: *TawamiBend = _tawami_bend_at(w, i);
+        var a: *f64 = _tawami_row(row, s.a);
+        var b: *f64 = _tawami_row(row, s.b);
+        var c: *f64 = _tawami_row(row, s.c);
+        var quick: f64 = (0.25 * a[3] + b[3] + 0.25 * c[3]) / (6.0 * s.soft);
+        if (quick > most) { most = quick; }
+    }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) {
+        var s: *TawamiTwist = _tawami_twist_at(w, i);
+        var a: *f64 = _tawami_row(row, s.a);
+        var b: *f64 = _tawami_row(row, s.b);
+        var c: *f64 = _tawami_row(row, s.c);
+        var d: *f64 = _tawami_row(row, s.d);
+        var quick: f64 = 0.25 * (a[3] + b[3] + c[3] + d[3]) / (8.0 * s.soft);
+        if (quick > most) { most = quick; }
+    }
+    # h² · most = part, and h is one over frames times steps.
+    var want: f64 = f64_sqrt(most / part) / f64_from(w.frames);
+    var long: f64 = f64_sqrt(tawami_too_long(w) / part) * f64_from(w.steps);
+    if (long > want) { want = long; }
+    if (!(want < 10000.0)) { return 10000; }
+    var n = f64_to(want);
+    if (f64_from(n) < want) { n = n + 1; }
+    if (n < 1) { n = 1; }
+    return n;
+}
+
+# How much too long, as a part of its length, the worst spring was after the last small step: longer (or shorter) than
+# its own force makes it. 0.003 is 3 mm in a metre. More small steps bring it down with their square. Springs that
+# want to have no length don't count.
+#must_use
+fn tawami_too_long(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        if (s.length > 0.0) {
+            var off: f64 = (_tawami_apart(w, s.a, s.b) - (s.length - s.soft * s.force)) / s.length;
+            if (off < 0.0) { off = -off; }
+            if (off > most) { most = off; }
+        }
+    }
+    return most;
 }

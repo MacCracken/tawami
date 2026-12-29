@@ -1,0 +1,126 @@
+# cloth.cyr — a piece of fabric: threads along and across, and what resists shear and bending.
+
+# A fabric, in SI units.
+# - mass: of a square metre, in kg.
+# - along and across: the force, for each metre of width, that would make it twice as long if it stayed as stiff, in
+#   N/m, in the direction of either thread, while the other direction is free to give.
+# - shear: the same for sliding the two threads against each other, G in N/m.
+# - bend_along and bend_across: the moment, for each metre of width, that bends the one or the other thread to a
+#   radius of one metre, in N·m. Against twist it resists with their geometric mean, so that a fabric with two equal
+#   threads bends alike in every direction.
+struct TawamiFabric { mass: f64; along: f64; across: f64; shear: f64; bend_along: f64; bend_across: f64; }
+
+# 1 when a number is above 0 and finite.
+#must_use
+fn _tawami_plain(x: f64): i64 {
+    if (x > 0.0 && f64_is_finite(x) == 1) { return 1; }
+    return 0;
+}
+
+# The springs of a net that act as a fabric does. A square metre of threads and diagonals answers a small strain with
+#     along: A + G·r², across: C + G/r², both together: G, shear: G,
+# r being how long a mesh is over how wide. A strip that is pulled while its sides are free answers with (A + G·r²) -
+# G²/(C + G/r²). A and C are chosen so that this is the fabric's `along`, and the same the other way. They are found
+# by turns; it settles quickly, because G is small beside them. 1, or 0 when shear is too large for that.
+fn _tawami_threads(f: *TawamiFabric, r: f64, a: *f64, c: *f64): i64 {
+    var g: f64 = f.shear;
+    var full: f64 = f.along;
+    var wide: f64 = f.across;
+    for (var i = 0; i < 60; i = i + 1) {
+        full = f.along + g * g / wide;
+        wide = f.across + g * g / full;
+    }
+    a[0] = full - g * r * r;
+    c[0] = wide - g / (r * r);
+    return _tawami_plain(a[0]) & _tawami_plain(c[0]);
+}
+
+# Adds a piece of fabric: a rectangle whose first corner is at `corner`, with one side along `side` and the other
+# along `down`, all three f64s, the two at right angles. `m` meshes lie along `side` and `n` along `down`, 1 to 2000
+# each. Returns the number of its first point, or -1. The points follow row by row: point i of row j is that number +
+# j·(m + 1) + i. The threads called `along` run along `side`. Meshes should be about as long as
+# wide: the diagonals carry shear times the square of that ratio along the longer way, and when that is more than the
+# threads have, the fabric is refused.
+fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: *TawamiFabric): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (m < 1 || n < 1 || m > 2000 || n > 2000) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
+    var far: f64 = 0.0;
+    var deep: f64 = 0.0;
+    var tilt: f64 = 0.0;
+    for (var i = 0; i < 3; i = i + 1) {
+        far = far + side[i] * side[i];
+        deep = deep + down[i] * down[i];
+        tilt = tilt + side[i] * down[i];
+    }
+    var x: f64 = f64_sqrt(far) / f64_from(m);
+    var y: f64 = f64_sqrt(deep) / f64_from(n);
+    var right = _tawami_plain(x) & _tawami_plain(y) & _tawami_near(corner[0], corner[1], corner[2]);
+    if (right == 0 || !(f64_abs(tilt) <= 0.000000001 * f64_sqrt(far * deep))) {
+        _tawami_fail(w, TAWAMI_ERR_PLACE);
+        return -1;
+    }
+    var threads: f64[2];
+    right = _tawami_plain(f.mass) & _tawami_plain(f.along) & _tawami_plain(f.across) & _tawami_plain(f.shear);
+    right = right & _tawami_plain(f.bend_along) & _tawami_plain(f.bend_across);
+    if (right == 0 || _tawami_threads(f, x / y, &threads, &threads + 8) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_FABRIC);
+        return -1;
+    }
+    var row = m + 1;
+    if (_tawami_room(w, row * (n + 1)) == 0
+      || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + 4 * row * (n + 1), sizeof(TawamiSpring)) == 0
+      || _tawami_buf_room(_tawami_bends(w), tawami_bends(w) + 2 * row * (n + 1), sizeof(TawamiBend)) == 0
+      || _tawami_buf_room(_tawami_twists(w), tawami_twists(w) + m * n, sizeof(TawamiTwist)) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        return -1;
+    }
+    # Every point stands for the fabric around it: half as much at a side, a quarter at a corner. So do the threads.
+    var first = tawami_points(w);
+    for (var j = 0; j <= n; j = j + 1) {
+        var v: f64 = f64_from(j) / f64_from(n);
+        var high: f64 = y;
+        if (j == 0 || j == n) { high = 0.5 * y; }
+        for (var i = 0; i <= m; i = i + 1) {
+            var u: f64 = f64_from(i) / f64_from(m);
+            var wide: f64 = x;
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
+              corner[2] + u * side[2] + v * down[2], f.mass * wide * high);
+        }
+    }
+    var slant: f64 = f64_sqrt(x * x + y * y);
+    var brace: f64 = f.shear * slant * slant / (2.0 * x * y);
+    for (var j = 0; j <= n; j = j + 1) {
+        for (var i = 0; i <= m; i = i + 1) {
+            var p = first + j * row + i;
+            var high: f64 = y;
+            var wide: f64 = x;
+            if (j == 0 || j == n) { high = 0.5 * y; }
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            if (i < m) { tawami_spring(w, p, p + 1, x, threads[0] * high / x); }
+            if (j < n) { tawami_spring(w, p, p + row, y, threads[1] * wide / y); }
+            if (i < m && j < n) {
+                tawami_spring(w, p, p + row + 1, slant, brace);
+                tawami_spring(w, p + 1, p + row, slant, brace);
+            }
+        }
+    }
+    # Every thread is a beam as wide as the fabric it stands for, and every mesh resists twist. As a plate this has
+    # the energy B·κx² + C·κz² + 2·√(B·C)·κxz², over 2, for each square metre. Diagonals that pass each other by d in
+    # a mesh of x by y mean a twist κxz of 2·d/(x·y).
+    var twist: f64 = 8.0 * f64_sqrt(f.bend_along * f.bend_across) / (x * y);
+    for (var j = 0; j <= n; j = j + 1) {
+        for (var i = 0; i <= m; i = i + 1) {
+            var p = first + j * row + i;
+            var high: f64 = y;
+            var wide: f64 = x;
+            if (j == 0 || j == n) { high = 0.5 * y; }
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            if (i > 0 && i < m) { tawami_bend(w, p - 1, p, p + 1, f.bend_along * high); }
+            if (j > 0 && j < n) { tawami_bend(w, p - row, p, p + row, f.bend_across * wide); }
+            if (i < m && j < n) { _tawami_twist(w, p, p + 1, p + row, p + row + 1, twist); }
+        }
+    }
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    return first;
+}

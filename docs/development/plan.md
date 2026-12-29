@@ -68,7 +68,8 @@ place without forces by Newton's method. The largest distance of a point from it
 - The second calculation leaves a force of 1e-13 N. That led to D12.
 
 **Mended for what rests, in phase 1.1**: springs learn what they have to hold while a world settles, and all of these mistakes go to nothing
-([ADR 0011](../adr/0011-springs-learn.md)). The table stays true for what moves.
+([ADR 0011](../adr/0011-springs-learn.md)). The table stays true for what moves. Phase 1.2 found two cases where learning isn't enough, so D12 is still needed: very stiff or fine
+bending, which settles slowly, and wrinkles, which need short steps to rest at all ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
 
 **How fast is it?** On a Ryzen 7 5800H (8 cores) that had much other work, so these are upper limits; the best of 30 to 60 frames:
 
@@ -261,7 +262,7 @@ To be cited in the code. Titles, authors and years were looked up on 2026-12-28;
 | The solver (D5) | Macklin, Müller and Chentanez, *XPBD: Position-Based Simulation of Compliant Constrained Dynamics*, 2016 ([PDF](https://matthias-research.github.io/pages/publications/XPBD.pdf)) |
 | Many small steps | Macklin and others, *Small Steps in Physics Simulation*, SCA 2019 ([record](https://diglib.eg.org/handle/10.1145/3309486-3340247)) |
 | The second calculation | Baraff and Witkin, *Large Steps in Cloth Simulation*, SIGGRAPH 1998 ([page](https://www.ri.cmu.edu/publications/large-steps-in-cloth-simulation)) |
-| Bending | Bergou, Wardetzky, Harmon, Zorin and Grinspun, *A Quadratic Bending Model for Inextensible Surfaces*, SGP 2006 ([record](https://diglib.eg.org/handle/10.2312/SGP.SGP06.227-230)) |
+| Bending | Bergou, Wardetzky, Harmon, Zorin and Grinspun, *A Quadratic Bending Model for Inextensible Surfaces*, SGP 2006 ([record](https://diglib.eg.org/handle/10.2312/SGP.SGP06.227-230)). Tried in phase 1.2 and not used: too stiff on a net of threads ([ADR 0012](../adr/0012-bending-is-a-distance.md)) |
 | Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 ([PDF](https://www.cs.ubc.ca/~rbridson/docs/cloth2002.pdf)) |
 | Measured fabrics | Wang, O'Brien and Ramamoorthi, *Data-Driven Elastic Models for Cloth: Modeling and Measurement*, SIGGRAPH 2011 ([page](https://wanghmin.github.io/publication/wang-2011-dde)) |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 ([record](https://hal.archives-ouvertes.fr/hal-03217459v2)) |

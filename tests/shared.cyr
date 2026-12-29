@@ -1,0 +1,56 @@
+# shared.cyr — what the suites on bending and on cloth have in common.
+
+# Copies every point, spring and bend of a world into the second calculation. Only the numbers go over: what they mean
+# is worked out anew there.
+fn copy(w: *TawamiWorld, t: *Newton) {
+    nw_new(t, tawami_points(w), tawami_springs(w), tawami_bends(w) + tawami_twists(w));
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        nw_point(t, p[0], p[1], p[2], v[3], p[3] > 0.0);
+    }
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        nw_spring(t, s.a, s.b, s.length, 1.0 / s.soft);
+    }
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var b: *TawamiBend = _tawami_bend_at(w, i);
+        nw_rule(t, b.a, b.b, b.c, 0 - 1, 1.0 / b.soft);
+    }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) {
+        var s: *TawamiTwist = _tawami_twist_at(w, i);
+        nw_rule(t, s.a, s.b, s.c, s.d, 1.0 / s.soft);
+    }
+    return 0;
+}
+
+# Compares a world at rest with Newton's method, which begins from there. Returns the largest difference.
+fn against_newton(w: *TawamiWorld): f64 {
+    var t: Newton;
+    copy(w, &t);
+    var left: f64 = nw_rest(&t);
+    var x: *f64 = nw_f64s(t.x);
+    var off: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        for (var k = 0; k < 3; k = k + 1) { off = worse(off, p[k] - x[3 * i + k]); }
+    }
+    told("force left by the solver, N", tawami_unrest(w));
+    told("largest difference from Newton's method, m", off);
+    assert(left >= 0.0 && left < 0.000000000001, "Newton's method finds a place to rest");
+    nw_drop(&t);
+    return off;
+}
+
+# A cotton cloth: 150 g/m², 5e-6 N·m.
+fn cotton(f: *TawamiFabric) {
+    f.mass = 0.15;
+    f.along = 1000.0;
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;
+    f.bend_across = 0.000005;
+    return 0;
+}
+

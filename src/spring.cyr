@@ -15,7 +15,7 @@ fn _tawami_spring_at(w: *TawamiWorld, i): *TawamiSpring {
 }
 
 # How far points a and b are apart.
-# must_use
+#must_use
 fn _tawami_apart(w: *TawamiWorld, a, b): f64 {
     var p: *f64 = _tawami_row(_tawami_place(w), a);
     var q: *f64 = _tawami_row(_tawami_place(w), b);
@@ -49,7 +49,8 @@ fn tawami_spring(w: *TawamiWorld, a, b, length: f64, stiffness: f64): i64 {
 }
 
 # How hard spring `i` pulls its points together, in newtons; below 0 when it pushes them apart. It is the force of the
-# last small step. 0 when there is no such spring. must_use
+# last small step. 0 when there is no such spring.
+#must_use
 fn tawami_tension(w: *TawamiWorld, i): f64 {
     if (i < 0 || i >= tawami_springs(w)) { return 0.0; }
     var s: *TawamiSpring = _tawami_spring_at(w, i);

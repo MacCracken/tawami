@@ -15,10 +15,12 @@ enum TawamiErrorCode {
     TAWAMI_ERR_COUNT = 6;            # too few or too many links, frames or steps
     TAWAMI_ERR_VALUE = 7;            # gravity, drag or a time that is not finite, negative or too large
     TAWAMI_ERR_LOST = 8;             # a point flew off to where no place is
+    TAWAMI_ERR_BEND = 9;             # a stiffness against bending out of range, or points too close to bend
+    TAWAMI_ERR_FABRIC = 10;          # a fabric with a number out of range, or with more shear than its threads allow
 }
 
 # The text for a code, in lower case and without a full stop.
-# must_use
+#must_use
 fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_NONE) { return "no error"; }
     if (code == TAWAMI_ERR_MEMORY) { return "out of memory"; }
@@ -29,5 +31,9 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_COUNT) { return "too few or too many links, frames or steps"; }
     if (code == TAWAMI_ERR_VALUE) { return "gravity, drag or a time is not finite, negative or too large"; }
     if (code == TAWAMI_ERR_LOST) { return "a point flew off: a speed or a stiffness is too large"; }
+    if (code == TAWAMI_ERR_BEND) { return "a stiffness against bending is out of range, or points are too close"; }
+    if (code == TAWAMI_ERR_FABRIC) {
+        return "a number of the fabric is out of range, or its shear is too large for such threads or meshes";
+    }
     return "unknown error";
 }

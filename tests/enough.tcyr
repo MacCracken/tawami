@@ -1,0 +1,144 @@
+# enough.tcyr — what the library says about the number of small steps, against what then happens.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+# A strip of 4 cm, clamped at one end, sticking out level: note 001's strip, 2 cm wide, 150 g/m², 5e-6 N·m. The rope
+# begins one link inside the clamp. Half of the bend at the clamp belongs to the clamp, so that one is twice as stiff.
+fn strip(w: *TawamiWorld, links) {
+    var a: f64[3];
+    var b: f64[3];
+    var l: f64 = 0.04 / f64_from(links);
+    a[0] = -l; a[1] = 0.0; a[2] = 0.0;
+    b[0] = 0.04; b[1] = 0.0; b[2] = 0.0;
+    tawami_init(w);
+    tawami_rope(w, &a, &b, links + 1, 0.15 * 0.02 * (0.04 + l), 1000.0 * 0.02);
+    tawami_stiffen(w, 1, links, 0.0000001);
+    tawami_bend(w, 0, 1, 2, 0.0000002);
+    tawami_hold(w, 0);
+    tawami_hold(w, 1);
+    return 0;
+}
+
+# How long a swing of the strip takes, over the formula for a clamped beam, 2π·L²/(3.516·√(B/ρ)), without gravity or
+# drag. It is pushed in the shape of its slowest swing, so gently that it hardly bends.
+fn swing(links, steps): f64 {
+    var w: TawamiWorld;
+    strip(&w, links);
+    tawami_rate(&w, 60, steps);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    for (var i = 0; i <= links; i = i + 1) {
+        var x: f64 = f64_from(i) / f64_from(links);
+        tawami_push(&w, i + 1, 0.0, 0.001 * x * x * (6.0 - 4.0 * x + x * x), 0.0);
+    }
+    var before: f64 = 0.0;
+    var passed = 0;
+    var first: f64 = 0.0;
+    var last: f64 = 0.0;
+    for (var k = 0; k < 240; k = k + 1) {
+        tawami_frame(&w);
+        var y: f64 = height(&w, links + 1);
+        if (k > 0 && (before > 0.0) != (y > 0.0)) {
+            last = tawami_time(&w) - y / (y - before) / 60.0;
+            if (passed == 0) { first = last; }
+            passed = passed + 1;
+        }
+        before = y;
+    }
+    tawami_drop(&w);
+    var pace: f64 = 3.5160152685001522 * f64_sqrt(0.000005 / 0.15) / (0.04 * 0.04);
+    var period: f64 = 2.0 * (last - first) / f64_from(passed - 1);
+    return period * pace / 6.2831853071795865;
+}
+
+# With as many steps as the library wants, a swing is too slow by the part that was asked for, and hardly more. The
+# rest is due to the few points, 1 + 0.9/n² with n links, and is taken from a run with four times the steps.
+fn test_bending() {
+    test_group("as many steps as it wants");
+    for (var links = 5; links <= 20; links = links * 2) {
+        for (var k = 0; k < 2; k = k + 1) {
+            var part: f64 = 0.01 + 0.04 * f64_from(k);
+            var w: TawamiWorld;
+            strip(&w, links);
+            var want = tawami_steps_wanted(&w, part);
+            tawami_drop(&w);
+            var slow: f64 = swing(links, want) / swing(links, 4 * want) - 1.0;
+            told("links", f64_from(links));
+            told("  steps wanted", f64_from(want));
+            told("  too slow by", slow);
+            assert(slow > 0.3 * part && slow < 1.3 * part, "about the part that was asked for, or less");
+        }
+    }
+    return 0;
+}
+
+# The edges of what can be asked.
+fn test_asking() {
+    test_group("what can be asked");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    assert_eq(tawami_steps_wanted(&w, 0.01), 1, "nothing bends: one step");
+    assert(tawami_too_long(&w) == 0.0, "nor is anything too long");
+    tawami_drop(&w);
+    strip(&w, 10);
+    assert_eq(tawami_steps_wanted(&w, 0.0), 0, "no mistake at all can't be had");
+    assert_eq(tawami_steps_wanted(&w, 0x7FF8000000000000), 0, "nor can one that is no number");
+    assert_eq(tawami_steps_wanted(&w, 0.00000000000001), 10000, "there is an end to it");
+    var a = tawami_steps_wanted(&w, 0.01);
+    tawami_rate(&w, 120, 20);
+    var b = tawami_steps_wanted(&w, 0.01);
+    assert(b * 2 >= a && b * 2 <= a + 1, "twice the frames need half the steps");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A tape of 1 m that hangs without settling is too long by g·h²·n²/2 or so, most of it near the top. What the library
+# says about the worst link is about twice as much as the whole tape's part, and four times the steps make it 16 times
+# less.
+fn test_length() {
+    test_group("how much too long");
+    var before: f64 = 0.0;
+    for (var steps = 10; steps <= 40; steps = steps * 4) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+        b[0] = 0.0; b[1] = -1.0; b[2] = 0.0;
+        tawami_init(&w);
+        tawami_rate(&w, 60, steps);
+        tawami_drag(&w, 5.0);
+        tawami_rope(&w, &a, &b, 20, 0.05, 1000.0);
+        tawami_hold(&w, 0);
+        for (var i = 0; i < 600; i = i + 1) { tawami_frame(&w); }
+        var said: f64 = tawami_too_long(&w);
+        var whole: f64 = -1.0 - 0.05 * 9.81 / 2000.0 - height(&w, 20);
+        told("the worst link, as a part", said);
+        told("the whole tape, m in a metre", whole);
+        assert(said > 1.5 * whole && said < 2.5 * whole, "about twice as much");
+        if (steps > 10) { assert(f64_abs(before / said - 16.0) < 0.1, "16 times less with four times the steps"); }
+        var want = tawami_steps_wanted(&w, 0.001);
+        told("steps wanted for a thousandth", f64_from(want));
+        tawami_rate(&w, 60, want);
+        for (var i = 0; i < 300; i = i + 1) { tawami_frame(&w); }
+        told("  the worst link is then too long by", tawami_too_long(&w));
+        assert(tawami_too_long(&w) > 0.0009 && tawami_too_long(&w) <= 0.001, "as many as it takes");
+        before = said;
+        tawami_settle(&w, 20.0);
+        told("after settling", tawami_too_long(&w));
+        assert(tawami_too_long(&w) < 0.000000001, "nothing once it has settled");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_bending();
+    test_asking();
+    test_length();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

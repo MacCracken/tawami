@@ -32,3 +32,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0009](0009-grains-stay-in-pravash.md) | Sand and snow stay in pravash | D10 |
 | [0010](0010-the-resting-place.md) | A last calculation finds the resting place | D12 |
 | [0011](0011-springs-learn.md) | While a world settles, its springs learn what they have to hold | — |
+| [0012](0012-bending-is-a-distance.md) | Bending is a distance | — |

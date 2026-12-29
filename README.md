@@ -3,13 +3,12 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
-> **Status: the first phase of 0.1.0.** Points, springs, ropes and chains move and come to rest exactly. Bending, contact and cloth are next
-> ([roadmap](docs/development/roadmap.md)). Nothing is released, and names may change.
+> **Status: on the way to 0.1.0.** Ropes, chains and cloths move, bend and come to rest where statics says they should. Contact is next
+> ([roadmap](docs/development/roadmap.md)): so far a cloth falls through everything, itself included. Nothing is released, and names may change.
 
-![A red cloth on a stool, from six sides](docs/images/m0-cloth.png)
+![A blue cloth that hangs from two corners, from six sides](docs/images/hung-cloth.png)
 
-*The first trial, by a throwaway program of 90 lines. The seat's edge shows through the cloth, and nothing keeps the cloth out of itself. That is what M1 and M2
-are for.*
+*A cloth of 90 cm and 122 g that hangs from two corners, 66 cm apart. 45 × 45 points, at rest within a ten-millionth of a newton. Drawn by katachi's viewer.*
 
 ## A chain between two hooks
 
@@ -23,13 +22,14 @@ tawami_settle(&w, 20.0);                                        # seconds
 var pull: f64 = tawami_tension(&w, 0);                          # newtons
 ```
 
-The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows.
+The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
+cloth, lets one corner go, and asks how many small steps that takes.
 
 ## What it promises
 
 - **The same bits** on x86_64, aarch64 and Windows, and with any number of threads.
-- **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, within 1e-10 m so far. For what moves, the library says how
-  far off it can be, and more steps are always allowed.
+- **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. For what moves,
+  `tawami_steps_wanted` says how many small steps a mistake of 1 % takes, and more are always allowed.
 - **Real numbers.** A fabric has a mass, a stretch, a shear and a bending in SI units, each with a source, and no knobs from 0 to 1.
 
 ## Who does what

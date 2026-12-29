@@ -14,7 +14,7 @@ cyrius test                                            # run tests/*.tcyr
 - `scripts/probes/` — the programs that answered M0's questions. They have manifests of their own and are no part of the library.
 - `src/` — the library. `src/lib.cyr` names its modules in the order of `[lib]` in `cyrius.cyml`; the gate checks that the two agree.
 - `programs/smoke.cyr` — minimal end-to-end smoke. CI builds this on every push.
-- `tests/*.tcyr` — the suites. `tests/tell.cyr` has what they share, `tests/newton.cyr` the second calculation. `told(what, x)` prints a measured number, and the gate
+- `tests/*.tcyr` — the suites. `tests/tell.cyr` and `tests/shared.cyr` have what they share, `tests/newton.cyr` the second calculation. `told(what, x)` prints a measured number, and the gate
   compares those between the targets.
 - `dist/tawami.cyr` — single-file bundle produced by `cyrius distlib`. Consumers `include` this from their own `cyrius.cyml [deps.tawami] modules = ["dist/tawami.cyr"]`.
 

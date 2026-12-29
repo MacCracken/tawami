@@ -18,8 +18,11 @@ modules = [
     "src/buf.cyr",
     "src/world.cyr",
     "src/spring.cyr",
+    "src/bend.cyr",
+    "src/cloth.cyr",
     "src/step.cyr",
     "src/rest.cyr",
+    "src/enough.cyr",
 ]
 
 [deps]

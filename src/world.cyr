@@ -10,6 +10,7 @@
 # - load: a scratch row for forces.
 struct TawamiWorld {
     place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
+    bends: TawamiBuf; twists: TawamiBuf;
     gx: f64; gy: f64; gz: f64;                       # gravity, in m/s²
     drag: f64;                                       # how fast speed is lost, for each second
     frames; steps;                                   # frames in a second, and small steps in a frame
@@ -30,6 +31,8 @@ fn _tawami_was(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(Taw
 fn _tawami_speed(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, speed); }
 fn _tawami_load(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, load); }
 fn _tawami_springs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, springs); }
+fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bends); }
+fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
 
 # Row `b` of point `id`, which is in range.
 fn _tawami_row(b: *TawamiBuf, id): *f64 { return _tawami_f64s(b.ptr + id * _TAWAMI_ROW); }
@@ -56,11 +59,13 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_speed(w));
     _tawami_buf_drop(_tawami_load(w));
     _tawami_buf_drop(_tawami_springs(w));
+    _tawami_buf_drop(_tawami_bends(w));
+    _tawami_buf_drop(_tawami_twists(w));
     return tawami_init(w);
 }
 
 # The first thing that went wrong with `w`, or TAWAMI_ERR_NONE.
-# must_use
+#must_use
 fn tawami_error(w: *TawamiWorld): i64 { return w.error; }
 
 # Notes an error, unless there is one already. Returns the code that `w` holds.
@@ -70,14 +75,14 @@ fn _tawami_fail(w: *TawamiWorld, code): i64 {
 }
 
 # 1 when |x| is at most `most` (a NaN isn't).
-# must_use
+#must_use
 fn _tawami_within(x: f64, most: f64): i64 {
     if (x >= -most && x <= most) { return 1; }
     return 0;
 }
 
 # 1 when all three are places in the world, or speeds.
-# must_use
+#must_use
 fn _tawami_near(x: f64, y: f64, z: f64): i64 {
     var far: f64 = f64_from(_TAWAMI_FAR);
     return _tawami_within(x, far) & _tawami_within(y, far) & _tawami_within(z, far);
@@ -115,21 +120,21 @@ fn tawami_rate(w: *TawamiWorld, frames, steps): i64 {
 }
 
 # How many seconds have passed. It is counted in small steps, so it doesn't drift.
-# must_use
+#must_use
 fn tawami_time(w: *TawamiWorld): f64 {
     var t: f64 = w.past + f64_from(w.done) / f64_from(w.frames * w.steps);
     return t;
 }
 
 # How many points and springs there are.
-# must_use
+#must_use
 fn tawami_points(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_place(w); return b.len; }
 # See tawami_points.
-# must_use
+#must_use
 fn tawami_springs(w: *TawamiWorld): i64 { var b: *TawamiBuf = _tawami_springs(w); return b.len; }
 
 # Room for `n` more points in every row: 1, or 0 when memory is refused.
-# must_use
+#must_use
 fn _tawami_room(w: *TawamiWorld, n): i64 {
     var need = tawami_points(w) + n;
     if (_tawami_buf_room(_tawami_place(w), need, _TAWAMI_ROW) == 0) { return 0; }
@@ -162,7 +167,7 @@ fn tawami_point(w: *TawamiWorld, x: f64, y: f64, z: f64, mass: f64): i64 {
 }
 
 # 1 when the world is well and has a point `id`; else 0, and the error is noted.
-# must_use
+#must_use
 fn _tawami_has(w: *TawamiWorld, id): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return 0; }
     if (id < 0 || id >= tawami_points(w)) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }

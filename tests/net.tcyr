@@ -16,7 +16,7 @@ fn join(w: *TawamiWorld, t: *Newton, a, b, stiff: f64) {
 # them. The sides of the net are heavier, so that the shape has no symmetry to hide behind.
 fn net(w: *TawamiWorld, t: *Newton, side, along: f64, across: f64) {
     tawami_init(w);
-    nw_new(t, side * side, 4 * side * side);
+    nw_new(t, side * side, 4 * side * side, 0);
     var d: f64 = 0.8 / f64_from(side - 1);
     for (var i = 0; i < side * side; i = i + 1) {
         var x: f64 = f64_from(i % side) * d;

@@ -10,9 +10,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   may be a rod that doesn't give way at all.
 - **Settling** (`tawami_settle`): a world comes to rest exactly, because its springs learn what they have to hold ([ADR 0011](docs/adr/0011-springs-learn.md)). A hanging tape, chains
   and nets end within 1e-10 m of their formulas and of a second calculation. `tawami_unrest` says how much force is left.
+- **Bending** (`tawami_bend`, `tawami_stiffen`): ropes and threads with the E·I of a beam. It is a distance and not an angle, so it doesn't work against the springs
+  ([ADR 0012](docs/adr/0012-bending-is-a-distance.md)).
+- **Cloth** (`tawami_cloth`, `TawamiFabric`): a piece of fabric with its mass, stretch along both threads, shear and bending in SI units. It stretches, bends and twists as the formulas for a
+  strip, a beam and a plate say. There is no contact yet.
+- **Whether there are enough small steps**: `tawami_steps_wanted` says how many it takes for a mistake of, say, 1 %, and `tawami_too_long` how much too long the worst spring was.
 - `tawami_energy`, `tawami_tension` and the readers of places, speeds and time.
 - `scripts/gates.sh`: every check, on three targets, with the same numbers to the last digit on all of them. CI runs it.
-- An [example](docs/examples/chain.cyr): a chain between two hooks.
-- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, eleven [decisions](docs/adr/README.md) and four
+- Two examples: a [chain](docs/examples/chain.cyr) between two hooks, and a [cloth](docs/examples/cloth.cyr) that hangs and then swings.
+- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, twelve [decisions](docs/adr/README.md) and seven
   [notes](docs/architecture/README.md) on what the code has to respect.
 - `scripts/probes`: the programs that answered the four questions of M0. They are no part of the library.

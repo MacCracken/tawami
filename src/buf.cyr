@@ -24,7 +24,7 @@ fn _tawami_buf_drop(b: *TawamiBuf): i64 {
 }
 
 # Room in `b` for `need` elements of `size` bytes: 1, or 0 when memory is refused.
-# must_use
+#must_use
 fn _tawami_buf_room(b: *TawamiBuf, need, size): i64 {
     if (need < 0 || need > _TAWAMI_BUF_MAX / size) { return 0; }
     if (need * size <= b.cap) { return 1; }
@@ -41,7 +41,7 @@ fn _tawami_buf_room(b: *TawamiBuf, need, size): i64 {
 }
 
 # Adds `n` elements of `size` bytes, all zero: the address of the first, or 0 when memory is refused.
-# must_use
+#must_use
 fn _tawami_buf_add(b: *TawamiBuf, n, size): i64 {
     if (n < 0 || n > _TAWAMI_BUF_MAX) { return 0; }
     if (_tawami_buf_room(b, b.len + n, size) == 0) { return 0; }
@@ -51,5 +51,6 @@ fn _tawami_buf_add(b: *TawamiBuf, n, size): i64 {
     return p;
 }
 
-# The address `p` as a pointer to f64s.
+# The address `p` as a pointer to f64s, or to words.
 fn _tawami_f64s(p): *f64 { return p; }
+fn _tawami_i64s(p): *i64 { return p; }

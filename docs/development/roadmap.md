@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | 1.1 done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | 1.1 and 1.2 done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -27,10 +27,11 @@ should, within the stated mistakes.
 - [x] **1.1 Points, rules, small steps** (2026-12-28). The tape and the hanging chain against their formulas, and nets against the second calculation (Newton's
       method), which is part of the tests. The gate on three targets came with it. Beyond the plan: springs learn what they have to hold, so that what rests hangs
       right ([ADR 0011](../adr/0011-springs-learn.md)).
-- [ ] **1.2 Bending**, between neighbouring triangles and along a rope. The strip of note 001, at three distances of points. How many steps are enough follows from
-      the distance, and the library says so when there are too few.
-- [ ] **1.3 The resting place, without contact** ([ADR 0010](../adr/0010-the-resting-place.md)): Newton's method on hisab's solvers. **1.1 reached its goal already**, by
-      learning. Proposed: dropped, once 1.2 has shown the same for bending; the maintainer decides.
+- [x] **1.2 Bending** (2026-12-28), along ropes and threads and against twist, and whole cloths of a fabric. Not between triangles as planned, but as distances
+      ([ADR 0012](../adr/0012-bending-is-a-distance.md)). The strip of note 001 at three distances of points, a plate, a twisted square and a hanging cloth against formulas and the second calculation.
+      `tawami_steps_wanted` says how many small steps it takes.
+- [ ] **1.3 The resting place, without contact** ([ADR 0010](../adr/0010-the-resting-place.md)): Newton's method on hisab's solvers. After 1.1 it seemed that learning could replace it. 1.2 showed that
+      it can't: very stiff or fine bending settles slowly, and wrinkles need short steps ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
 - [ ] **1.4 Simple bodies**: ball, box, disc, capsule, floor. Contact that adds no speed, and rubbing.
 - [ ] **1.5 Contact between the points**: edges and faces of the cloth against the edge of a seat.
 - [ ] **1.6 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.

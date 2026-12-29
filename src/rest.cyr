@@ -63,7 +63,8 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
 
 # The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is
 # worked out from where the points are, but for springs that can't be stretched, whose force is that of the last small
-# step. Points that are held don't count. must_use
+# step. Points that are held don't count.
+#must_use
 fn tawami_unrest(w: *TawamiWorld): f64 {
     var most: f64 = 0.0;
     var n = tawami_points(w);
@@ -93,6 +94,7 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
             }
         }
     }
+    _tawami_bend_forces(w, rows, 1.0, 0, 1);
     for (var i = 0; i < n; i = i + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), i);
         var l: *f64 = _tawami_row(rows, i);
@@ -102,9 +104,11 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
     return most;
 }
 
-# All the energy there is, in joules: of motion, of height against gravity (0 at the origin), and in the springs.
+# All the energy there is, in joules: of motion, of height against gravity (0 at the origin), in the springs, and in
+# what is bent.
 # While a world moves, that of stiff springs is too high, as a mistake of a tenth of a millimetre in their length
-# counts for much. must_use
+# counts for much.
+#must_use
 fn tawami_energy(w: *TawamiWorld): f64 {
     var e: f64 = 0.0;
     for (var i = 0; i < tawami_points(w); i = i + 1) {
@@ -121,5 +125,6 @@ fn tawami_energy(w: *TawamiWorld): f64 {
             e = e + 0.5 * d * d / s.soft;
         }
     }
+    e = e + _tawami_bend_energy(w);
     return e;
 }

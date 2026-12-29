@@ -89,7 +89,7 @@ fn _tawami_speed_up(w: *TawamiWorld, keep: f64): i64 {
 }
 
 # 1 when every point still is somewhere.
-# must_use
+#must_use
 fn _tawami_all_there(w: *TawamiWorld): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), 0);
     for (var n = tawami_points(w); n > 0; n = n - 1) {
@@ -106,9 +106,14 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var keep: f64 = ganita_f64_exp_cr(-drag * h);
     if (learn > 0.0) { w.knows = 1; }
     for (var i = 0; i < count; i = i + 1) {
-        if (w.knows == 1) { _tawami_remember(w); }
+        if (w.knows == 1) {
+            _tawami_remember(w);
+            _tawami_bend_forces(w, _tawami_speed(w), h, 1, 0);
+        }
         _tawami_fall(w);
         _tawami_pull(w, learn * h);
+        _tawami_straighten(w, learn * h);
+        _tawami_flatten(w, learn * h);
         _tawami_speed_up(w, keep);
     }
     w.done = w.done + count;

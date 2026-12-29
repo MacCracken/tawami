@@ -12,3 +12,6 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [002](002-contact-adds-no-speed.md) | Contact must not add speed | contact |
 | [003](003-same-bits-for-free.md) | Five operations are the same everywhere | the inner loop |
 | [004](004-learning-is-slower-than-drag.md) | Learning has to be slower than the drag | settling, and whoever wants to learn while moving |
+| [005](005-the-usual-rules-of-bending.md) | The usual rules of bending don't fit a net of threads | every rule against bending |
+| [006](006-too-few-steps-slow-a-bend.md) | Too few small steps make a bend swing slowly | every number of steps, for what moves |
+| [007](007-wrinkles-need-short-steps-to-rest.md) | Wrinkles come to rest only when the small steps are short enough | settling a cloth |

@@ -1,6 +1,6 @@
 # 0010 — A last calculation finds the resting place
 
-**Status**: Accepted; without contact its goal was reached by [ADR 0011](0011-springs-learn.md) the same day, and whether it is still needed is open
+**Status**: Accepted. [ADR 0011](0011-springs-learn.md) reaches the same place for much of what hangs; stiff or fine bending ([ADR 0012](0012-bending-is-a-distance.md)) and wrinkles ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)) still need this
 **Date**: 2026-12-28
 
 ## Context

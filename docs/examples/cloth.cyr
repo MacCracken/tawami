@@ -1,0 +1,64 @@
+# cloth.cyr — a cotton cloth of 40 cm, hung up at two corners that are nearer to each other than it is wide.
+#
+#     cyrius build docs/examples/cloth.cyr build/cloth && build/cloth
+#
+# In a program of your own, `include "lib/tawami.cyr"` takes the place of the line below.
+
+include "dist/tawami.cyr"
+
+# Prints a name, a number with four decimals, and its unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 4);
+    println(unit);
+    return 0;
+}
+
+# Makes the cloth, lets it settle, and asks.
+fn main(): i64 {
+    alloc_init();
+    var f: TawamiFabric;                             # no measured fabric: numbers in the range of a thin cotton
+    f.mass = 0.15;                                   # kg/m²
+    f.along = 1000.0;                                # N/m
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;                         # N·m
+    f.bend_across = 0.000005;
+    var corner: f64[3];
+    var side: f64[3];
+    var down: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        corner[i] = 0.0;
+        side[i] = 0.0;
+        down[i] = 0.0;
+    }
+    side[0] = 0.4;                                   # it lies flat to begin with
+    down[2] = 0.4;
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var first = tawami_cloth(&w, &corner, &side, &down, 10, 10, &f);
+    tawami_hold(&w, first);
+    tawami_hold(&w, first + 10);
+    tawami_move(&w, first + 10, 0.38, 0.0, 0.0);
+    tawami_settle(&w, 20.0);
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(tawami_error(&w)));
+        return 1;
+    }
+    var p: f64[3];
+    tawami_where(&w, first + 5, &p);
+    line("the middle of its upper edge hangs ", -p[1], " m below the corners");
+    tawami_where(&w, first + 10 * 11 + 5, &p);
+    line("and that of its lower edge ", -p[1], " m");
+    if (tawami_unrest(&w) < 0.000001) { println("it is at rest"); }
+    tawami_let_go(&w, first + 10);                   # one corner comes off
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    print("it swings; to be right within 1 % it wants ", 43);
+    fmt_int(tawami_steps_wanted(&w, 0.01));
+    println(" small steps in a frame");
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
