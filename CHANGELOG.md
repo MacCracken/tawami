@@ -18,18 +18,19 @@ Towards 0.2.0: real fabrics, in real time.
 - The knot in `tests/knot.tcyr` that has to keep its 3 mm is pulled a little less tight. As it was, 0.1.0 leaves 6 of 24 such knots pressed flat, and the new order 5 ([note 013](docs/architecture/013-one-knot-says-nothing.md)). None goes through itself.
 
 ### Performance
-The middle frame of a run, on a Ryzen 7 5800H with eight cores, 2 of its 16 hardware threads busy with other work. What one thread gains comes from tighter loops and the new search. It was held against 0.1.0 bit by bit, before the order changed ([note 013](docs/architecture/013-one-knot-says-nothing.md)).
+The middle frame of a run, on a quiet machine with a Ryzen 7 5800H, which has eight cores. What one thread gains comes from tighter loops and the new search. It was held against 0.1.0 bit by bit, before the order changed ([note 013](docs/architecture/013-one-knot-says-nothing.md)).
 
 | A frame of 20 small steps, ms | 0.1.0 | 1 thread | 2 | 4 | 8 |
 |---|---|---|---|---|---|
-| a cloth of 32 × 32 points in the air | 9.0 | 7.3 | 4.0 | 2.1 | 1.1 |
-| the same, once it has learned | 17.9 | 12.3 | 6.6 | 3.4 | 1.9 |
-| one of 64 × 64 in the air | 37.0 | 30.1 | 16.0 | 8.2 | 4.3 |
-| 32 × 32, falling over a round table | 26.6 | 19.7 | 11.4 | 6.8 | 4.7 |
-| 32 × 32 on that table, still swinging, learned | 29.6 | 20.4 | 11.5 | 6.7 | 4.3 |
-| the same, and it touches itself | 90.5 | 44.0 | 24.8 | 15.1 | 14.0 |
-| 32 × 32, falling over the table and touching itself | 116.9 | 52.1 | 29.6 | 18.5 | 16.8 |
-| two of 16 × 16 on each other, some 2,000 contacts | 73.7 | 45.3 | 24.9 | 15.3 | 15.7 |
+| a cloth of 32 × 32 points in the air | 9.0 | 7.2 | 3.9 | 2.0 | 1.1 |
+| the same, once it has learned | 17.6 | 12.2 | 6.6 | 3.5 | 1.9 |
+| one of 64 × 64 in the air | 36.7 | 30.2 | 15.9 | 8.3 | 4.3 |
+| 32 × 32, falling over a round table | 23.2 | 17.1 | 9.7 | 5.9 | 4.8 |
+| 32 × 32 on that table, still swinging, learned | 30.0 | 20.8 | 11.6 | 6.7 | 4.3 |
+| the same, and it touches itself | 85.7 | 37.3 | 20.9 | 12.5 | 10.1 |
+| 32 × 32, falling over the table and touching itself | 121.2 | 52.3 | 27.6 | 15.9 | 11.0 |
+| two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 44.6 | 25.0 | 14.8 | 11.3 |
+| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 147.0 | 76.6 | 44.9 | 30.0 |
 
 ## [0.1.0] - 2026-12-29
 

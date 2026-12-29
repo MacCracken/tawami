@@ -56,20 +56,21 @@
 
 ## Speed
 
-The middle frame of a run, on a Ryzen 7 5800H with eight cores, where other work kept 2 of its 16 hardware threads busy:
+The middle frame of a run, on a Ryzen 7 5800H with eight cores, measured on 2026-12-29 in moments when at most 1.6 of its 16 hardware threads had other work:
 
 | A frame of 20 small steps, ms | 0.1.0 | 1 thread | 2 | 4 | 8 |
 |---|---|---|---|---|---|
-| a cloth of 32 × 32 points in the air | 9.0 | 7.3 | 4.0 | 2.1 | 1.1 |
-| the same, once it has learned | 17.9 | 12.3 | 6.6 | 3.4 | 1.9 |
-| one of 64 × 64 in the air | 37.0 | 30.1 | 16.0 | 8.2 | 4.3 |
-| 32 × 32, falling over a round table | 26.6 | 19.7 | 11.4 | 6.8 | 4.7 |
-| 32 × 32 on that table, still swinging, learned | 29.6 | 20.4 | 11.5 | 6.7 | 4.3 |
-| the same, and it touches itself | 90.5 | 44.0 | 24.8 | 15.1 | 14.0 |
-| 32 × 32, falling over the table and touching itself | 116.9 | 52.1 | 29.6 | 18.5 | 16.8 |
-| two of 16 × 16 on each other, some 2,000 contacts | 73.7 | 45.3 | 24.9 | 15.3 | 15.7 |
+| a cloth of 32 × 32 points in the air | 9.0 | 7.2 | 3.9 | 2.0 | 1.1 |
+| the same, once it has learned | 17.6 | 12.2 | 6.6 | 3.5 | 1.9 |
+| one of 64 × 64 in the air | 36.7 | 30.2 | 15.9 | 8.3 | 4.3 |
+| 32 × 32, falling over a round table | 23.2 | 17.1 | 9.7 | 5.9 | 4.8 |
+| 32 × 32 on that table, still swinging, learned | 30.0 | 20.8 | 11.6 | 6.7 | 4.3 |
+| the same, and it touches itself | 85.7 | 37.3 | 20.9 | 12.5 | 10.1 |
+| 32 × 32, falling over the table and touching itself | 121.2 | 52.3 | 27.6 | 15.9 | 11.0 |
+| two of 16 × 16 on each other, some 2,000 contacts | 71.6 | 44.6 | 25.0 | 14.8 | 11.3 |
+| 45 × 45 with 40 small steps, falling over the table and touching itself | 261.1 | 147.0 | 76.6 | 44.9 | 30.0 |
 
-The goal of 0.2.0 is 4 ms for 1,024 points with eight threads, contact included. **In the air it is met, with bodies nearly, and where cloth touches cloth it is not**: that takes four times as long as it may while the cloth falls. Where the time goes there, for one thread: 57 % are the search for what is near, which comes with every third small step.
+The goal of 0.2.0 is 4 ms for 1,024 points with eight threads, contact included. **In the air it is met, with bodies nearly, at 4.3 to 4.8 ms, and where cloth touches cloth it is not**, at 10 to 11 ms. Where the time goes there, for one thread: 57 % are the search for what is near, which comes with every third small step.
 What could help, in this order:
 - **Search less often.** The search has to come again when any two things have moved towards each other by as much as it looked ahead, and that is taken from the fastest of all. Taken from neighbours it would be a quarter to a half fewer (measured, not built).
 - **What doesn't move costs nothing** (phase 3.4).
