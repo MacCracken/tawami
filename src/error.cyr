@@ -18,6 +18,9 @@ enum TawamiErrorCode {
     TAWAMI_ERR_BEND = 9;             # a stiffness against bending out of range, or points too close to bend
     TAWAMI_ERR_FABRIC = 10;          # a fabric with a number out of range, or with more shear than its threads allow
     TAWAMI_ERR_BODY = 11;            # a body whose size, directions or rubbing are out of range
+    TAWAMI_ERR_CLOTH = 12;           # no cloth begins at this point
+    TAWAMI_ERR_LAYER = 13;           # a thickness for a model, or the size of a texture, out of range
+    TAWAMI_ERR_FOLD = 14;            # a cloth whose folds are too tight for such a thickness
 }
 
 # The text for a code, in lower case and without a full stop.
@@ -37,5 +40,8 @@ fn tawami_error_text(code): cstring {
         return "a number of the fabric is out of range, or its shear is too large for such threads or meshes";
     }
     if (code == TAWAMI_ERR_BODY) { return "a body has a size, a direction or a rubbing that is out of range"; }
+    if (code == TAWAMI_ERR_CLOTH) { return "no cloth begins at this point"; }
+    if (code == TAWAMI_ERR_LAYER) { return "the thickness of a layer or the size of a texture is out of range"; }
+    if (code == TAWAMI_ERR_FOLD) { return "a fold of the cloth is too tight for this thickness"; }
     return "unknown error";
 }

@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | 1.1 to 1.5 done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | M1 (1.1 to 1.6) done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -36,7 +36,8 @@ should, within the stated mistakes.
       a point that leaves a ball against their formulas.
 - [x] **1.5 Contact between the points** (2026-12-28): threads and faces are held where they come nearest to a body ([ADR 0015](../adr/0015-threads-and-faces-are-held.md)). The law of the lever, and the lowest places against many others. The edge of
       the stool doesn't show any more.
-- [ ] **1.6 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.
+- [x] **1.6 Into a model** (2026-12-28): `tawami_to_katachi`, a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness
+      ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)). Against the volume and the light of a board and of a pipe, and by katachi's own check.
 - [ ] **2.1 The cloth and itself**: near points, then points against triangles and edges against edges, also when they move fast.
 - [ ] **2.2 The resting place, with contact**: points that touch and may let go, and rubbing that holds. The largest force that nothing holds is reported. It
       builds on 1.3.

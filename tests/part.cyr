@@ -1,0 +1,96 @@
+# part.cyr — what a cloth has become in a model, read from katachi's mesh: volume, area, and how near it comes to
+# bodies. A suite that uses it has hisab, katachi, src/model.cyr and tests/surface.cyr in front of it.
+
+# Corner `k` of face `face` of a mesh.
+fn corner_of(m: *KatachiMesh, face, k): *KatachiCorner {
+    var f: *KatachiFace = _katachi_face_at(m, face);
+    return _katachi_corner_at(m, f.first + k);
+}
+
+# The place of its vertex.
+fn place_of(m: *KatachiMesh, face, k): *f64 {
+    var c: *KatachiCorner = corner_of(m, face, k);
+    return _katachi_vertex_at(m, c.vertex);
+}
+
+# The cross product of b - a and c - a into the three f64s at `out`.
+fn across(a: *f64, b: *f64, c: *f64, out: *f64) {
+    var x: f64[3];
+    var y: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        x[i] = b[i] - a[i];
+        y[i] = c[i] - a[i];
+    }
+    out[0] = x[1] * y[2] - x[2] * y[1];
+    out[1] = x[2] * y[0] - x[0] * y[2];
+    out[2] = x[0] * y[1] - x[1] * y[0];
+    return 0;
+}
+
+# The unit normal of a face, into the three f64s at `out`. Its area.
+fn face_looks(m: *KatachiMesh, face, out: *f64): f64 {
+    across(place_of(m, face, 0), place_of(m, face, 1), place_of(m, face, 2), out);
+    var size: f64 = f64_sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+    for (var i = 0; i < 3; i = i + 1) { out[i] = out[i] / size; }
+    return 0.5 * size;
+}
+
+# The volume of a whole mesh of triangles.
+fn volume_of(m: *KatachiMesh): f64 {
+    var sum: f64 = 0.0;
+    var n: f64[3];
+    var o: *f64 = place_of(m, 0, 0);
+    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+        var a: *f64 = place_of(m, i, 0);
+        across(a, place_of(m, i, 1), place_of(m, i, 2), &n);
+        for (var k = 0; k < 3; k = k + 1) { sum = sum + n[k] * (a[k] - o[k]) / 6.0; }
+    }
+    return sum;
+}
+
+# Its surface.
+fn area_of(m: *KatachiMesh): f64 {
+    var sum: f64 = 0.0;
+    var n: f64[3];
+    for (var i = 0; i < katachi_faces(m); i = i + 1) { sum = sum + face_looks(m, i, &n); }
+    return sum;
+}
+
+# The deepest place of a mesh in the bodies of a world, or how far it is nearer to one than `keep`. Every side of a
+# triangle is cut in `cuts` pieces.
+fn deepest_part(w: *TawamiWorld, m: *KatachiMesh, cuts, keep: f64): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+        var a: *f64 = place_of(m, i, 0);
+        most = _tawami_more(most, deepest_in(w, a, place_of(m, i, 1), place_of(m, i, 2), cuts, keep));
+    }
+    return most;
+}
+
+# How many mistakes katachi finds, each face being asked for its place in a texture. -1 when it can't look.
+fn mistakes(m: *KatachiMesh): i64 {
+    var r: KatachiReport;
+    katachi_textured(m, KATACHI_ALL, 0);
+    if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
+    var found = katachi_problems(&r, KATACHI_ALL);
+    if (found > 0) {
+        var p: *KatachiProblem = katachi_problem(&r, 0);
+        var what: cstring = katachi_problem_name(p.kind);
+        print("    katachi says: ", 18);
+        print(what, strlen(what));
+        println("");
+    }
+    katachi_report_drop(&r);
+    return found;
+}
+
+# A number that depends on every byte of the file a mesh becomes, below 2^31, or -1 when it can't be written.
+fn file_of(m: *KatachiMesh): i64 {
+    var b: KatachiBuf;
+    katachi_buf_init(&b);
+    if (katachi_glb(m, &b, 0) != KATACHI_ERR_NONE) { return -1; }
+    var sum = b.len;
+    for (var i = 0; i < b.len; i = i + 1) { sum = (sum * 31 + load8(b.ptr + i)) % 2147483647; }
+    katachi_buf_drop(&b);
+    return sum;
+}

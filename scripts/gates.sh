@@ -35,7 +35,8 @@ part_hygiene() {
     # The examples use the bundle, as a user gets it, and print what is written beside them.
     for f in docs/examples/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
-        cyrius build "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
+        # Those that take the second bundle get hisab and katachi in front of it.
+        cyrius build --features model "$f" "$OUT/example" > "$OUT/example.log" 2>&1 || { tail -5 "$OUT/example.log"; bad "building $f"; }
         ! grep 'warning:' "$OUT/example.log" || bad "warnings in $f"
         "$OUT/example" | diff - "${f%.cyr}.out" || bad "$f prints something else"
     done
@@ -45,6 +46,7 @@ suites() { # suites <name> [flags...]: every suite at the same time, each with a
     local name=$1 dir="$OUT/$1" f jobs=() names=() i
     shift
     mkdir -p "$dir"
+    rm -f "$dir"/*.log                               # a suite that is gone must not be counted
     : > "$OUT/$name.told"
     for f in tests/*.tcyr; do
         cyrius test "$@" "$f" > "$dir/$(basename "$f" .tcyr).log" 2>&1 & jobs+=($!)
@@ -87,7 +89,7 @@ part_fuzz() {
 
 PARTS=("$@")
 [ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe fuzz)
-cyrius deps > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+cyrius deps --features model > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do
     declare -F "part_$p" > /dev/null || { echo "gates.sh: there is no part '$p'" >&2; exit 2; }

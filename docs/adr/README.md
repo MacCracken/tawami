@@ -36,3 +36,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0013](0013-a-solver-of-its-own.md) | The last calculation has a solver of its own | — |
 | [0014](0014-contact-is-a-plane.md) | A body stops a point at the plane between them | — |
 | [0015](0015-threads-and-faces-are-held.md) | Threads and faces are held where they come nearest | — |
+| [0016](0016-a-cloth-in-a-model.md) | A cloth in a model has the triangles that touched, and its layers stay within its thickness | — |

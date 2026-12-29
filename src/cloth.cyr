@@ -10,6 +10,24 @@
 #   threads bends alike in every direction.
 struct TawamiFabric { mass: f64; along: f64; across: f64; shear: f64; bend_along: f64; bend_across: f64; }
 
+# What is remembered of a piece of fabric: its first point, its meshes along `side` and `down`, and how long these two
+# sides are while nothing pulls, in metres.
+struct TawamiCloth { first; m; n; long: f64; deep: f64; }
+
+fn _tawami_as_cloths(p): *TawamiCloth { return p; }
+
+# The cloth whose first point is `first`, or 0.
+#must_use
+fn _tawami_cloth_of(w: *TawamiWorld, first): *TawamiCloth {
+    var b: *TawamiBuf = _tawami_cloths(w);
+    var c: *TawamiCloth = _tawami_as_cloths(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        if (c.first == first) { return c; }
+        c = c + 1;
+    }
+    return 0;
+}
+
 # 1 when a number is above 0 and finite.
 #must_use
 fn _tawami_plain(x: f64): i64 {
@@ -67,11 +85,13 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
         return -1;
     }
     var row = m + 1;
+    var kept: *TawamiBuf = _tawami_cloths(w);
     if (_tawami_room(w, row * (n + 1)) == 0
       || _tawami_buf_room(_tawami_springs(w), tawami_springs(w) + 4 * row * (n + 1), sizeof(TawamiSpring)) == 0
       || _tawami_buf_room(_tawami_bends(w), tawami_bends(w) + 2 * row * (n + 1), sizeof(TawamiBend)) == 0
       || _tawami_buf_room(_tawami_twists(w), tawami_twists(w) + m * n, sizeof(TawamiTwist)) == 0
-      || _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + 5 * row * (n + 1), sizeof(TawamiPatch)) == 0) {
+      || _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + 5 * row * (n + 1), sizeof(TawamiPatch)) == 0
+      || _tawami_buf_room(kept, kept.len + 1, sizeof(TawamiCloth)) == 0) {
         _tawami_fail(w, TAWAMI_ERR_MEMORY);
         return -1;
     }
@@ -138,5 +158,11 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
         }
     }
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    var c: *TawamiCloth = _tawami_as_cloths(_tawami_buf_add(kept, 1, sizeof(TawamiCloth)));
+    c.first = first;
+    c.m = m;
+    c.n = n;
+    c.long = f64_sqrt(far);
+    c.deep = f64_sqrt(deep);
     return first;
 }

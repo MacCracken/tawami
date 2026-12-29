@@ -3,7 +3,7 @@
 ## Build
 
 ```sh
-cyrius deps                                            # resolve sibling deps
+cyrius deps --features model                           # resolve katachi and hisab, for the second bundle
 cyrius build programs/smoke.cyr build/tawami-smoke       # compile-link smoke
 cyrius distlib --all                                   # produce both bundles in dist/
 cyrius test                                            # run tests/*.tcyr
@@ -15,14 +15,16 @@ cyrius test                                            # run tests/*.tcyr
 - `src/` — the library. `src/lib.cyr` names its modules in the order of `[lib]` in `cyrius.cyml`; the gate checks that the two agree.
 - `programs/smoke.cyr` — minimal end-to-end smoke. CI builds this on every push.
 - `tests/*.tcyr` — the suites. `tests/tell.cyr` and `tests/shared.cyr` have what they share, `tests/newton.cyr` the second calculation. `told(what, x)` prints a measured number, and the gate
-  compares those between the targets.
+  compares those between the targets. `tests/part.cyr` measures what a cloth has become in a model.
 - `dist/tawami.cyr` — single-file bundle produced by `cyrius distlib`. Consumers `include` this from their own `cyrius.cyml [deps.tawami] modules = ["dist/tawami.cyr"]`.
-- `dist/tawami-model.cyr` — the same and the last calculation, for models. A program takes the one or the other.
+- `dist/tawami-model.cyr` — the same, the last calculation and the way into a katachi model. A program takes the one or the other.
+- `lib/` — the standard library's modules, and katachi with hisab, which only `src/katachi.cyr` and its suites use. A suite that needs them includes them by name, so the others compile without them.
 
 ## Adding a feature
 
 1. Edit a module in `src/`, or add one to `src/lib.cyr` and to `[lib]` and `[lib.model]` in `cyrius.cyml`. One for models only goes into `src/model.cyr` and `[lib.model]`.
-2. Add a test, whose expected value comes from a formula, a cited source or the second calculation.
+2. Add a test, whose expected value comes from a formula, a cited source or the second calculation. A suite that takes more than about four seconds is cut in two, because the gate runs all of them at the same time
+   and qemu takes ten times as long.
 3. `cyrius distlib --all` to regenerate the bundles.
 4. `bash scripts/gates.sh`.
 5. A CHANGELOG entry.

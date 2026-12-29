@@ -1,7 +1,10 @@
 # still.fcyr — random worlds that go to their resting place (tawami_rest): nothing crashes, nothing gains energy, and
 # the same world rests in the same place twice.
 
-include "src/model.cyr"
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/still.cyr"
 include "tests/random.cyr"
 
 # 400 random worlds that go to their resting place, each twice. Every second one has no gravity, and in the others

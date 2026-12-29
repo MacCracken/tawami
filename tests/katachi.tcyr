@@ -1,0 +1,398 @@
+# katachi.tcyr — a cloth as a part of a model: its places, its two sides, its thickness and its texture, against plain
+# geometry, and by katachi's own check.
+
+include "lib/sort.cyr"
+include "lib/args.cyr"
+include "lib/hisab.cyr"
+include "lib/katachi.cyr"
+include "src/model.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/surface.cyr"
+include "tests/part.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A new world with a cotton cloth of m × n meshes that lies aslant: `side` goes up along (0.6, 0.8, 0) and `down` along
+# z, so that its front looks along (-0.8, 0.6, 0).
+fn aslant(w: *TawamiWorld, m, n, long: f64, deep: f64): i64 {
+    var f: TawamiFabric;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    cotton(&f);
+    set(&c, 0.1, 0.2, 0.3);
+    set(&a, 0.6 * long, 0.8 * long, 0.0);
+    set(&b, 0.0, 0.0, deep);
+    tawami_init(w);
+    return tawami_cloth(w, &c, &a, &b, m, n, &f);
+}
+
+# A new mesh with one material, red.
+fn red(m: *KatachiMesh): i64 {
+    katachi_init(m);
+    return katachi_material(m, "red", 0xB03A2E, 0.0, 0.9);
+}
+
+# How far any corner of a face of the mesh is from where the cloth that lies aslant has it, when u and v are its way
+# along `side` and `down`. Both layers have the same, so this is for a single one.
+fn off_texture(m: *KatachiMesh, size: f64): f64 {
+    var off: f64 = 0.0;
+    for (var i = 0; i < katachi_faces(m); i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            var c: *KatachiCorner = corner_of(m, i, k);
+            var p: *f64 = place_of(m, i, k);
+            off = worse(off, c.u * size - 0.6 * (p[0] - 0.1) - 0.8 * (p[1] - 0.2));
+            off = worse(off, c.v * size - (p[2] - 0.3));
+        }
+    }
+    return off;
+}
+
+# A single layer: the points themselves, seen from both sides, with the triangles that touch.
+fn test_single() {
+    test_group("a single layer");
+    var w: TawamiWorld;
+    var m: KatachiMesh;
+    var cloth = aslant(&w, 5, 3, 0.5, 0.3);
+    var paint = red(&m);
+    var part = tawami_to_katachi(&w, cloth, &m, "cloth", paint, 0.25, 0.0);
+    assert_eq(part, 1, "it is the first part");
+    assert_eq(katachi_error(&m), KATACHI_ERR_NONE, "without an error");
+    assert_eq(katachi_vertices(&m), 24, "4 rows of 6 points");
+    assert_eq(katachi_faces(&m), 30, "two triangles for each of the 15 meshes");
+    var off: f64 = 0.0;
+    for (var i = 0; i < 24; i = i + 1) {
+        var p: f64[3];
+        var v: *f64 = _katachi_vertex_at(&m, i);
+        tawami_where(&w, cloth + i, &p);
+        for (var k = 0; k < 3; k = k + 1) { off = worse(off, v[k] - p[k]); }
+    }
+    assert(off == 0.0, "its vertices are the points, to the last bit");
+    off = 0.0;
+    for (var i = 0; i < 30; i = i + 1) {
+        var n: f64[3];
+        off = worse(off, face_looks(&m, i, &n) - 0.005);
+        off = worse(off, n[0] + 0.8);
+        off = worse(off, n[1] - 0.6);
+        off = worse(off, n[2]);
+    }
+    told("from half a mesh that looks to the front, at most", off);
+    assert(off < 0.00000000000001, "every triangle is half a mesh and looks to the front");
+    off = off_texture(&m, 0.25);
+    told("from its way along the threads, m", off);
+    assert(off < 0.000000000000001, "the texture runs along the threads, a width of it on 25 cm");
+    # Every triangle is one that the world holds away from bodies, and none is missing.
+    var same = 0;
+    var b: *TawamiBuf = _tawami_patches(&w);
+    for (var i = 0; i < 30; i = i + 1) {
+        var ids: i64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            var c: *KatachiCorner = corner_of(&m, i, k);
+            ids[k] = cloth + c.vertex;
+        }
+        var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+        for (var j = 0; j < b.len; j = j + 1) {
+            var hits = 0;
+            for (var k = 0; k < 3; k = k + 1) {
+                if (ids[k] == e.a || ids[k] == e.b || ids[k] == e.c) { hits = hits + 1; }
+            }
+            if (hits == 3) { same = same + 1; }
+            e = e + 1;
+        }
+    }
+    assert_eq(same, 30, "they are the triangles that touch bodies");
+    var a: *KatachiMaterial = _katachi_material_at(&m, paint);
+    assert_eq(a.two_sided, 1, "both sides are seen");
+    assert_eq(mistakes(&m), 0, "and katachi finds nothing wrong");
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+# A thickness of 2 mm on a flat cloth of 50 by 30 cm: a board with sharp edges.
+fn test_thick() {
+    test_group("a thickness");
+    var w: TawamiWorld;
+    var m: KatachiMesh;
+    var cloth = aslant(&w, 5, 3, 0.5, 0.3);
+    var paint = red(&m);
+    tawami_to_katachi(&w, cloth, &m, "cloth", paint, 0.25, 0.002);
+    assert_eq(katachi_vertices(&m), 48, "two layers of points");
+    assert_eq(katachi_faces(&m), 60 + 32, "two layers of triangles, and two for each of the 16 links around");
+    var volume: f64 = volume_of(&m);
+    var area: f64 = area_of(&m);
+    told("volume, over length by width by thickness", volume / (0.5 * 0.3 * 0.002));
+    told("surface, over that of the board", area / (2.0 * 0.5 * 0.3 + 2.0 * 0.8 * 0.002));
+    assert(f64_abs(volume / 0.0003 - 1.0) < 0.000000000001, "it has the volume of the board");
+    assert(f64_abs(area / 0.3032 - 1.0) < 0.000000000001, "and its surface");
+    var off: f64 = 0.0;
+    for (var i = 0; i < 48; i = i + 1) {
+        var v: *f64 = _katachi_vertex_at(&m, i);
+        var high: f64 = -0.8 * (v[0] - 0.1) + 0.6 * (v[1] - 0.2);
+        if (i < 24) { off = worse(off, high - 0.001); } else { off = worse(off, high + 0.001); }
+    }
+    told("from half the thickness to either side, m", off);
+    assert(off < 0.000000000000001, "the front is a millimetre before the points, and the back one behind them");
+    # Light: at every corner of every face the normal is that of its own side of the board.
+    var light: KatachiNormals;
+    assert_eq(katachi_normals(&m, &light), KATACHI_ERR_NONE, "it has normals");
+    off = 0.0;
+    var left: f64 = 1.0;
+    var right: f64 = 1.0;
+    var top: f64 = 1.0;
+    var bottom: f64 = 1.0;
+    for (var i = 0; i < katachi_faces(&m); i = i + 1) {
+        var n: f64[3];
+        face_looks(&m, i, &n);
+        var f: *KatachiFace = _katachi_face_at(&m, i);
+        for (var k = 0; k < 3; k = k + 1) {
+            var l: *f64 = _katachi_f64s(light.corners + 24 * (f.first + k));
+            for (var j = 0; j < 3; j = j + 1) { off = worse(off, l[j] - n[j]); }
+            var c: *KatachiCorner = corner_of(&m, i, k);
+            if (c.u < left) { left = c.u; }
+            if (c.u > right) { right = c.u; }
+            if (c.v < top) { top = c.v; }
+            if (c.v > bottom) { bottom = c.v; }
+        }
+    }
+    katachi_normals_drop(&light);
+    told("light, from the direction of the board's sides", off);
+    assert(off < 0.000000000001, "the light breaks at the rim and at its corners, and nowhere else");
+    assert(left == 0.0 && top == 0.0, "the texture begins where the cloth does");
+    assert(f64_abs(right - 2.0) < 0.000000000000001 && f64_abs(bottom - 1.2) < 0.000000000000001,
+      "and ends where it ends: the rim adds nothing");
+    var a: *KatachiMaterial = _katachi_material_at(&m, paint);
+    assert_eq(a.two_sided, 0, "its material needs only one side");
+    assert_eq(mistakes(&m), 0, "it is closed, looks outward, and every face has a place in the texture");
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+# A cloth around three quarters of a pipe, 12 links of 22.5 degrees each. By symmetry the points inside move straight
+# out and in, and those at its two ends across their link. So the volume of a link is width · thickness · length ·
+# (c + d) / 2, c and d being the cosines of half the turn at its two ends.
+fn test_bent() {
+    test_group("a thickness on a cloth that is bent");
+    var w: TawamiWorld;
+    var m: KatachiMesh;
+    var turn: f64 = 0.39269908169872414;             # π/8
+    var link: f64 = 2.0 * 0.1 * ganita_f64_sin_cr(0.5 * turn);
+    var cloth = aslant(&w, 12, 3, 12.0 * link, 0.15);
+    for (var j = 0; j < 4; j = j + 1) {
+        for (var i = 0; i < 13; i = i + 1) {
+            var x: f64 = 0.1 * ganita_f64_sin_cr(f64_from(i) * turn);
+            var y: f64 = 0.1 * ganita_f64_cos_cr(f64_from(i) * turn);
+            tawami_move(&w, cloth + 13 * j + i, x, y, 0.05 * f64_from(j));
+        }
+    }
+    tawami_to_katachi(&w, cloth, &m, "cloth", red(&m), link, 0.004);
+    var off: f64 = 0.0;
+    for (var i = 0; i < 104; i = i + 1) {
+        var h: f64 = 0.002;
+        if (i >= 52) { h = -h; }
+        var k = i % 13;
+        var way: f64 = f64_from(k) * turn;
+        if (k == 0) { way = 0.5 * turn; }
+        if (k == 12) { way = 11.5 * turn; }
+        var v: *f64 = _katachi_vertex_at(&m, i);
+        off = worse(off, v[0] - 0.1 * ganita_f64_sin_cr(f64_from(k) * turn) - h * ganita_f64_sin_cr(way));
+        off = worse(off, v[1] - 0.1 * ganita_f64_cos_cr(f64_from(k) * turn) - h * ganita_f64_cos_cr(way));
+        off = worse(off, v[2] - 0.05 * f64_from(i % 52 / 13));
+    }
+    told("from straight out and in, m", off);
+    assert(off < 0.000000000000001, "each layer is where symmetry puts it");
+    var c: f64 = ganita_f64_cos_cr(0.5 * turn);
+    var right: f64 = 0.15 * 0.004 * link * (10.0 * c + 2.0 * 0.5 * (1.0 + c));
+    told("volume, over the formula", volume_of(&m) / right);
+    assert(f64_abs(volume_of(&m) / right - 1.0) < 0.000000000001, "with the volume of the formula");
+    off = 0.0;
+    for (var i = 0; i < 2 * 12 * 3; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            var e: *KatachiCorner = corner_of(&m, i, k);
+            off = worse(off, e.u - f64_from(e.vertex % 13));
+            off = worse(off, e.v * link - 0.05 * f64_from(e.vertex / 13));
+        }
+    }
+    told("texture, from one width for each link", off);
+    assert(off < 0.00000000000001, "the texture bends with it, one width for each link");
+    assert_eq(mistakes(&m), 0, "and katachi finds nothing wrong");
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Two meshes at a right angle, of which the one has a corner of 90 degrees where the other has 45. The point between
+# them looks along 2·(0, 1, 0) + (1, 0, 0). The two triangles there are equally large, so weights by area would say
+# (1, 1, 0).
+fn test_weights() {
+    test_group("where a point looks");
+    var w: TawamiWorld;
+    var m: KatachiMesh;
+    var cloth = aslant(&w, 2, 1, 2.0, 1.0);
+    tawami_move(&w, cloth, -1.0, 0.0, 0.0);
+    tawami_move(&w, cloth + 1, 0.0, 0.0, 0.0);
+    tawami_move(&w, cloth + 2, 0.0, -1.0, 1.0);
+    tawami_move(&w, cloth + 3, -1.0, 0.0, 1.0);
+    tawami_move(&w, cloth + 4, 0.0, 0.0, 1.0);
+    tawami_move(&w, cloth + 5, 0.0, -1.0, 2.0);
+    tawami_to_katachi(&w, cloth, &m, "cloth", red(&m), 1.0, 0.02);
+    var v: *f64 = _katachi_vertex_at(&m, 1);
+    told("x", v[0]);
+    told("  over 0.01 / √5", v[0] * f64_sqrt(5.0) / 0.01);
+    assert(f64_abs(v[0] - 0.01 / f64_sqrt(5.0)) < 0.00000000000000001, "one part to the side");
+    assert(f64_abs(v[1] - 0.02 / f64_sqrt(5.0)) < 0.00000000000000001, "for two parts up");
+    assert_eq(mistakes(&m), 0, "and katachi finds nothing wrong");
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Asks for a part and expects none, and that the world says `why` and the model isn't written. The cloth is at `cloth`.
+fn refused(w: *TawamiWorld, cloth, size: f64, thick: f64, why, what: cstring) {
+    var m: KatachiMesh;
+    var paint = red(&m);
+    var part = tawami_to_katachi(w, cloth, &m, "cloth", paint, size, thick);
+    var stopped = katachi_error(&m) == KATACHI_ERR_PART && katachi_parts(&m) == 0;
+    assert(part == 0 && tawami_error(w) == why && stopped == 1, what);
+    w.error = TAWAMI_ERR_NONE;                       # for the next one
+    katachi_drop(&m);
+    return 0;
+}
+
+# What can't be a part, and that neither the world nor the model goes on as if nothing had happened.
+fn test_refused() {
+    test_group("what is refused");
+    var w: TawamiWorld;
+    var m: KatachiMesh;
+    var none: f64 = 0x7FF8000000000000;
+    var cloth = aslant(&w, 4, 1, 0.04, 0.01);
+    refused(&w, cloth + 1, 1.0, 0.0, TAWAMI_ERR_CLOTH, "a point that begins no cloth");
+    refused(&w, -1, 1.0, 0.0, TAWAMI_ERR_CLOTH, "and none at all");
+    refused(&w, cloth, 0.0, 0.0, TAWAMI_ERR_LAYER, "a texture without a width");
+    refused(&w, cloth, none, 0.0, TAWAMI_ERR_LAYER, "or one that is no number");
+    refused(&w, cloth, 1.0, -0.001, TAWAMI_ERR_LAYER, "a thickness below zero");
+    refused(&w, cloth, 1.0, none, TAWAMI_ERR_LAYER, "or that is no number");
+    refused(&w, cloth, 1.0, 0.0000001, TAWAMI_ERR_LAYER, "or that a file can't tell from nothing");
+    w.error = TAWAMI_ERR_LOST;
+    refused(&w, cloth, 1.0, 0.001, TAWAMI_ERR_LOST, "a cloth of a world in which something went wrong");
+    # A right angle in the middle: with 5 cm the links beside it turn around.
+    for (var j = 0; j < 2; j = j + 1) {
+        for (var i = 0; i < 5; i = i + 1) {
+            var x: f64 = 0.0;
+            var y: f64 = 0.0;
+            if (i < 2) { x = 0.01 * f64_from(i - 2); }
+            if (i > 2) { y = 0.01 * f64_from(2 - i); }
+            tawami_move(&w, cloth + 5 * j + i, x, y, 0.01 * f64_from(j));
+        }
+    }
+    refused(&w, cloth, 1.0, 0.05, TAWAMI_ERR_FOLD, "a thickness that its fold is too tight for");
+    var part = tawami_to_katachi(&w, cloth, &m, "cloth", red(&m), 1.0, 0.004);
+    assert(part == 1 && mistakes(&m) == 0, "while a smaller one is fine");
+    # The model refuses.
+    assert_eq(tawami_to_katachi(&w, cloth, &m, "again", 2, 1.0, 0.0), 0, "a material that isn't there");
+    assert_eq(katachi_error(&m), KATACHI_ERR_MATERIAL, "which the model says");
+    assert_eq(tawami_to_katachi(&w, cloth, &m, "again", 1, 1.0, 0.0), 0, "nothing after a mistake in the model");
+    assert(tawami_error(&w) == TAWAMI_ERR_NONE && katachi_parts(&m) == 1, "while the world is well");
+    katachi_drop(&m);
+    assert_eq(tawami_to_katachi(&w, cloth, &m, "", red(&m), 1.0, 0.0), 0, "a part without a name");
+    assert_eq(katachi_error(&m), KATACHI_ERR_NAME, "which the model says, too");
+    katachi_drop(&m);
+    # Folded shut: the two halves of its length lie on each other.
+    for (var j = 0; j < 2; j = j + 1) {
+        for (var i = 0; i < 5; i = i + 1) {
+            var x: f64 = 0.01 * f64_from(i);
+            if (i > 2) { x = 0.01 * f64_from(4 - i); }
+            tawami_move(&w, cloth + 5 * j + i, x, 0.0, 0.01 * f64_from(j));
+        }
+    }
+    refused(&w, cloth, 1.0, 0.001, TAWAMI_ERR_FOLD, "a thickness in a fold that is shut");
+    part = tawami_to_katachi(&w, cloth, &m, "cloth", red(&m), 1.0, 0.0);
+    assert(part == 1 && mistakes(&m) == 0, "while a single layer is fine there");
+    katachi_drop(&m);
+    # Two points in one place.
+    var p: f64[3];
+    tawami_where(&w, cloth, &p);
+    tawami_move(&w, cloth + 1, p[0], p[1], p[2]);
+    refused(&w, cloth, 1.0, 0.0, TAWAMI_ERR_FOLD, "a triangle without an area");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Two cloths and a rope in one world, one cloth on a table with sharp corners and one on a ball, at rest. A layer of
+# twice what the cloth keeps away lies on them and isn't in them anywhere, and a single one keeps its distance.
+fn test_worn() {
+    test_group("cloths that lie on something");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var f: TawamiFabric;
+    cotton(&f);
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    set(&a, 0.0, -0.06, 0.0);
+    set(&b, 0.06, 0.0, 0.3 * 0.06);
+    set(&c, 0.0, 0.06, 0.0);
+    tawami_box(&w, &a, &b, &c, 0.06, 0.4);
+    set(&a, 0.5, -0.07, 0.0);
+    tawami_ball(&w, &a, 0.07, 0.4);
+    set(&a, 0.18, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.18);
+    set(&c, -0.1, 0.01, -0.09);
+    var one = tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
+    set(&a, 0.2, 0.3, 0.0);
+    set(&c, 0.3, 0.3, 0.0);
+    var rope = tawami_rope(&w, &a, &c, 4, 0.01, 1000.0);
+    tawami_hold(&w, rope);
+    set(&a, 0.18, 0.0, 0.0);
+    set(&c, 0.4, 0.01, -0.09);
+    var two = tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
+    tawami_thick(&w, 0, tawami_points(&w), 0.001);
+    for (var i = 0; i < 40; i = i + 1) { tawami_frame(&w); }
+    tawami_settle(&w, 3.0);
+    var thick: f64 = 0.002;
+    var keep: f64 = 0.0;
+    for (var k = 0; k < 2; k = k + 1) {
+        var m: KatachiMesh;
+        var paint = red(&m);
+        tawami_to_katachi(&w, one, &m, "one", paint, 0.05, thick);
+        var part = tawami_to_katachi(&w, two, &m, "two", paint, 0.05, thick);
+        assert_eq(part, 2, "both are in the model");
+        var deep: f64 = deepest_part(&w, &m, 16, keep);
+        told("nearer than it should be, m", deep);
+        assert(deep < 0.000001, "nowhere nearer than it should be, by a thousandth of a millimetre");
+        assert_eq(mistakes(&m), 0, "katachi finds nothing wrong");
+        var sum = file_of(&m);
+        told("  its file, in one number", f64_from(sum));
+        assert(sum > 0, "and writes it");
+        katachi_drop(&m);
+        thick = 0.0;
+        keep = 0.001;
+    }
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_single();
+    test_thick();
+    test_bent();
+    test_weights();
+    test_refused();
+    test_worn();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

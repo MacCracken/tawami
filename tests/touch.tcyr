@@ -267,81 +267,6 @@ fn test_gaps() {
     return 0;
 }
 
-# What rests on bodies: the forces that nothing holds are gone, and what presses on the bodies is the weight.
-fn rests(w: *TawamiWorld, weight: f64) {
-    var f: f64[3];
-    var sum: f64[3];
-    set(&sum, 0.0, 0.0, 0.0);
-    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
-        tawami_pressure(w, i, &f);
-        for (var c = 0; c < 3; c = c + 1) { sum[c] = sum[c] + f[c]; }
-    }
-    told("  force that nothing holds, N", tawami_unrest(w));
-    told("  presses on the bodies, N", -sum[1]);
-    told("  and sideways, N", f64_sqrt(sum[0] * sum[0] + sum[2] * sum[2]));
-    assert(tawami_unrest(w) < 0.00001, "nothing pulls that isn't held");
-    assert(f64_abs(-sum[1] / weight - 1.0) < 0.0000001, "the bodies carry the weight");
-    assert(f64_abs(sum[0]) + f64_abs(sum[2]) < 0.0000001 * weight, "and nothing sideways");
-    return 0;
-}
-
-# A chain over a smooth bar, a cloth over a ball, and a point in the corner between a slope and a wall.
-fn test_rest() {
-    test_group("at rest on bodies");
-    var w: TawamiWorld;
-    var a: f64[3];
-    var b: f64[3];
-    set(&a, 0.0, 0.0, -1.0);
-    set(&b, 0.0, 0.0, 1.0);
-    tawami_init(&w);
-    tawami_capsule(&w, &a, &b, 0.05, 0.3);
-    set(&a, -0.2, 0.06, 0.0);
-    set(&b, 0.22, 0.06, 0.0);
-    tawami_rope(&w, &a, &b, 42, 0.1, 100.0);
-    tawami_rate(&w, 60, 40);
-    tawami_settle(&w, 8.0);
-    told("a rope over a bar: its ends hang at, m", height(&w, 0));
-    told("  and, m", height(&w, 42));
-    rests(&w, 0.1 * 9.81);
-    tawami_drop(&w);
-    var f: TawamiFabric;
-    cotton(&f);
-    var c: f64[3];
-    tawami_init(&w);
-    set(&a, 0.0, 0.0, 0.0);
-    tawami_ball(&w, &a, 0.1, 0.4);
-    set(&c, -0.12, 0.103, -0.12);
-    set(&a, 0.24, 0.0, 0.0);
-    set(&b, 0.0, 0.0, 0.24);
-    tawami_rate(&w, 60, 40);
-    tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
-    tawami_thick(&w, 0, 49, 0.002);
-    tawami_settle(&w, 8.0);
-    told("a cloth on a ball: its corner hangs at, m", height(&w, 0));
-    rests(&w, 0.15 * 0.24 * 0.24 * 9.81);
-    told("  surface nearer to the ball than 2 mm by, m", deepest_cloth(&w, 0, 6, 6, 24, 0.002));
-    assert(deepest_cloth(&w, 0, 6, 6, 24, 0.002) < 0.00000001, "it keeps its distance");
-    assert(deepest_cloth(&w, 0, 6, 6, 24, 0.0021) > 0.00009, "and no more than that");
-    tawami_drop(&w);
-    # On the slope the point presses with N, on the wall with M: N·0.8 = m·g and M = N·0.6.
-    tawami_init(&w);
-    set(&a, 0.0, 0.0, 0.0);
-    set(&b, 0.6, 0.8, 0.0);
-    tawami_floor(&w, &a, &b, 0.0);
-    set(&a, 1.0, 0.0, 0.0);
-    set(&b, -1.0, 0.0, 0.0);
-    tawami_floor(&w, &a, &b, 0.0);
-    tawami_point(&w, 0.9, 0.0, 0.0, 1.0);
-    tawami_settle(&w, 8.0);
-    told("a point in a corner, height in m", height(&w, 0));
-    rests(&w, 9.81);
-    tawami_pressure(&w, 1, &a);
-    told("  presses on the wall, N", a[0]);
-    assert(f64_abs(a[0] - 9.81 * 0.75) < 0.0000001, "as statics says");
-    tawami_drop(&w);
-    return 0;
-}
-
 # Two slopes that meet in the line x = y = 0, each at `half` from upright.
 fn groove(w: *TawamiWorld, half: f64, rub: f64) {
     var o: f64[3];
@@ -503,7 +428,6 @@ fn main() {
     test_ball();
     test_rope();
     test_gaps();
-    test_rest();
     test_groove();
     test_fall();
     test_hard();

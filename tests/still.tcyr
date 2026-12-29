@@ -1,7 +1,10 @@
 # still.tcyr — the last calculation (tawami_rest), against formulas and the second calculation. They share no code:
 # that one has its own forces, takes their slopes by differences and solves a full system.
 
-include "src/model.cyr"
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/still.cyr"
 include "tests/tell.cyr"
 include "tests/newton.cyr"
 include "tests/shared.cyr"

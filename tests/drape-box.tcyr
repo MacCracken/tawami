@@ -1,0 +1,13 @@
+# drape-box.tcyr — a cloth that falls on a box with its corners (tests/drape.cyr).
+
+include "tests/drape.cyr"
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_surface(1);
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

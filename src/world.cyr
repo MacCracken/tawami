@@ -11,6 +11,7 @@
 struct TawamiWorld {
     place: TawamiBuf; was: TawamiBuf; speed: TawamiBuf; load: TawamiBuf; springs: TawamiBuf;
     bends: TawamiBuf; twists: TawamiBuf;
+    cloths: TawamiBuf;                               # src/cloth.cyr
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
@@ -38,6 +39,7 @@ fn _tawami_load(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(Ta
 fn _tawami_springs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, springs); }
 fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bends); }
 fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
+fn _tawami_cloths(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, cloths); }
 fn _tawami_bodies(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bodies); }
 fn _tawami_touches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, touches); }
 fn _tawami_patches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, patches); }
@@ -73,6 +75,7 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_springs(w));
     _tawami_buf_drop(_tawami_bends(w));
     _tawami_buf_drop(_tawami_twists(w));
+    _tawami_buf_drop(_tawami_cloths(w));
     _tawami_buf_drop(_tawami_bodies(w));
     _tawami_buf_drop(_tawami_touches(w));
     _tawami_buf_drop(_tawami_patches(w));

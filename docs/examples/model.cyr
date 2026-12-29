@@ -1,0 +1,85 @@
+# model.cyr — a small round table that wears a cloth, as a model: build/table.glb.
+#
+#     cyrius deps --features model
+#     cyrius build --features model docs/examples/model.cyr build/model && build/model
+#
+# In a project of your own, hisab 3.6.0 and katachi 0.1.0 are in `cyrius.cyml`, and `include "lib/tawami-model.cyr"`
+# takes the place of the line below.
+
+include "dist/tawami-model.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# Prints a name and a number.
+fn line(what: cstring, n) {
+    print(what, strlen(what));
+    fmt_int(n);
+    println("");
+    return 0;
+}
+
+# The cloth falls on a disc that is as large as the table's plate, and then both become parts of one model.
+fn main(): i64 {
+    alloc_init();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    var a: f64[3];
+    var b: f64[3];
+    var corner: f64[3];
+    set(&a, 0.0, 0.37, 0.0);                         # the plate is 3 cm thick, and its top is at 40 cm
+    set(&b, 0.0, 0.4, 0.0);
+    tawami_disc(&w, &a, &b, 0.15, 0.4);              # 15 cm to its edge; cloth on wood rubs with 0.4
+    var f: TawamiFabric;                             # no measured fabric: numbers in the range of a thin cotton
+    f.mass = 0.15;                                   # kg/m²
+    f.along = 1000.0;                                # N/m
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;                         # N·m
+    f.bend_across = 0.000005;
+    set(&corner, -0.2, 0.42, -0.2);
+    set(&a, 0.4, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.4);
+    var cloth = tawami_cloth(&w, &corner, &a, &b, 12, 12, &f);
+    tawami_thick(&w, cloth, 13 * 13, 0.0005);        # it keeps half its thickness away from bodies
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }       # it falls for a second
+    tawami_settle(&w, 2.0);
+
+    var m: KatachiMesh;
+    katachi_init(&m);
+    var wood = katachi_material(&m, "wood", 0x8A6A45, 0.0, 0.6);
+    var cotton = katachi_material(&m, "cotton", 0xB03A2E, 0.0, 0.9);
+    var plate = katachi_cylinder(&m, "plate", 0.15, 0.03, 48);
+    katachi_move(&m, plate, 0.0, 0.385, 0.0);
+    var leg = katachi_cylinder(&m, "leg", 0.02, 0.37, 24);
+    katachi_move(&m, leg, 0.0, 0.185, 0.0);
+    katachi_paint(&m, KATACHI_ALL, wood);
+    tawami_to_katachi(&w, cloth, &m, "cloth", cotton, 0.1, 0.001); # a texture 10 cm wide, a millimetre thick
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(tawami_error(&w)));
+        return 1;
+    }
+    var r: KatachiReport;
+    katachi_check(&m, &r);
+    line("mistakes in the model: ", katachi_problems(&r, KATACHI_ALL));
+    katachi_report_drop(&r);
+    var told: KatachiSummary;
+    if (katachi_save(&m, "build/table.glb", &told) != KATACHI_ERR_NONE) {
+        println(katachi_error_text(katachi_error(&m)));
+        return 1;
+    }
+    line("parts: ", told.parts);
+    line("triangles: ", told.triangles);
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

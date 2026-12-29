@@ -10,7 +10,7 @@ A game wants the solver and nothing else. A model wants katachi, and materials f
 ## Decision
 
 `dist/tawami.cyr` has the solver and depends only on the standard library. `dist/tawami-model.cyr` has all of that too, and adds the last calculation of
-[ADR 0010](0010-the-resting-place.md), and later the ways from and to katachi and dravya's materials. A program takes the one or the other.
+[ADR 0010](0010-the-resting-place.md), the way into a katachi model ([ADR 0016](0016-a-cloth-in-a-model.md)), and later the way from one and dravya's materials. A program takes the one or the other.
 
 ## Consequences
 

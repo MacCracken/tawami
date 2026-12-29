@@ -28,8 +28,8 @@ modules = [
     "src/enough.cyr",
 ]
 
-# The second bundle, for models (ADR 0007): all of the first, and the last calculation. A program takes the one or the
-# other.
+# The second bundle, for models (ADR 0007): all of the first, the last calculation, and the way into a katachi model. A
+# program takes the one or the other.
 [lib.model]
 modules = [
     "src/error.cyr",
@@ -47,10 +47,24 @@ modules = [
     "src/order.cyr",
     "src/factor.cyr",
     "src/still.cyr",
+    "src/katachi.cyr",
 ]
 
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist"]
+
+# For the second bundle only (src/katachi.cyr): katachi 0.1.0, which brings hisab 3.6.0. It is resolved when the feature
+# asks, so a game never gets it. lib/ holds both, so that the suites need no flag. A program that calls tawami_to_katachi
+# lists hisab and katachi itself (ADR 0016).
+[deps.katachi]
+git = "https://github.com/MacCracken/katachi.git"
+tag = "0.1.0"
+modules = ["dist/katachi.cyr"]
+optional = true
+
+[features]
+default = []
+model = ["katachi"]
 
 [test]
 stdlib = ["assert", "bench", "float_text"]

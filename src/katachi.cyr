@@ -1,0 +1,253 @@
+# katachi.cyr — a cloth becomes a part of a katachi model, as a single layer or with a thickness.
+#
+# The part has the triangles that touch bodies in the world (src/cloth.cyr). A thick cloth has two layers of them, half
+# the thickness to either side, and a rim around them. No place of a layer is further from the cloth than its points
+# are, so a layer stays out of every body whose distance the cloth keeps (tawami_thick, ADR 0016).
+#
+# The front is where u goes to the right and v down, as katachi has it: with `side` to the right and `down` towards the
+# one who looks, a cloth on a table has its front above.
+#
+# A program that calls this has hisab and katachi in front of it. `m` is a *KatachiMesh; no type here says so, because
+# then the second bundle wouldn't compile without katachi, and tawami_rest needs none (ADR 0016).
+
+# Notes that there is no part to be had: in the world why, and in the model so that it isn't written without its cloth.
+# Returns 0.
+fn _tawami_no_part(w: *TawamiWorld, m, code): i64 {
+    _tawami_fail(w, code);
+    katachi_move(m, 0, 0.0, 0.0, 0.0);               # katachi's own way to say so: "there is no such part"
+    return 0;
+}
+
+# The corners of triangle `k`, 0 or 1, in mesh `i` of row `j`, counter-clockwise from the front, as numbers in the
+# cloth.
+fn _tawami_front(c: *TawamiCloth, i, j, k, out: *i64): i64 {
+    var p = j * (c.m + 1) + i;
+    var q = p + c.m + 1;                             # the point below it
+    out[0] = p;
+    out[1] = q;
+    out[2] = p + 1;
+    if ((i + j) % 2 == 0) {
+        if (k == 0) { out[1] = q + 1; } else { out[2] = q + 1; }
+    } elif (k == 1) {
+        out[0] = p + 1;
+        out[2] = q + 1;
+    }
+    return 0;
+}
+
+# The three sides of a triangle whose corners are the f64s at p, q and r, one after the other into the nine at
+# `sides`, and its normal, as long as twice its area, into the three at `n`. That area, or 0.0 when it is nothing
+# beside its sides: katachi has the same measure for a face without area.
+fn _tawami_sides(p: *f64, q: *f64, r: *f64, sides: *f64, n: *f64): f64 {
+    var ab: f64 = 0.0;
+    var ac: f64 = 0.0;
+    for (var i = 0; i < 3; i = i + 1) {
+        sides[i] = q[i] - p[i];
+        sides[3 + i] = r[i] - q[i];
+        sides[6 + i] = p[i] - r[i];
+        ab = ab + sides[i] * sides[i];
+        ac = ac + sides[6 + i] * sides[6 + i];
+    }
+    n[0] = sides[1] * sides[5] - sides[2] * sides[4];
+    n[1] = sides[2] * sides[3] - sides[0] * sides[5];
+    n[2] = sides[0] * sides[4] - sides[1] * sides[3];
+    var twice: f64 = f64_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (twice > 0.000000000001 * _tawami_more(ab, ac)) { return twice; }
+    return 0.0;
+}
+
+# Where the cloth looks at each of its points, 3 f64s each at `to`, which are 0: the normals of the triangles there,
+# each weighted by its angle (Thürmer, Wüthrich 1998), as katachi does it for light. So it doesn't matter which way a
+# mesh is cut. 1, or 0 when a triangle has no area, or when a point lies in a fold that is shut.
+fn _tawami_looks(w: *TawamiWorld, c: *TawamiCloth, to: *f64): i64 {
+    var ids: i64[3];
+    var sides: f64[9];
+    var n: f64[3];
+    var places: *TawamiBuf = _tawami_place(w);
+    for (var t = 0; t < 2 * c.m * c.n; t = t + 1) {
+        _tawami_front(c, (t / 2) % c.m, t / 2 / c.m, t % 2, &ids);
+        var twice: f64 = _tawami_sides(_tawami_row(places, c.first + ids[0]), _tawami_row(places, c.first + ids[1]),
+          _tawami_row(places, c.first + ids[2]), &sides, &n);
+        if (twice == 0.0) { return 0; }
+        for (var k = 0; k < 3; k = k + 1) {
+            var out = 3 * k;                         # the side that leaves this corner, and the one that comes in
+            var back = 3 * ((k + 2) % 3);
+            var dot: f64 = 0.0;
+            for (var i = 0; i < 3; i = i + 1) { dot = dot + sides[out + i] * sides[back + i]; }
+            var angle: f64 = ganita_f64_atan2_cr(twice, -dot);
+            for (var i = 0; i < 3; i = i + 1) {
+                to[3 * ids[k] + i] = to[3 * ids[k] + i] + angle * n[i] / twice;
+            }
+        }
+    }
+    for (var p = 0; p < (c.m + 1) * (c.n + 1); p = p + 1) {
+        var size: f64 = f64_sqrt(to[3 * p] * to[3 * p] + to[3 * p + 1] * to[3 * p + 1] + to[3 * p + 2] * to[3 * p + 2]);
+        if (!(size > 0.000000001)) { return 0; }
+        for (var i = 0; i < 3; i = i + 1) { to[3 * p + i] = to[3 * p + i] / size; }
+    }
+    return 1;
+}
+
+# Place `p` of the cloth in the layer that is `far` metres in front of it, into the three f64s at `out`.
+fn _tawami_layer_at(w: *TawamiWorld, c: *TawamiCloth, looks: *f64, p, far: f64, out: *f64): i64 {
+    var a: *f64 = _tawami_row(_tawami_place(w), c.first + p);
+    for (var i = 0; i < 3; i = i + 1) { out[i] = a[i] + far * looks[3 * p + i]; }
+    return 0;
+}
+
+# 1 when every triangle of the layer that is `far` metres in front of the cloth looks to the side its own triangle
+# looks to. In a fold that is tighter than the layer is far away, one doesn't.
+fn _tawami_layer_ok(w: *TawamiWorld, c: *TawamiCloth, looks: *f64, far: f64): i64 {
+    var ids: i64[3];
+    var sides: f64[9];
+    var n: f64[3];
+    var there: f64[3];
+    var a: f64[9];
+    var places: *TawamiBuf = _tawami_place(w);
+    for (var t = 0; t < 2 * c.m * c.n; t = t + 1) {
+        _tawami_front(c, (t / 2) % c.m, t / 2 / c.m, t % 2, &ids);
+        _tawami_sides(_tawami_row(places, c.first + ids[0]), _tawami_row(places, c.first + ids[1]),
+          _tawami_row(places, c.first + ids[2]), &sides, &n);
+        for (var k = 0; k < 3; k = k + 1) { _tawami_layer_at(w, c, looks, ids[k], far, &a + 24 * k); }
+        if (_tawami_sides(&a, &a + 24, &a + 48, &sides, &there) == 0.0) { return 0; }
+        if (!(n[0] * there[0] + n[1] * there[1] + n[2] * there[2] > 0.0)) { return 0; }
+    }
+    return 1;
+}
+
+# Adds a triangle to the part of `m` that is being made: vertices a, b and c, at the places in the texture that are at
+# `uv`, two f64s each.
+fn _tawami_triangle(m, a, b, c, uv: *f64): i64 {
+    var ids: i64[3];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    katachi_face(m, &ids, 3);
+    for (var k = 0; k < 3; k = k + 1) { katachi_uv(m, k, uv[2 * k], uv[2 * k + 1]); }
+    return 0;
+}
+
+# Where point `i` of row `j` lies in the texture, into the two f64s at `out`.
+fn _tawami_woven(c: *TawamiCloth, i, j, size: f64, out: *f64): i64 {
+    out[0] = c.long * (f64_from(i) / f64_from(c.m)) / size;
+    out[1] = c.deep * (f64_from(j) / f64_from(c.n)) / size;
+    return 0;
+}
+
+# The rim between the two layers, around the cloth as seen from the front: down its left side, and so on. The light
+# breaks at its edges and at the four corners. Its texture is the cloth's border, folded back into it, so that a print
+# ends where the cloth does.
+fn _tawami_rim(m, c: *TawamiCloth, size: f64, thick: f64): i64 {
+    var row = c.m + 1;
+    var back = row * (c.n + 1);
+    var i = 0;
+    var j = 0;
+    for (var way = 0; way < 4; way = way + 1) {
+        var x = (way % 2) * (2 - way);               # 0, 1, 0, -1: the step along this side
+        var y = ((way + 1) % 2) * (1 - way);         # 1, 0, -1, 0
+        var links = c.n;
+        if (x != 0) { links = c.m; }
+        for (var k = 0; k < links; k = k + 1) {
+            var a = j * row + i;
+            var b = a + y * row + x;
+            var p: f64[2];
+            var q: f64[2];
+            _tawami_woven(c, i, j, size, &p);
+            _tawami_woven(c, i + x, j + y, size, &q);
+            var over: f64 = f64_from(y) * thick / size;         # the way inward, which is to the left
+            var down: f64 = f64_from(-x) * thick / size;
+            var uv: f64[6];
+            uv[0] = q[0];
+            uv[1] = q[1];
+            uv[2] = p[0];
+            uv[3] = p[1];
+            uv[4] = p[0] + over;
+            uv[5] = p[1] + down;
+            _tawami_triangle(m, b, a, a + back, &uv);
+            katachi_sharp(m, 0);
+            if (k == 0) { katachi_sharp(m, 1); }
+            uv[2] = uv[4];
+            uv[3] = uv[5];
+            uv[4] = q[0] + over;
+            uv[5] = q[1] + down;
+            _tawami_triangle(m, b, a + back, b + back, &uv);
+            katachi_sharp(m, 1);
+            i = i + x;
+            j = j + y;
+        }
+    }
+    return 0;
+}
+
+# Makes a part of model `m` from the cloth that tawami_cloth returned as `cloth`, as it lies now: the part's number, or
+# 0. It is called `name` and has the material `material`.
+# - size: how many metres of the cloth are one width of the texture, as in katachi_uv_box. u runs along the cloth's
+#   `side` and v along its `down`, by the threads, so a weave or a print bends and stretches with it. The cloth's first
+#   point is at (0, 0). katachi_uv_fit gives it one whole picture instead.
+# - thick: how thick it is, in metres, from a micrometre on: two layers, half of it to either side of the points, and a
+#   rim. Twice what tawami_thick got lets it lie on things exactly. Or 0.0 for a single layer, whose material then
+#   becomes two-sided (katachi_two_sided), as both sides can be seen.
+# When it can't be made, the world says why (tawami_error), and the model has an error too, so that it isn't written
+# without its cloth.
+fn tawami_to_katachi(w: *TawamiWorld, cloth, m, name: cstring, material, size: f64, thick: f64): i64 {
+    if (katachi_error(m) != 0) { return 0; }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_no_part(w, m, w.error); }
+    var c: *TawamiCloth = _tawami_cloth_of(w, cloth);
+    if (c == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_CLOTH); }
+    var far: f64 = f64_from(_TAWAMI_FAR);
+    if (!(size >= 0.000001 && size <= far) || !(thick == 0.0 || (thick >= 0.000001 && thick <= far))) {
+        return _tawami_no_part(w, m, TAWAMI_ERR_LAYER);
+    }
+    if (material < 1 || material > katachi_materials(m)) {
+        katachi_two_sided(m, material);              # which says that there is no such material
+        return 0;
+    }
+    var points = (c.m + 1) * (c.n + 1);
+    var looks: *f64 = _tawami_f64s(fl_alloc(24 * points));
+    if (looks == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_MEMORY); }
+    memset(looks, 0, 24 * points);
+    var half: f64 = 0.5 * thick;
+    var layers = 1;
+    if (thick > 0.0) { layers = 2; }
+    var ok = 1;
+    if (layers == 2) { ok = _tawami_looks(w, c, looks); }       # one layer lies in the points themselves
+    for (var k = 0; k < layers && ok == 1; k = k + 1) {
+        ok = _tawami_layer_ok(w, c, looks, half);
+        half = -half;
+    }
+    half = 0.5 * thick;
+    var part = 0;
+    if (ok == 1) { part = katachi_part(m, name); }
+    if (part > 0) {
+        for (var k = 0; k < layers; k = k + 1) {
+            for (var p = 0; p < points; p = p + 1) {
+                var at: f64[3];
+                _tawami_layer_at(w, c, looks, p, half, &at);
+                katachi_vertex(m, at[0], at[1], at[2]);
+            }
+            half = -half;
+        }
+        for (var t = 0; t < 2 * layers * c.m * c.n; t = t + 1) {
+            var mesh = t / 2 % (c.m * c.n);
+            var ids: i64[3];
+            var uv: f64[6];
+            _tawami_front(c, mesh % c.m, mesh / c.m, t % 2, &ids);
+            if (t >= 2 * c.m * c.n) {                # the back goes around the other way
+                var other = ids[1];
+                ids[1] = ids[2];
+                ids[2] = other;
+            }
+            for (var k = 0; k < 3; k = k + 1) {
+                _tawami_woven(c, ids[k] % (c.m + 1), ids[k] / (c.m + 1), size, &uv + 16 * k);
+                if (t >= 2 * c.m * c.n) { ids[k] = ids[k] + points; }
+            }
+            _tawami_triangle(m, ids[0], ids[1], ids[2], &uv);
+        }
+        if (layers == 2) { _tawami_rim(m, c, size, thick); } else { katachi_two_sided(m, material); }
+        katachi_paint(m, part, material);
+    }
+    fl_free(looks);
+    if (ok == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_FOLD); }
+    if (katachi_error(m) != 0) { return 0; }
+    return part;
+}

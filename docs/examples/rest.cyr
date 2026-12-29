@@ -1,6 +1,6 @@
 # rest.cyr — for a model: a cotton cloth of 60 cm that hangs in wrinkles from two corners, at its exact resting place.
 #
-#     cyrius build docs/examples/rest.cyr build/rest && build/rest
+#     cyrius build --features model docs/examples/rest.cyr build/rest && build/rest
 #
 # In a program of your own, `include "lib/tawami-model.cyr"` takes the place of the line below.
 

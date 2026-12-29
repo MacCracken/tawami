@@ -16,6 +16,7 @@ The methods that tawami's code will follow. A function names its source in its c
 | Bending, tried and not used | Bergou, Wardetzky, Harmon, Zorin and Grinspun, *A Quadratic Bending Model for Inextensible Surfaces*, SGP 2006 ([note 005](architecture/005-the-usual-rules-of-bending.md)) | 1.2 |
 | Rubbing | Coulomb's law. A rope around a bar: Euler, *Remarques sur l'effet du frottement dans l'équilibre*, Memoirs of the Berlin Academy, 1769: e^(rub·angle), for a rope made of links in the form that statics gives for each of its corners (`tests/touch.tcyr`) | 1.4 |
 | Contact | the plane at the nearest place, as for any two convex bodies; ours in its use here ([ADR 0014](adr/0014-contact-is-a-plane.md)) | 1.4 |
+| Where a point of a cloth looks | Thürmer and Wüthrich, *Computing Vertex Normals from Polygonal Facets*, Journal of Graphics Tools 3(1), 1998, as in katachi | 1.6 |
 | Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 | 2.1 |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |
 | Bending of a fabric, measured | ASTM D1388, the cantilever test | 3.2 |

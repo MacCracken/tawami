@@ -1,5 +1,10 @@
-# tawami.bcyr — how long a frame of 20 small steps takes: `cyrius bench tests`.
+# tawami.bcyr — how long a frame of 20 small steps takes, the last calculation, and a model: `cyrius bench tests`.
 
+include "lib/sort.cyr"
+include "lib/args.cyr"
+include "lib/float_text.cyr"
+include "lib/hisab.cyr"
+include "lib/katachi.cyr"
 include "src/model.cyr"
 
 # A cotton cloth of 90 cm with side × side points, hung up at two corners.
@@ -58,6 +63,31 @@ fn resting(name: cstring, w: *TawamiWorld) {
     return 0;
 }
 
+# Times how the cloth of `w` becomes a part with a thickness, and how katachi writes that, under two names.
+fn modelling(w: *TawamiWorld) {
+    var made = bench_new("model/cloth_32x32_with_a_thickness");
+    var written = bench_new("model/katachi_writes_it");
+    for (var turn = 0; turn < 20; turn = turn + 1) {
+        var m: KatachiMesh;
+        katachi_init(&m);
+        var red = katachi_material(&m, "red", 0xB03A2E, 0.0, 0.9);
+        bench_batch_start(made);
+        var part = tawami_to_katachi(w, 0, &m, "cloth", red, 0.1, 0.001);
+        bench_batch_stop(made, 1);
+        var b: KatachiBuf;
+        katachi_buf_init(&b);
+        bench_batch_start(written);
+        var bad = katachi_glb(&m, &b, 0);
+        bench_batch_stop(written, 1);
+        if (part != 1 || bad != KATACHI_ERR_NONE) { println("  no model"); }
+        katachi_buf_drop(&b);
+        katachi_drop(&m);
+    }
+    bench_report(made);
+    bench_report(written);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -77,6 +107,7 @@ fn main(): i64 {
     tawami_move(&w, 31, 0.66, 0.0, 0.0);
     tawami_settle(&w, 4.0);
     resting("rest/cloth_32x32_in_wrinkles", &w);
+    modelling(&w);
     tawami_drop(&w);
     var a: f64[3];
     var b: f64[3];

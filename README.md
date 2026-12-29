@@ -6,9 +6,10 @@ stretch, dent and tear: cloth and rope first, then rubber and other soft solids,
 > **Status: on the way to 0.1.0.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, and come to rest where statics says they should
 > ([roadmap](docs/development/roadmap.md)). A cloth still falls through itself. Nothing is released, and names may change.
 
-![A red cloth on a stool, from six sides](docs/images/stool-cloth.png)
+![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
-*A cloth of 90 cm and 162 g that fell on a stool. The seat carries 1.58922 N, which is its weight, and nothing of the seat pokes through, though the cloth has a point only every 2 cm.*
+*A cloth of 90 cm and 162 g that fell on a stool, as a [katachi](https://github.com/MacCracken/katachi) model. The seat carries 1.58922 N, which is its weight, and nothing of the seat pokes through, though the cloth has a point only every
+2 cm. The checks run along its threads.*
 
 ![A blue cloth that hangs from two corners, from six sides](docs/images/hung-cloth.png)
 
@@ -28,7 +29,7 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)).
 
 ## What it promises
 
@@ -50,7 +51,8 @@ cloth on a round table.
 
 ## Two bundles
 
-A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that and `tawami_rest`, and later the way to katachi. Neither needs another library today.
+A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that, `tawami_rest`, and `tawami_to_katachi`. Neither needs another library, but for that last call: a program that makes it lists hisab
+and katachi, too.
 
 ## Documents
 

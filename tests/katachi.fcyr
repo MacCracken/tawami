@@ -1,0 +1,120 @@
+# katachi.fcyr — random cloths, crumpled and thrown at bodies, that become parts of a model: katachi finds nothing wrong
+# with any of them, and none is nearer to a body than the cloth is. Or they are refused, and both sides know it.
+
+include "lib/sort.cyr"
+include "lib/args.cyr"
+include "lib/float_text.cyr"
+include "lib/hisab.cyr"
+include "lib/katachi.cyr"
+include "src/model.cyr"
+include "tests/random.cyr"
+include "tests/surface.cyr"
+include "tests/part.cyr"
+
+# How many were made and how many refused, and how many triangles they had.
+var made = 0;
+var refused = 0;
+var triangles = 0;
+
+# Asks for one cloth of a world as a part, `thick` metres thick, and looks at the answer. `deep` is how much nearer than
+# they should be the threads and faces of the world are to a body, and `keep` how far that is.
+fn ask(w: *TawamiWorld, c: *TawamiCloth, thick: f64, deep: f64, keep: f64, turn) {
+    var m: KatachiMesh;
+    katachi_init(&m);
+    var paint = katachi_material(&m, "red", 0xB03A2E, 0.0, 0.9);
+    var part = tawami_to_katachi(w, c.first, &m, "cloth", paint, 0.01 + f64_abs(part()), thick);
+    if (part == 0) {
+        var why = tawami_error(w);
+        if (why != TAWAMI_ERR_FOLD && why != TAWAMI_ERR_LOST) { broken("a wrong reason", turn); }
+        if (katachi_error(&m) != KATACHI_ERR_PART || katachi_parts(&m) != 0) { broken("a model went on", turn); }
+        if (why == TAWAMI_ERR_FOLD) { w.error = TAWAMI_ERR_NONE; }
+        refused = refused + 1;
+        katachi_drop(&m);
+        return 0;
+    }
+    if (mistakes(&m) != 0) { broken("katachi finds a mistake", turn); }
+    if (file_of(&m) < 0) { broken("katachi can't write it", turn); }
+    if (thick > 0.0 && !(volume_of(&m) > 0.0)) { broken("a thick cloth without a volume", turn); }
+    # A place of a layer is at most half the thickness from its place in the cloth.
+    if (0.5 * thick <= keep && deepest_part(w, &m, 8, keep - 0.5 * thick) > deep + 0.000000000001) {
+        broken("a layer is nearer to a body than its cloth", turn);
+    }
+    made = made + 1;
+    triangles = triangles + katachi_faces(&m);
+    katachi_drop(&m);
+    return 0;
+}
+
+# 400 random worlds after up to half a second, each cloth in them with four thicknesses: none, twice what it keeps
+# away, up to a centimetre, and up to a metre, which is more than most folds take.
+fn worlds() {
+    for (var turn = 0; turn < 400; turn = turn + 1) {
+        var w: TawamiWorld;
+        if (random_things(&w) != TAWAMI_ERR_NONE) { broken("a rope or a cloth was refused", turn); }
+        if (random_bodies(&w) != TAWAMI_ERR_NONE) { broken("a body was refused", turn); }
+        for (var i = below(30); i > 0; i = i - 1) { tawami_frame(&w); }
+        var b: *TawamiBuf = _tawami_cloths(&w);
+        var q: *f64 = _tawami_row(_tawami_was(&w), 0);
+        var keep: f64 = q[3];
+        var deep: f64 = deepest_patch(&w, 8);
+        for (var i = 0; i < b.len; i = i + 1) {
+            var c: *TawamiCloth = _tawami_as_cloths(b.ptr);
+            c = c + i;
+            ask(&w, c, 0.0, deep, keep, turn);
+            ask(&w, c, 2.0 * keep, deep, keep, turn);
+            ask(&w, c, 0.000001 + 0.01 * f64_abs(part()), deep, keep, turn);
+            ask(&w, c, 0.001 + f64_abs(part()), deep, keep, turn);
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# 2,000 calls with odd numbers: a part comes back exactly when neither side has an error.
+fn calls() {
+    for (var turn = 0; turn < 2000; turn = turn + 1) {
+        var w: TawamiWorld;
+        var m: KatachiMesh;
+        random_things(&w);
+        katachi_init(&m);
+        for (var i = below(2); i > 0; i = i - 1) { katachi_material(&m, "red", 0xB03A2E, 0.0, 0.9); }
+        var size: f64 = 0.1;
+        var thick: f64 = 0.001;
+        if (below(3) == 0) { size = odd(); }
+        if (below(3) == 0) { thick = odd(); }
+        var name: cstring = "cloth";
+        if (below(6) == 0) { name = ""; }
+        var part = tawami_to_katachi(&w, below(3) - 1, &m, name, below(3), size, thick);
+        if ((part == 1) != (tawami_error(&w) == TAWAMI_ERR_NONE && katachi_error(&m) == KATACHI_ERR_NONE)) {
+            broken("a call that nobody answers for", turn);
+        }
+        if (part == 0 && katachi_error(&m) == KATACHI_ERR_NONE) { broken("a model without its cloth", turn); }
+        katachi_drop(&m);
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Prints a text and a number.
+fn say(what: cstring, n) {
+    var t: u8[32];
+    fmt_int_buf(n, &t);
+    print(what, strlen(what));
+    print(&t, strlen(&t));
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    worlds();
+    calls();
+    say("fuzz: 400 random worlds and 2000 odd calls; cloths that became a part: ", made);
+    say(", with triangles: ", triangles);
+    say("; refused for a fold: ", refused);
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
