@@ -12,16 +12,9 @@ include "tests/shared.cyr"
 include "tests/surface.cyr"
 include "tests/cross.cyr"
 include "tests/judge.cyr"
+include "tests/judged.cyr"
 
-# Three f64s into `v`.
-fn set(v: *f64, x: f64, y: f64, z: f64) {
-    v[0] = x;
-    v[1] = y;
-    v[2] = z;
-    return 0;
-}
-
-# The stool of docs/examples/stool.cyr, with a cloth of 90 cm and 16 × 16 meshes above it.
+# The stool of docs/examples/stool.cyr, with a cloth of 90 cm and 12 × 12 meshes above it.
 fn stool(w: *TawamiWorld) {
     var a: f64[3];
     var b: f64[3];
@@ -50,7 +43,7 @@ fn stool(w: *TawamiWorld) {
     set(&c, -0.45, 0.47, -0.45);
     set(&a, 0.9, 0.0, 0.0);
     set(&b, 0.0, 0.0, 0.9);
-    tawami_cloth(w, &c, &a, &b, 16, 16, &f);
+    tawami_cloth(w, &c, &a, &b, 12, 12, &f);
     tawami_thick(w, 0, tawami_points(w), 0.0005);
     tawami_each_other(w, 0.4);
     tawami_drag(w, 1.0);

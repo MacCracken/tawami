@@ -3,8 +3,8 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
-> **Status: on the way to 0.1.0.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, and come to rest where statics says they should
-> ([roadmap](docs/development/roadmap.md)), and don't go through each other. Nothing is released, and names may change.
+> **Status: 0.1.0, a cloth that is right.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Measured fabrics, wind and
+> speed come next, soft solids after that ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -18,6 +18,19 @@ stretch, dent and tear: cloth and rope first, then rubber and other soft solids,
 ![A blue cloth that hangs from two corners, from six sides](docs/images/hung-cloth.png)
 
 *A cloth of 90 cm and 122 g that hangs from two corners, 66 cm apart. 45 × 45 points, at rest within a ten-millionth of a newton. Drawn by katachi's viewer.*
+
+## In your project
+
+In `cyrius.cyml`, then `cyrius deps`:
+
+```toml
+[deps.tawami]
+git = "https://github.com/MacCracken/tawami.git"
+tag = "0.1.0"
+modules = ["dist/tawami.cyr"]           # or dist/tawami-model.cyr, see below
+```
+
+It needs cyrius 6.7.24 and nothing else. In the program: `include "lib/tawami.cyr"`.
 
 ## A chain between two hooks
 

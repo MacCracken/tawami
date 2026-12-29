@@ -3,11 +3,11 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-28
+**Last updated**: 2026-12-29
 
 ## Version
 
-`VERSION` says **0.1.0**, which is not released. It comes after M2 ([roadmap](roadmap.md)).
+**0.1.0**, 2026-12-29: M1 and M2 ([roadmap](roadmap.md)).
 
 ## Where it stands
 
@@ -27,7 +27,7 @@
   With contact, `tawami_rest` doesn't always get there: of 136 random cloths and ropes on a body 132 did, and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes one to two minutes for the stool's cloth of 45 × 45 points. When the world moves on
   after it, a cloth on a body creeps by some thousandths of a millimetre in half a second. Light, tight strings need more small steps than others once they have learned, and stiff, fine strips many more ([note 011](../architecture/011-a-known-force-can-build-up.md)). What moves more than 3 cm in a small step may dip into a body for a moment. Of 23 cloths on a body with 40 small steps in a frame, one still trembles by 16 thousandths of a millimetre in a second; 18 don't move at all
   ([note 010](../architecture/010-rubbing-needs-a-memory.md)). In a heap or a stack of many layers a few millinewtons are left, and it creeps by up to a tenth of a millimetre in a second; with 80 it is a few thousandths. Cloths that are sewn together by springs without a length push each other apart at the seam. In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
-- **Next is the release**.
+- **Next is 0.2.0**, real fabrics in real time. Its first phase is 3.1, and it waits for the maintainer's word.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); where the numbers of fabrics come from (P3), which can wait until 0.2.0; and whether `tawami_rest` should be in the first bundle too, as it needs
@@ -39,7 +39,7 @@
 
 ## Tests
 
-- 22 suites with 631 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 442 numbers, is the same on all of them to
+- 23 suites with 631 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 442 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -50,7 +50,7 @@
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, all of which are reached, and more than 2 that aren't would be an error
 - seven examples with the output they must print
-- `bash scripts/gates.sh` runs all of it in about two and a half minutes
+- `bash scripts/gates.sh` runs all of it in about two minutes
 
 ## Speed
 
@@ -73,4 +73,4 @@ The same cloth of 32 × 32 becomes a part of a model, with a thickness, in 3.2 m
 
 ## Users
 
-None yet. katachi is to be the first ([ADR 0008](../adr/0008-the-stool-first.md)).
+None yet. katachi is to be the first ([ADR 0008](../adr/0008-the-stool-first.md)): with 0.1.0 tagged, its stool can have the cloth of `docs/examples/stool.cyr`.

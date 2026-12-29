@@ -1,0 +1,22 @@
+# judged.cyr — what every suite about the resting place with contact asks of a world. tests/judge.cyr comes before it.
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# Judges what has just come to rest.
+fn judged(w: *TawamiWorld, left: f64, what: cstring) {
+    var v: Verdict;
+    judge(w, &v);
+    told(what, left);
+    told_verdict(&v);
+    assert(left >= 0.0 && left < 0.0000001, "no more than a ten-millionth of a newton is left");
+    assert(v.left < 0.0000001, "and the second calculation agrees");
+    assert(v.many > 0 && v.more < 0.00000001, "every contact pushes, and rubs within its limits");
+    assert(v.off < 0.00000001, "at its distance, to a hundredth of a micrometre");
+    return 0;
+}

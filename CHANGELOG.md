@@ -2,7 +2,9 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-29
+
+The first release: a cloth that is right. Cloth, rope and chains move, touch simple bodies and each other, and come to rest where statics says they should. A cloth at rest becomes a part of a katachi model.
 
 ### Added
 - The repository, from `cyrius init`, on cyrius 6.7.24.

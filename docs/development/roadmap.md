@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | M1 and M2 done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | released 2026-12-29 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -18,7 +18,7 @@ keeps priority over all of this.
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
-## 0.1.0 — A cloth that is right
+## 0.1.0 — A cloth that is right ✅
 
 *Done when* katachi's stool wears a cloth that doesn't pass through the seat or itself, and the tape, a hanging chain and a strip that bends rest where they
 should, within the stated mistakes.
@@ -45,7 +45,7 @@ should, within the stated mistakes.
       come out no worse ([note 012](../architecture/012-what-keeps-a-place-from-being-found.md)). Beyond the plan: how many small steps a tight string needs ([note 011](../architecture/011-a-known-force-can-build-up.md)).
 - [x] **2.3 The stool** (2026-12-28): `docs/examples/stool.cyr` makes katachi's stool with a cloth on it, and `tests/stool.tcyr` holds it to the terms above. It is an example of this library and not of katachi's as planned: katachi can only take a release.
       Once 0.1.0 is tagged, its own stool can have one.
-- [ ] **Release 0.1.0**
+- [x] **Release 0.1.0** (2026-12-29)
 
 ## 0.2.0 — Real fabrics, in real time
 

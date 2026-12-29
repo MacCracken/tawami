@@ -1,5 +1,7 @@
 # Getting started with tawami
 
+This is for whoever works on the library. How a project uses it is in the [README](../../README.md#in-your-project).
+
 ## Build
 
 ```sh
@@ -15,7 +17,7 @@ cyrius test                                            # run tests/*.tcyr
 - `src/` — the library. `src/lib.cyr` names its modules in the order of `[lib]` in `cyrius.cyml`; the gate checks that the two agree.
 - `programs/smoke.cyr` — minimal end-to-end smoke. CI builds this on every push.
 - `tests/*.tcyr` — the suites. `tests/tell.cyr` and `tests/shared.cyr` have what they share, `tests/newton.cyr` the second calculation. `told(what, x)` prints a measured number, and the gate
-  compares those between the targets. `tests/part.cyr` measures what a cloth has become in a model.
+  compares those between the targets. `tests/part.cyr` measures what a cloth has become in a model, and `tests/judge.cyr` judges from outside whether a world is at rest.
 - `dist/tawami.cyr` — single-file bundle produced by `cyrius distlib`. Consumers `include` this from their own `cyrius.cyml [deps.tawami] modules = ["dist/tawami.cyr"]`.
 - `dist/tawami-model.cyr` — the same, the last calculation and the way into a katachi model. A program takes the one or the other.
 - `lib/` — the standard library's modules, and katachi with hisab, which only `src/katachi.cyr` and its suites use. A suite that needs them includes them by name, so the others compile without them.
