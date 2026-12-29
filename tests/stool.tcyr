@@ -1,0 +1,105 @@
+# stool.tcyr — the first use (ADR 0008): a cloth falls on a stool with three legs, and comes to rest. What the plan asks
+# of it: it goes neither through the seat nor through itself, and no force is left that nothing holds.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/surface.cyr"
+include "tests/cross.cyr"
+include "tests/judge.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# The stool of docs/examples/stool.cyr, with a cloth of 90 cm and 16 × 16 meshes above it.
+fn stool(w: *TawamiWorld) {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var f: TawamiFabric;
+    tawami_init(w);
+    tawami_rate(w, 60, 40);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(w, &a, &b, 0.4);
+    set(&a, 0.0, 0.415, 0.0);
+    set(&b, 0.0, 0.45, 0.0);
+    tawami_disc(w, &a, &b, 0.17, 0.4);
+    var x: f64 = 1.0;
+    var z: f64 = 0.0;
+    for (var i = 0; i < 3; i = i + 1) {              # each leg is a third of a turn further
+        set(&a, 0.0935 * x, 0.415, 0.0935 * z);
+        set(&b, 0.159 * x, 0.016, 0.159 * z);
+        tawami_capsule(w, &a, &b, 0.016, 0.4);
+        var y: f64 = -0.5 * x - 0.8660254037844386 * z;
+        z = 0.8660254037844386 * x - 0.5 * z;
+        x = y;
+    }
+    cotton(&f);
+    f.mass = 0.2;
+    set(&c, -0.45, 0.47, -0.45);
+    set(&a, 0.9, 0.0, 0.0);
+    set(&b, 0.0, 0.0, 0.9);
+    tawami_cloth(w, &c, &a, &b, 16, 16, &f);
+    tawami_thick(w, 0, tawami_points(w), 0.0005);
+    tawami_each_other(w, 0.4);
+    tawami_drag(w, 1.0);
+    return 0;
+}
+
+# It falls for a second and a half, settles for two, and goes to its place.
+fn test_stool() {
+    test_group("a cloth on a stool");
+    var w: TawamiWorld;
+    stool(&w);
+    var through = 0;
+    for (var i = 0; i < 90; i = i + 1) {
+        tawami_frame(&w);
+        if (i % 10 == 9) { through = through + crossings(&w); }
+    }
+    assert_eq(through, 0, "it doesn't go through itself while it falls");
+    tawami_settle(&w, 2.0);
+    told("force left after settling, N", tawami_unrest(&w));
+    var left: f64 = tawami_rest(&w);
+    var v: Verdict;
+    judge(&w, &v);
+    told("force left after the last calculation, N", left);
+    told_verdict(&v);
+    assert(left >= 0.0 && left < 0.00000001, "no more than a hundred-millionth of a newton is left");
+    assert(v.left < 0.0000001 && v.more < 0.0000001, "and the second calculation agrees");
+    assert(v.off < 0.000000002, "what touches is at its distance, to two nanometres");
+    assert_eq(crossings(&w), 0, "it doesn't go through itself");
+    var deep: f64 = deepest_patch(&w, 12);
+    told("deepest place in the stool, m", deep);
+    assert(deep < 0.00000001, "nor anywhere into the stool, not even by what it is thick");
+    var sum: f64 = 0.0;
+    for (var i = 0; i < tawami_bodies(&w); i = i + 1) {
+        var f: f64[3];
+        tawami_pressure(&w, i, &f);
+        sum = sum - f[1];
+    }
+    told("what is carried, over the cloth's weight", sum / (0.2 * 0.81 * 9.81));
+    assert(f64_abs(sum - 0.2 * 0.81 * 9.81) < 0.0000001, "and all of its weight is carried");
+    tawami_drop(&w);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    test_stool();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

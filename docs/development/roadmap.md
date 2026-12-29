@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | M1, 2.1 and 2.2 done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | M1 and M2 done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -43,7 +43,8 @@ should, within the stated mistakes.
       ([note 010](../architecture/010-rubbing-needs-a-memory.md)).
 - [x] **2.2 The resting place, with contact** (2026-12-28): `tawami_rest` for what lies on bodies and on itself, with rubbing ([ADR 0018](../adr/0018-props.md)). A strip over an edge against its formula, and a judge from outside. Most cloths get there, and the others
       come out no worse ([note 012](../architecture/012-what-keeps-a-place-from-being-found.md)). Beyond the plan: how many small steps a tight string needs ([note 011](../architecture/011-a-known-force-can-build-up.md)).
-- [ ] **2.3 The stool** in katachi's examples.
+- [x] **2.3 The stool** (2026-12-28): `docs/examples/stool.cyr` makes katachi's stool with a cloth on it, and `tests/stool.tcyr` holds it to the terms above. It is an example of this library and not of katachi's as planned: katachi can only take a release.
+      Once 0.1.0 is tagged, its own stool can have one.
 - [ ] **Release 0.1.0**
 
 ## 0.2.0 — Real fabrics, in real time

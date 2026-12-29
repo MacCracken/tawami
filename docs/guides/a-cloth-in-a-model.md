@@ -1,6 +1,6 @@
 # A cloth in a model
 
-A cloth falls, comes to rest, and becomes a part of a [katachi](https://github.com/MacCracken/katachi) model. The whole program is [docs/examples/model.cyr](../examples/model.cyr).
+A cloth falls, comes to rest, and becomes a part of a [katachi](https://github.com/MacCracken/katachi) model. The whole program is [docs/examples/model.cyr](../examples/model.cyr); [docs/examples/stool.cyr](../examples/stool.cyr) does the same with a stool that has legs.
 
 ```cyrius
 tawami_thick(&w, cloth, 13 * 13, 0.0005);                            # half its thickness, in metres

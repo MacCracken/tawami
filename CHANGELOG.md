@@ -28,7 +28,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Whether there are enough small steps**: `tawami_steps_wanted` says how many it takes for a mistake of, say, 1 %, and `tawami_too_long` how much too long the worst spring was. A tight string that has learned its pull needs a number of its own ([note 011](docs/architecture/011-a-known-force-can-build-up.md)), which is in it.
 - `tawami_energy`, `tawami_tension` and the readers of places, speeds and time.
 - `scripts/gates.sh`: every check, on three targets, with the same numbers to the last digit on all of them. CI runs it.
-- Six examples: a [chain](docs/examples/chain.cyr) between two hooks, a [cloth](docs/examples/cloth.cyr) that hangs and then swings, one at its [exact place](docs/examples/rest.cyr), one on a [round table](docs/examples/table.cyr), that one as a [model](docs/examples/model.cyr), with a [guide](docs/guides/a-cloth-in-a-model.md), and a [napkin](docs/examples/napkin.cyr) on a tablecloth.
+- Seven examples: a [chain](docs/examples/chain.cyr) between two hooks, a [cloth](docs/examples/cloth.cyr) that hangs and then swings, one at its [exact place](docs/examples/rest.cyr), one on a [round table](docs/examples/table.cyr), that one as a [model](docs/examples/model.cyr), with a [guide](docs/guides/a-cloth-in-a-model.md), a [napkin](docs/examples/napkin.cyr) on a tablecloth, and katachi's [stool](docs/examples/stool.cyr) with a cloth on it.
 - The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, eighteen [decisions](docs/adr/README.md) and twelve
   [notes](docs/architecture/README.md) on what the code has to respect.
 - `scripts/probes`: the programs that answered the four questions of M0. They are no part of the library.

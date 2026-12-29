@@ -1,0 +1,157 @@
+# stool.cyr — katachi's stool wears a cloth, as a model: build/stool.glb.
+#
+#     cyrius deps --features model
+#     cyrius build --features model docs/examples/stool.cyr build/stool && build/stool
+#
+# In a project of your own, hisab 3.6.0 and katachi 0.1.0 are in `cyrius.cyml`, and `include "lib/tawami-model.cyr"`
+# takes the place of the line below.
+
+include "dist/tawami-model.cyr"
+
+const HEIGHT = 0.45;                                 # from the floor to the top of the seat, in metres
+const SEAT = 0.17;                                   # radius of the seat
+const THICK = 0.035;                                 # how thick it is
+const SPLAY = 9.0;                                   # how far the three legs lean outward, in degrees
+const MESHES = 22;                                   # along each side of the cloth; 44 look better and take a minute
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# Prints a name and a number with four decimals.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 4);
+    println(unit);
+    return 0;
+}
+
+# Prints a name and a whole number.
+fn count(what: cstring, n) {
+    print(what, strlen(what));
+    fmt_int(n);
+    println("");
+    return 0;
+}
+
+# The stool as things to touch: the floor, the seat, and three legs with round ends.
+fn bodies(w: *TawamiWorld, root: f64, lean: f64) {
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(w, &a, &b, 0.4);
+    set(&a, 0.0, HEIGHT - THICK, 0.0);
+    set(&b, 0.0, HEIGHT, 0.0);
+    tawami_disc(w, &a, &b, SEAT, 0.4);
+    var out: f64 = root + (HEIGHT - THICK) * ganita_f64_tan_cr(lean);
+    for (var i = 0; i < 3; i = i + 1) {
+        var turn: f64 = 2.0943951023931953 * f64_from(i);
+        var x: f64 = ganita_f64_cos_cr(turn);
+        var z: f64 = -ganita_f64_sin_cr(turn);
+        set(&a, root * x, HEIGHT - THICK, root * z);
+        set(&b, out * x, 0.016, out * z);
+        tawami_capsule(w, &a, &b, 0.016, 0.4);
+    }
+    return 0;
+}
+
+# The same stool as a model: katachi's examples/stool.cyr, in plain colours.
+fn stool(m: *KatachiMesh, root: f64, lean: f64) {
+    var oak = katachi_material(m, "oak", 0x9A7448, 0.0, 0.6);
+    var steel = katachi_material(m, "steel", 0xC4C8CC, 1.0, 0.35);
+    var seat = katachi_cylinder(m, "seat", SEAT, THICK, 48);
+    katachi_move(m, seat, 0.0, HEIGHT - THICK / 2.0, 0.0);
+    katachi_paint(m, seat, oak);
+    var drop: f64 = HEIGHT - THICK;
+    var long: f64 = drop / ganita_f64_cos_cr(lean);
+    for (var i = 0; i < 3; i = i + 1) {
+        var leg = katachi_cone(m, "leg", 0.011, 0.016, long, 16);
+        katachi_move(m, leg, 0.0, -long / 2.0, 0.0);
+        katachi_turn(m, leg, KATACHI_Z, SPLAY);
+        katachi_move(m, leg, root, drop, 0.0);
+        katachi_turn(m, leg, KATACHI_Y, 120.0 * f64_from(i));
+        katachi_paint(m, leg, oak);
+    }
+    var up: f64 = drop / 3.0;
+    var ring = katachi_torus(m, "ring", root + (drop - up) * ganita_f64_tan_cr(lean), 0.007, 48, 12);
+    katachi_move(m, ring, 0.0, up, 0.0);
+    katachi_paint(m, ring, steel);
+    return 0;
+}
+
+# A square cloth of 90 cm falls on the seat, comes to rest, and both become one model.
+fn main(): i64 {
+    alloc_init();
+    var root: f64 = SEAT * 0.55;                     # where a leg meets the seat
+    var lean: f64 = SPLAY * 3.141592653589793 / 180.0;
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    bodies(&w, root, lean);
+    var f: TawamiFabric;                             # no measured fabric: numbers in the range of a thin cotton
+    f.mass = 0.2;                                    # kg/m²
+    f.along = 1000.0;                                # N/m
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.00001;                          # N·m
+    f.bend_across = 0.000008;
+    var corner: f64[3];
+    var side: f64[3];
+    var down: f64[3];
+    set(&corner, -0.45, HEIGHT + 0.02, -0.45);
+    set(&side, 0.9, 0.0, 0.0);
+    set(&down, 0.0, 0.0, 0.9);
+    var cloth = tawami_cloth(&w, &corner, &side, &down, MESHES, MESHES, &f);
+    var points = tawami_points(&w);
+    tawami_thick(&w, cloth, points, 0.0005);         # it is a millimetre thick, half of it on each side
+    tawami_each_other(&w, 0.4);                      # and doesn't go through itself
+    tawami_drag(&w, 1.0);
+    for (var i = 0; i < 90; i = i + 1) { tawami_frame(&w); }
+    tawami_settle(&w, 2.0);
+    line("after three and a half seconds a force is left of ", 1000.0 * tawami_unrest(&w), " mN");
+    var left: f64 = tawami_rest(&w);
+    if (tawami_error(&w) != TAWAMI_ERR_NONE || !(left < 0.00000001)) {
+        println("the cloth doesn't come to rest");
+        return 1;
+    }
+    line("after the last calculation it is ", 1000.0 * left, " mN");
+    var force: f64[3];
+    var carried: f64 = 0.0;
+    for (var i = 0; i < tawami_bodies(&w); i = i + 1) {
+        tawami_pressure(&w, i, &force);
+        carried = carried - force[1];
+    }
+    line("the stool and the floor carry ", carried, " N");
+    line("the cloth weighs ", 0.2 * 0.9 * 0.9 * 9.81, " N");
+
+    var m: KatachiMesh;
+    katachi_init(&m);
+    stool(&m, root, lean);
+    var cotton = katachi_material(&m, "cotton", 0xB03A2E, 0.0, 0.9);
+    tawami_to_katachi(&w, cloth, &m, "cloth", cotton, 0.1, 0.001);
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(tawami_error(&w)));
+        return 1;
+    }
+    var r: KatachiReport;
+    katachi_check(&m, &r);
+    count("mistakes in the model: ", katachi_problems(&r, KATACHI_ALL));
+    katachi_report_drop(&r);
+    var told: KatachiSummary;
+    if (katachi_save(&m, "build/stool.glb", &told) != KATACHI_ERR_NONE) {
+        println(katachi_error_text(katachi_error(&m)));
+        return 1;
+    }
+    count("triangles: ", told.triangles);
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
