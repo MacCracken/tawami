@@ -86,7 +86,7 @@ The middle frame of a run, on a Ryzen 7 5800H with eight cores, measured on 2026
 
 The goal of 0.2.0 was 4 ms for 1,024 points with eight threads, contact included. **It is met**: 0.4 to 0.6 ms in the air, 1.9 on a body, and 3.2 to 3.7 where the cloth touches itself as well. Before the kernels ([ADR 0026](../adr/0026-four-at-a-time-in-machine-code.md)) it was 9 ms there. Without AVX2, and on aarch64, one thread takes some four to five times as long as here.
 
-These are the times of 0.2.0. Since then nothing dips into a body any more ([ADR 0027](../adr/0027-nothing-dips-in.md)), and that takes 9 to 20 % more instructions in the scenes with a table. How much time that is with eight threads is still to be measured on a quiet machine.
+These are the times of 0.2.0. Since then nothing dips into a body any more ([ADR 0027](../adr/0027-nothing-dips-in.md)), and that takes 9 to 20 % more instructions in the scenes with a table. How much time that is with eight threads is still to be measured on a quiet machine. A first version of it, which looked at more than it had to, took 4.1 ms for the cloth that falls and touches itself, when 0.2.0 took 3.75 beside it. So the 4 ms may be just met there, or just missed.
 
 It isn't met by every scene. Where two cloths lie flat on each other, each point has some four contacts, and 512 points take 5 ms. More than four threads bring nothing there: a round of contacts is too short to share. Where a cloth falls and touches itself, eight threads are 2.6 times as fast as one, as a quarter of the time is work for one thread only.
 What could still help:
