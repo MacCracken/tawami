@@ -1,4 +1,5 @@
-# shared.cyr — what the suites on bending and on cloth have in common.
+# shared.cyr — what several suites have in common: the way into the second calculation, a fabric, and the shape of a
+# chain.
 
 # Copies every point, spring and bend of a world into the second calculation. Only the numbers go over: what they mean
 # is worked out anew there.
@@ -54,3 +55,49 @@ fn cotton(f: *TawamiFabric) {
     return 0;
 }
 
+# The shape of a chain between two hooks, by statics: every link pulls sideways with the same force H, and the upright
+# part of its pull changes by one link's weight from each to the next. So a link of rest length l under the pull T =
+# sqrt(H² + V²) is l·(1 + T/stretch) long and lies along (H, V). H is what makes the links span the way between the
+# hooks, found by halving. Links of a chain that can't be stretched have stretch = infinity.
+fn chain_shape(links, l: f64, stretch: f64, weight: f64, span: f64, out: *f64) {
+    var low: f64 = 0.0;
+    var high: f64 = 1000.0;
+    for (var turn = 0; turn < 200; turn = turn + 1) {
+        var side: f64 = 0.5 * (low + high);
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        for (var i = 0; i < links; i = i + 1) {
+            var up: f64 = weight * (0.5 * f64_from(links - 1) - f64_from(i));
+            var pull: f64 = f64_sqrt(side * side + up * up);
+            var long: f64 = l * (1.0 + pull / stretch);
+            x = x + long * side / pull;
+            y = y - long * up / pull;
+            out[2 * i] = x;
+            out[2 * i + 1] = y;
+        }
+        if (x < span) { low = side; } else { high = side; }
+    }
+    return 0;
+}
+
+# A strip of `long` metres with `links` links from (0, 0, 0) along x (way 0) or upward (way 1): 2 cm wide, 150 g/m²,
+# 5e-6 N·m times `more`; at 4 cm it is note 001's strip. It is clamped: its first point and one before it are held.
+# Half of the bend at the clamp belongs to the clamp, so that one is twice as stiff.
+fn strip(w: *TawamiWorld, links, long: f64, way, more: f64) {
+    var l: f64 = long / f64_from(links);
+    var a: f64[3];
+    var b: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        a[i] = 0.0;
+        b[i] = 0.0;
+    }
+    a[way] = -l;
+    b[way] = long;
+    tawami_init(w);
+    tawami_rope(w, &a, &b, links + 1, 0.15 * 0.02 * (long + l), 1000.0 * 0.02);
+    tawami_stiffen(w, 1, links, 0.0000001 * more);
+    tawami_bend(w, 0, 1, 2, 0.0000002 * more);
+    tawami_hold(w, 0);
+    tawami_hold(w, 1);
+    return 0;
+}

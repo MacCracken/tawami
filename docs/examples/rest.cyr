@@ -1,0 +1,59 @@
+# rest.cyr — for a model: a cotton cloth of 60 cm that hangs in wrinkles from two corners, at its exact resting place.
+#
+#     cyrius build docs/examples/rest.cyr build/rest && build/rest
+#
+# In a program of your own, `include "lib/tawami-model.cyr"` takes the place of the line below.
+
+include "dist/tawami-model.cyr"
+
+# Prints a name and a number with four decimals, in thousandths of the unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(1000.0 * x, 4);
+    println(unit);
+    return 0;
+}
+
+# Makes the cloth, lets it settle for a moment, and then finds the place.
+fn main(): i64 {
+    alloc_init();
+    var f: TawamiFabric;                             # no measured fabric: numbers in the range of a thin cotton
+    f.mass = 0.15;                                   # kg/m²
+    f.along = 1000.0;                                # N/m
+    f.across = 800.0;
+    f.shear = 40.0;
+    f.bend_along = 0.000005;                         # N·m
+    f.bend_across = 0.000005;
+    var corner: f64[3];
+    var side: f64[3];
+    var down: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        corner[i] = 0.0;
+        side[i] = 0.0;
+        down[i] = 0.0;
+    }
+    side[0] = 0.6;
+    down[2] = 0.6;
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var first = tawami_cloth(&w, &corner, &side, &down, 20, 20, &f);
+    tawami_hold(&w, first);
+    tawami_hold(&w, first + 20);
+    tawami_move(&w, first + 20, 0.45, 0.0, 0.0);
+    tawami_settle(&w, 2.0);                          # gravity makes the folds
+    line("after two seconds a force is left of ", tawami_unrest(&w), " mN");
+    var left: f64 = tawami_rest(&w);                 # and this finds their place
+    line("after the last calculation it is ", left, " mN");
+    if (tawami_error(&w) != TAWAMI_ERR_NONE || left > 0.000000001) {
+        println("no resting place was found");
+        return 1;
+    }
+    var p: f64[3];
+    tawami_where(&w, first + 20 * 21 + 10, &p);
+    line("the middle of its lower edge hangs ", -p[1], " mm below the corners");
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

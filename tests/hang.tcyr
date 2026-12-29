@@ -2,6 +2,8 @@
 
 include "src/lib.cyr"
 include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
 
 # A tape of 1 m and 50 g with `links` links, hung up at its upper end. `stretch` as tawami_rope takes it.
 fn tape(w: *TawamiWorld, links, stretch: f64, steps) {
@@ -52,31 +54,6 @@ fn test_tape() {
         var right: f64 = 0.05 * 9.81 * (1.0 - 0.5 / f64_from(links));
         assert(f64_abs(top - right) < 0.0000000001, "the first link carries what hangs below its middle");
         tawami_drop(&w);
-    }
-    return 0;
-}
-
-# The shape of a chain between two hooks, by statics: every link pulls sideways with the same force H, and the upright
-# part of its pull changes by one link's weight from each to the next. So a link of rest length l under the pull T =
-# sqrt(H² + V²) is l·(1 + T/stretch) long and lies along (H, V). H is what makes the links span the way between the
-# hooks, found by halving. Links of a chain that can't be stretched have stretch = infinity.
-fn chain_shape(links, l: f64, stretch: f64, weight: f64, span: f64, out: *f64) {
-    var low: f64 = 0.0;
-    var high: f64 = 1000.0;
-    for (var turn = 0; turn < 200; turn = turn + 1) {
-        var side: f64 = 0.5 * (low + high);
-        var x: f64 = 0.0;
-        var y: f64 = 0.0;
-        for (var i = 0; i < links; i = i + 1) {
-            var up: f64 = weight * (0.5 * f64_from(links - 1) - f64_from(i));
-            var pull: f64 = f64_sqrt(side * side + up * up);
-            var long: f64 = l * (1.0 + pull / stretch);
-            x = x + long * side / pull;
-            y = y - long * up / pull;
-            out[2 * i] = x;
-            out[2 * i + 1] = y;
-        }
-        if (x < span) { low = side; } else { high = side; }
     }
     return 0;
 }

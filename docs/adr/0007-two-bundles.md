@@ -9,13 +9,14 @@ A game wants the solver and nothing else. A model wants katachi, and materials f
 
 ## Decision
 
-`dist/tawami.cyr` has the solver and depends only on the standard library. `dist/tawami-model.cyr` adds the ways from and to katachi, dravya's
-materials, and the last calculation of [ADR 0010](0010-the-resting-place.md), which needs hisab.
+`dist/tawami.cyr` has the solver and depends only on the standard library. `dist/tawami-model.cyr` has all of that too, and adds the last calculation of
+[ADR 0010](0010-the-resting-place.md), and later the ways from and to katachi and dravya's materials. A program takes the one or the other.
 
 ## Consequences
 
 - **Positive** — A game doesn't compile a modeler.
-- **Negative** — Two bundles to test together and apart.
+- **Negative** — Two bundles to test.
+- **Neutral** — The last calculation was put here because it was to need hisab. It doesn't ([ADR 0013](0013-a-solver-of-its-own.md)), so it could be in the first bundle as well. That would be the maintainer's decision.
 
 ## Alternatives considered
 

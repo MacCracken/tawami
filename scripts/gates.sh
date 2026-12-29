@@ -26,9 +26,12 @@ part_hygiene() {
         ! cyrius doc --check "$f" 2>&1 | grep 'undocumented:' || bad "a function without a comment in $f"
     done
     # src/lib.cyr and [lib] name the same modules in the same order.
-    diff <(sed -n 's/^include "\(.*\)"$/\1/p' src/lib.cyr) <(sed -n '/^\[lib\]/,/^\]/s/^    "\(.*\)",$/\1/p' cyrius.cyml) \
-        || bad "src/lib.cyr and [lib] differ"
-    cyrius distlib --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/tawami.cyr is not current"; }
+    listed() { sed -n "/^\[$1\]/,/^\]/s/^    \"\(.*\)\",\$/\1/p" cyrius.cyml; }
+    included() { sed -n 's/^include "\(.*\)"$/\1/p' "$1"; }
+    diff <(included src/lib.cyr) <(listed lib) || bad "src/lib.cyr and [lib] differ"
+    diff <(included src/lib.cyr; included src/model.cyr | grep -v '^src/lib.cyr$') <(listed 'lib\.model') \
+        || bad "src/model.cyr and [lib.model] differ"
+    cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current"; }
     # The examples use the bundle, as a user gets it, and print what is written beside them.
     for f in docs/examples/*.cyr; do
         cyrius fmt --check "$f" > /dev/null 2>&1 || bad "format of $f"
@@ -69,9 +72,17 @@ part_pe() {
     suites pe --win
 }
 part_fuzz() {
-    cyrius fuzz --poison tests > "$OUT/fuzz.log" 2>&1 || { tail -5 "$OUT/fuzz.log"; bad "fuzzing"; }
-    ! grep 'warning:' "$OUT/fuzz.log" || bad "warnings in the fuzzer"
-    grep -oE 'fuzz: [0-9].*' "$OUT/fuzz.log" | sed 's/fuzz: //'
+    local f log jobs=() logs=() i
+    for f in tests/*.fcyr; do
+        log="$OUT/fuzz-$(basename "$f" .fcyr).log"
+        cyrius fuzz --poison "$f" > "$log" 2>&1 & jobs+=($!)
+        logs+=("$log")
+    done
+    for i in "${!jobs[@]}"; do
+        wait "${jobs[$i]}" || { tail -5 "${logs[$i]}"; bad "fuzzing, ${logs[$i]}"; }
+        ! grep 'warning:' "${logs[$i]}" || bad "warnings in ${logs[$i]}"
+        grep -oE 'fuzz: [0-9].*' "${logs[$i]}" | sed 's/fuzz: //'
+    done
 }
 
 PARTS=("$@")

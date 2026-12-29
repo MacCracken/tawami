@@ -1,0 +1,7 @@
+# model.cyr — the modules of the second bundle, tawami-model, in the order of [lib.model] in cyrius.cyml: those of the
+# first and three more. Programs and tests in this repository that need the last calculation include this file.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/still.cyr"

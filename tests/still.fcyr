@@ -1,0 +1,65 @@
+# still.fcyr — random worlds that go to their resting place (tawami_rest): nothing crashes, nothing gains energy, and
+# the same world rests in the same place twice.
+
+include "src/model.cyr"
+include "tests/random.cyr"
+
+# 400 random worlds that go to their resting place, each twice. Every second one has no gravity, and in the others
+# every point hangs on the first one, so that there is such a place, unless rods of all lengths contradict each other.
+# Returns how many of the worlds without rods don't get there.
+fn rests(): i64 {
+    var missed = 0;
+    for (var turn = 0; turn < 400; turn = turn + 1) {
+        var w: TawamiWorld;
+        var from = seed;
+        var sum = 0;
+        var rods = turn % 3 == 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            random_world(&w, rods);
+            if (turn % 2 == 0) {
+                tawami_gravity(&w, 0.0, 0.0, 0.0);
+            } else {
+                tawami_hold(&w, 0);
+                for (var i = 1; i < tawami_points(&w); i = i + 1) { tawami_spring(&w, 0, i, 0.5, 5.0); }
+            }
+            for (var i = 0; i < tawami_points(&w); i = i + 1) { tawami_push(&w, i, 0.0, 0.0, 0.0); }
+            if (turn % 5 == 0) { tawami_settle(&w, 0.2); }
+            for (var i = 0; i < tawami_points(&w); i = i + 1) { tawami_push(&w, i, 0.0, 0.0, 0.0); }
+            if (tawami_error(&w) == TAWAMI_ERR_NONE) {
+                var before: f64 = tawami_energy(&w);
+                var left: f64 = tawami_rest(&w);
+                if (f64_is_finite(left) == 0 || left < 0.0) { broken("what is left is no number", turn); }
+                if (_tawami_all_there(&w) == 0) { broken("a point was lost at rest", turn); }
+                if (rods == 0) {
+                    if (tawami_energy(&w) > before + 0.000000001 * (1.0 + f64_abs(before))) {
+                        broken("resting took energy", turn);
+                    }
+                    if (left > 0.000001 && again == 0) { missed = missed + 1; }
+                }
+            }
+            if (again == 1 && digest(&w) != sum) { broken("the same world rests elsewhere", turn); }
+            sum = digest(&w);
+            tawami_drop(&w);
+        }
+    }
+    return missed;
+}
+
+# The harness. Some worlds are heaps in which one spring is a billion times as stiff as the next, with nothing to hold
+# them: there the calculation may run out of turns, and says so. More of them than now would mean that it has become
+# worse.
+fn main() {
+    alloc_init();
+    var missed = rests();
+    if (missed > 60) { broken("too many worlds don't come to rest", missed); }
+    var what = "fuzz: 400 random worlds brought to rest, each twice; not reached: ";
+    var t: u8[32];
+    fmt_int_buf(missed, &t);
+    print(what, strlen(what));
+    println(&t);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -39,4 +39,4 @@ What has been learned stays when the world moves on, but nothing more is learned
 - **Remembering all of it.** Flew apart in ten of eleven trials, and was worse than nothing in the last. Remembering 99 % was hardly better.
 - **Learning faster.** With r = 10 and a drag of 5, two of ten trials went wrong; with r = 2.5 none.
 - **Two passes, there and back.** Better for soft springs, hardly for stiff ones, at twice the time.
-- **Newton's method** at the end (ADR 0010). It comes as well, in phase 1.3.
+- **Newton's method** at the end (ADR 0010). It came as well, in phase 1.3.

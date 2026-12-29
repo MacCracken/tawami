@@ -18,9 +18,12 @@ The likely reason: in a single small step a stiff thread acts much softer than i
 rest comes later, by learning. A wrinkle that is pressed together may need more than that to hold its shape in the meantime, so it slips, and what was learned is wrong. The method of multipliers, which learning is a
 form of, has the same condition: it finds the place only when what acts at once is stiff enough.
 
+**The resting place is there all the same.** `tawami_rest` finds it without small steps, for all of these cloths. Moving on from there, the 45 × 45 cloth slips by 2 mm within a second with 20 small steps in a frame, and
+stays within a millionth of a micrometre with 40.
+
 A cloth can rest in more than one way. The 13 × 13 cloth ended at −0.57964 J or at −0.57933 J, depending on the steps and on how its corner was moved.
 
 What follows:
-- `tawami_unrest` is to be asked after settling. If it doesn't go down, `tawami_rate` with twice the small steps, and settle again.
+- `tawami_unrest` is to be asked after settling. If it doesn't go down: in a model `tawami_rest`, and in a game `tawami_rate` with twice the small steps, and settle again.
 - There is no formula yet for how many it takes, as it depends on the wrinkles.
 - A tape, a chain and a gently hanging cloth don't have this trouble.

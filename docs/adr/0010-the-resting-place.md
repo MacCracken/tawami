@@ -1,6 +1,6 @@
 # 0010 — A last calculation finds the resting place
 
-**Status**: Accepted. [ADR 0011](0011-springs-learn.md) reaches the same place for much of what hangs; stiff or fine bending ([ADR 0012](0012-bending-is-a-distance.md)) and wrinkles ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)) still need this
+**Status**: Accepted; without contact it is done since phase 1.3 (`tawami_rest`), with contact it is phase 2.2
 **Date**: 2026-12-28
 
 ## Context
@@ -12,7 +12,7 @@ steps leave a mistake ([note 001](../architecture/001-finer-needs-more-steps.md)
 ## Decision
 
 The small steps bring a cloth to rest. Then, when it is asked for, a last calculation moves it to the place where no force is left: Newton's method on the energy
-of springs, bending and height. It is part of `tawami-model`, the second bundle, which has hisab and its solvers anyway.
+of springs, bending and height. It is part of `tawami-model`, the second bundle.
 
 **With contact, "no force is left" means something weaker.** A point that touches may not go deeper, and rubbing holds a cloth in many places, not in one: a
 tablecloth pushed a millimetre aside stays there. So the result is *a* resting place, next to the one that the steps found, where every force that is left is held by
@@ -26,6 +26,16 @@ the seat or by rubbing. The largest force that isn't is reported.
 - **Negative** — A cloth can rest in more than one set of folds. The calculation has to stay near where it began, and gives up with an error if it can't.
 - **Neutral** — It removes the solver's mistake and no other. How far apart the points are, and how good the fabric's numbers are, still count.
 - **Neutral** — A cloth in motion gets nothing from it.
+
+## What came of it
+
+- It takes the exact stiffness, and adds a part of the masses to it where the energy falls away in some direction. Two other ways were tried on the same cloths. They found the same places,
+  and neither was quicker on the hard ones.
+- **It ends in a hollow, not on a ridge.** A strip that stands upright stays up to the height that Greenhill found in 1881, and leans over beyond it. A cloth that lies in one plane, too wide for its hooks, leaves the plane.
+- [ADR 0011](0011-springs-learn.md) reaches the same place for much of what hangs. What only this reaches: strips with points a millimetre apart, very stiff ones, and cloths in wrinkles
+  ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
+- It has a solver of its own ([ADR 0013](0013-a-solver-of-its-own.md)), so the second bundle doesn't need hisab for it.
+- Afterwards every spring knows what it has to hold, so the world stays where it is when it moves on, if the small steps are short enough for its wrinkles.
 
 ## Alternatives considered
 

@@ -1,0 +1,167 @@
+# order.cyr — in which order to work through the unknowns of a sparse system, so that little is added to it.
+#
+# Dissection by levels (George and Liu, "An automatic nested dissection algorithm for irregular finite element
+# problems", 1978): from a point at the edge, the others lie in levels, each a step further away. A small level near
+# the middle cuts the rest in two, which have nothing to do with each other. The two halves come first, each cut in
+# the same way, and the level last. It only asks who is joined to whom, so a rope, a cloth and a cloth on a rope are
+# all the same to it.
+
+# Parts of this many points or fewer aren't cut.
+const _TAWAMI_WHOLE = 24;
+
+# The points of part `id` that can be reached from `root`, level by level, into `queue`: how many. `level` gets the
+# level of each. `seen` is a scratch row in which `stamp` has not been used yet. start and near are the neighbours:
+# those of point v are near[start[v]] up to, but without, near[start[v + 1]].
+fn _tawami_levels(start: *i64, near: *i64, part: *i64, id, root, queue: *i64, level: *i64, seen: *i64, stamp): i64 {
+    queue[0] = root;
+    level[root] = 0;
+    seen[root] = stamp;
+    var count = 1;
+    for (var i = 0; i < count; i = i + 1) {
+        var v = queue[i];
+        for (var p = start[v]; p < start[v + 1]; p = p + 1) {
+            var u = near[p];
+            if (part[u] == id && seen[u] != stamp) {
+                seen[u] = stamp;
+                level[u] = level[v] + 1;
+                queue[count] = u;
+                count = count + 1;
+            }
+        }
+    }
+    return count;
+}
+
+# Puts the numbers 0 to n - 1 into `list` in the order in which to work. `work` has room for 7·n + 2 words.
+fn _tawami_order(n, start: *i64, near: *i64, list: *i64, work: *i64): i64 {
+    var part: *i64 = work;
+    var queue: *i64 = work + n;
+    var level: *i64 = work + 2 * n;
+    var seen: *i64 = work + 3 * n;
+    var rest: *i64 = work + 4 * n;
+    var open: *i64 = work + 5 * n;                   # the parts that are still to be cut: first and last + 1
+    for (var i = 0; i < n; i = i + 1) {
+        part[i] = 0;
+        seen[i] = 0;
+        list[i] = i;
+    }
+    var stamp = 0;
+    var ids = 0;
+    var parts = 0;
+    # What hangs together, to begin with. A point that has been reached is in part -1 until its part is cut.
+    var done = 0;
+    for (var v = 0; v < n; v = v + 1) {
+        if (part[v] == 0) {
+            stamp = stamp + 1;
+            var count = _tawami_levels(start, near, part, 0, v, queue, level, seen, stamp);
+            for (var i = 0; i < count; i = i + 1) {
+                list[done + i] = queue[i];
+                part[queue[i]] = -1;
+            }
+            open[2 * parts] = done;
+            open[2 * parts + 1] = done + count;
+            parts = parts + 1;
+            done = done + count;
+        }
+    }
+    while (parts > 0) {
+        parts = parts - 1;
+        var a = open[2 * parts];
+        var z = open[2 * parts + 1];
+        ids = ids + 1;
+        for (var i = a; i < z; i = i + 1) { part[list[i]] = ids; }
+        # From a point at the edge: the last level of a search, and again while that makes it deeper.
+        var root = list[a];
+        var count = 0;
+        var deep = -1;
+        for (var turn = 0; turn < 7; turn = turn + 1) {
+            stamp = stamp + 1;
+            count = _tawami_levels(start, near, part, ids, root, queue, level, seen, stamp);
+            var last = level[queue[count - 1]];
+            if (last <= deep) { break; }
+            deep = last;
+            var least = n;
+            for (var i = count - 1; i >= 0 && level[queue[i]] == last; i = i - 1) {
+                var v = queue[i];
+                var joined = 0;
+                for (var p = start[v]; p < start[v + 1]; p = p + 1) { joined = joined + (part[near[p]] == ids); }
+                if (joined <= least) {
+                    least = joined;
+                    root = v;
+                }
+            }
+        }
+        deep = level[queue[count - 1]];
+        if (count < z - a) {                         # a cut has left it in pieces: this one, and the rest
+            var others = 0;
+            for (var i = a; i < z; i = i + 1) {
+                if (seen[list[i]] != stamp) {
+                    rest[others] = list[i];
+                    others = others + 1;
+                }
+            }
+            for (var i = 0; i < count; i = i + 1) { list[a + i] = queue[i]; }
+            for (var i = 0; i < others; i = i + 1) { list[a + count + i] = rest[i]; }
+            open[2 * parts] = a + count;
+            open[2 * parts + 1] = z;
+            open[2 * parts + 2] = a;
+            open[2 * parts + 3] = a + count;
+            parts = parts + 2;
+        } elif (count <= _TAWAMI_WHOLE || deep < 2) {
+            for (var i = 0; i < count; i = i + 1) { list[a + i] = queue[count - 1 - i]; }
+        } else {
+            # The smallest level between three and seven tenths of the way, or else the middle one.
+            var cut = -1;
+            var size = n + 1;
+            var from = 0;
+            while (from < count) {
+                var here = level[queue[from]];
+                var to = from;
+                while (to < count && level[queue[to]] == here) { to = to + 1; }
+                var middle = 5 * (from + to);
+                if (here > 0 && here < deep && middle >= 3 * count && middle <= 7 * count && to - from < size) {
+                    cut = here;
+                    size = to - from;
+                }
+                from = to;
+            }
+            if (cut < 0) { cut = (deep + 1) / 2; }
+            # Before it, behind it, and it. Those of it that touch nothing behind it belong before it.
+            var low = a;
+            var many = 0;
+            for (var i = 0; i < count; i = i + 1) {
+                var v = queue[i];
+                var here = level[v];
+                var stays = 0;
+                if (here == cut) {
+                    for (var p = start[v]; p < start[v + 1]; p = p + 1) {
+                        var u = near[p];
+                        if (part[u] == ids && level[u] > cut) { stays = 1; }
+                    }
+                }
+                if (here < cut || (here == cut && stays == 0)) {
+                    list[low] = v;
+                    low = low + 1;
+                }
+                if (stays == 1) {
+                    rest[many] = v;
+                    many = many + 1;
+                }
+            }
+            var high = low;
+            for (var i = 0; i < count; i = i + 1) {
+                if (level[queue[i]] > cut) {
+                    list[high] = queue[i];
+                    high = high + 1;
+                }
+            }
+            for (var i = 0; i < many; i = i + 1) { list[high + i] = rest[i]; }
+            open[2 * parts] = a;
+            open[2 * parts + 1] = low;
+            open[2 * parts + 2] = low;
+            open[2 * parts + 3] = high;
+            parts = parts + 2;
+        }
+    }
+    return 0;
+}

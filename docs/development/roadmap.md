@@ -9,7 +9,7 @@ keeps priority over all of this.
 | Release | Theme | Milestone | State |
 |---|---|---|---|
 | — | Preparation | M0 | done 2026-12-28 |
-| **0.1.0** | A cloth that is right | M1 and M2 | 1.1 and 1.2 done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | 1.1, 1.2 and 1.3 done 2026-12-28 |
 | **0.2.0** | Real fabrics, in real time | M3 | |
 | **0.3.0** | Soft solids | M4 | |
 | **0.4.0** | Dents and tears | M5 | |
@@ -30,14 +30,14 @@ should, within the stated mistakes.
 - [x] **1.2 Bending** (2026-12-28), along ropes and threads and against twist, and whole cloths of a fabric. Not between triangles as planned, but as distances
       ([ADR 0012](../adr/0012-bending-is-a-distance.md)). The strip of note 001 at three distances of points, a plate, a twisted square and a hanging cloth against formulas and the second calculation.
       `tawami_steps_wanted` says how many small steps it takes.
-- [ ] **1.3 The resting place, without contact** ([ADR 0010](../adr/0010-the-resting-place.md)): Newton's method on hisab's solvers. After 1.1 it seemed that learning could replace it. 1.2 showed that
-      it can't: very stiff or fine bending settles slowly, and wrinkles need short steps ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
+- [x] **1.3 The resting place, without contact** (2026-12-28; [ADR 0010](../adr/0010-the-resting-place.md)): `tawami_rest`, Newton's method, in the second bundle. It has a solver of its own and not hisab's
+      ([ADR 0013](../adr/0013-a-solver-of-its-own.md)). Chains, strips and cloths in wrinkles end within 1e-10 m of their formulas and of the second calculation, and never on a ridge.
 - [ ] **1.4 Simple bodies**: ball, box, disc, capsule, floor. Contact that adds no speed, and rubbing.
 - [ ] **1.5 Contact between the points**: edges and faces of the cloth against the edge of a seat.
 - [ ] **1.6 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.
 - [ ] **2.1 The cloth and itself**: near points, then points against triangles and edges against edges, also when they move fast.
-- [ ] **2.2 The resting place, with contact**: points that touch and may let go, and rubbing that holds. The largest force that nothing holds is reported. Whether it
-      needs more than learning is seen in 1.4.
+- [ ] **2.2 The resting place, with contact**: points that touch and may let go, and rubbing that holds. The largest force that nothing holds is reported. It
+      builds on 1.3.
 - [ ] **2.3 The stool** in katachi's examples.
 - [ ] **Release 0.1.0**
 

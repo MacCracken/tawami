@@ -57,8 +57,9 @@ fn test_stretch() {
     return 0;
 }
 
-# A cloth that hangs in wrinkles comes to rest only when the small steps are short enough (note 007). With 3 in a frame
-# this one goes on for ever, with 10 nothing is left. Which wrinkles it ends in is another matter: it has several.
+# A cloth that hangs in wrinkles comes to rest only when the small steps are short enough (note 007). With 3 in a
+# frame this one goes on for ever, with 10 nothing is left. Which wrinkles it ends in is another matter: it has
+# several.
 fn test_wrinkles() {
     test_group("short enough steps to come to rest");
     var left: f64[2];

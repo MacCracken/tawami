@@ -1,0 +1,288 @@
+# factor.cyr — a sparse symmetric system of equations, three for each point, solved by Cholesky's decomposition.
+#
+# Row by row, after Davis, "Direct Methods for Sparse Linear Systems", 2006, chapter 4, with blocks of 3 × 3 in place
+# of numbers. What a row of the result touches is known beforehand from a tree in which the parent of a point is the
+# next one that it has something to do with. Only + - * / and a square root, so the bits are the same everywhere.
+
+# A system of n points, numbered in the order of src/order.cyr. Everything is an address of words or of f64s.
+# - start, near: the blocks left of the diagonal; those of row k are at start[k] up to, but without, start[k + 1], and
+#   near says in which columns. own and side: the values, 9 for each block on the diagonal and left of it.
+# - up: the tree. from, row, low, pivot: the result by columns, as start, near, side and own, but that pivot has one
+#   over the numbers on its diagonal. next: how far each column is filled.
+# - line, mark, found: scratch.
+struct TawamiSystem {
+    n;
+    start; near; own; side;
+    up; from; row; low; pivot; next;
+    line; mark; found;
+}
+
+# Frees a system.
+fn _tawami_system_drop(t: *TawamiSystem): i64 {
+    var p: *i64 = _tawami_i64s(t);
+    for (var i = 1; i < sizeof(TawamiSystem) / 8; i = i + 1) {
+        if (p[i] != 0) { fl_free(p[i]); }
+        p[i] = 0;
+    }
+    return 0;
+}
+
+# The columns that row k of the result touches, each after those it depends on: the place in `found` where they begin.
+# They end at n.
+fn _tawami_reach(t: *TawamiSystem, k): i64 {
+    var start: *i64 = _tawami_i64s(t.start);
+    var near: *i64 = _tawami_i64s(t.near);
+    var up: *i64 = _tawami_i64s(t.up);
+    var mark: *i64 = _tawami_i64s(t.mark);
+    var found: *i64 = _tawami_i64s(t.found);
+    var top = t.n;
+    mark[k] = k;
+    for (var p = start[k]; p < start[k + 1]; p = p + 1) {
+        var i = near[p];
+        var many = 0;
+        while (mark[i] != k) {
+            found[many] = i;
+            many = many + 1;
+            mark[i] = k;
+            i = up[i];
+        }
+        while (many > 0) {
+            many = many - 1;
+            top = top - 1;
+            found[top] = found[many];
+        }
+    }
+    return top;
+}
+
+# Finds the tree and makes room for the result. n, start, near, own and side are there. 1, or 0 when memory is
+# refused.
+#must_use
+fn _tawami_plan(t: *TawamiSystem): i64 {
+    var n = t.n;
+    t.up = fl_alloc(8 * n);
+    t.from = fl_alloc(8 * (n + 1));
+    t.next = fl_alloc(8 * n);
+    t.mark = fl_alloc(8 * n);
+    t.found = fl_alloc(8 * n);
+    t.line = fl_alloc(72 * n);
+    t.pivot = fl_alloc(72 * n);
+    if (t.up == 0 || t.from == 0 || t.next == 0 || t.mark == 0 || t.found == 0 || t.line == 0 || t.pivot == 0) {
+        return 0;
+    }
+    memset(t.line, 0, 72 * n);
+    var start: *i64 = _tawami_i64s(t.start);
+    var near: *i64 = _tawami_i64s(t.near);
+    var up: *i64 = _tawami_i64s(t.up);
+    var from: *i64 = _tawami_i64s(t.from);
+    var next: *i64 = _tawami_i64s(t.next);
+    var mark: *i64 = _tawami_i64s(t.mark);
+    var found: *i64 = _tawami_i64s(t.found);
+    # The tree, with a short cut from each point to the furthest one known so far (in `next`).
+    for (var k = 0; k < n; k = k + 1) {
+        up[k] = -1;
+        next[k] = -1;
+        for (var p = start[k]; p < start[k + 1]; p = p + 1) {
+            var i = near[p];
+            while (i >= 0 && i < k) {
+                var after = next[i];
+                next[i] = k;
+                if (after < 0) { up[i] = k; }
+                i = after;
+            }
+        }
+    }
+    for (var k = 0; k < n; k = k + 1) {
+        mark[k] = -1;
+        next[k] = 0;
+    }
+    for (var k = 0; k < n; k = k + 1) {
+        for (var q = _tawami_reach(t, k); q < n; q = q + 1) { next[found[q]] = next[found[q]] + 1; }
+    }
+    from[0] = 0;
+    for (var k = 0; k < n; k = k + 1) { from[k + 1] = from[k] + next[k]; }
+    t.row = fl_alloc(8 * from[n] + 8);
+    t.low = fl_alloc(72 * from[n] + 8);
+    if (t.row == 0 || t.low == 0) { return 0; }
+    return 1;
+}
+
+# Decomposes the system, with `more` times weight[k] added on the diagonal of row k. -1, or the first of the 3·n
+# unknowns in whose direction, together with those before it, the energy doesn't rise. A number on the diagonal that
+# has shrunk to a part of 1e-13 counts as 0: that is rounding.
+fn _tawami_decompose(t: *TawamiSystem, weight: *f64, more: f64): i64 {
+    var n = t.n;
+    var start: *i64 = _tawami_i64s(t.start);
+    var near: *i64 = _tawami_i64s(t.near);
+    var from: *i64 = _tawami_i64s(t.from);
+    var next: *i64 = _tawami_i64s(t.next);
+    var row: *i64 = _tawami_i64s(t.row);
+    var found: *i64 = _tawami_i64s(t.found);
+    var mark: *i64 = _tawami_i64s(t.mark);
+    var line: *f64 = _tawami_f64s(t.line);
+    var side: *f64 = _tawami_f64s(t.side);
+    var own: *f64 = _tawami_f64s(t.own);
+    var low: *f64 = _tawami_f64s(t.low);
+    var pivot: *f64 = _tawami_f64s(t.pivot);
+    for (var k = 0; k < n; k = k + 1) {
+        mark[k] = -1;
+        next[k] = from[k];
+    }
+    for (var k = 0; k < n; k = k + 1) {
+        var o: *f64 = own + 9 * k;
+        var add: f64 = more * weight[k];
+        var d00: f64 = o[0] + add;
+        var d10: f64 = o[3];
+        var d11: f64 = o[4] + add;
+        var d20: f64 = o[6];
+        var d21: f64 = o[7];
+        var d22: f64 = o[8] + add;
+        var thin0: f64 = 0.0000000000001 * d00;
+        var thin1: f64 = 0.0000000000001 * d11;
+        var thin2: f64 = 0.0000000000001 * d22;
+        var first = _tawami_reach(t, k);
+        for (var p = start[k]; p < start[k + 1]; p = p + 1) { memcpy(line + 9 * near[p], side + 9 * p, 72); }
+        for (var q = first; q < n; q = q + 1) {
+            var i = found[q];
+            var x: *f64 = line + 9 * i;
+            var l: *f64 = pivot + 9 * i;
+            # The block y in row k and column i: y times the transposed of l is x.
+            var y00: f64 = x[0] * l[0];
+            var y01: f64 = (x[1] - y00 * l[3]) * l[4];
+            var y02: f64 = (x[2] - y00 * l[6] - y01 * l[7]) * l[8];
+            var y10: f64 = x[3] * l[0];
+            var y11: f64 = (x[4] - y10 * l[3]) * l[4];
+            var y12: f64 = (x[5] - y10 * l[6] - y11 * l[7]) * l[8];
+            var y20: f64 = x[6] * l[0];
+            var y21: f64 = (x[7] - y20 * l[3]) * l[4];
+            var y22: f64 = (x[8] - y20 * l[6] - y21 * l[7]) * l[8];
+            memset(x, 0, 72);
+            var end = next[i];
+            var m: *f64 = low + 9 * from[i];
+            for (var p = from[i]; p < end; p = p + 1) {
+                var z: *f64 = line + 9 * row[p];
+                var m0: f64 = m[0];
+                var m1: f64 = m[1];
+                var m2: f64 = m[2];
+                z[0] = z[0] - (y00 * m0 + y01 * m1 + y02 * m2);
+                z[3] = z[3] - (y10 * m0 + y11 * m1 + y12 * m2);
+                z[6] = z[6] - (y20 * m0 + y21 * m1 + y22 * m2);
+                m0 = m[3];
+                m1 = m[4];
+                m2 = m[5];
+                z[1] = z[1] - (y00 * m0 + y01 * m1 + y02 * m2);
+                z[4] = z[4] - (y10 * m0 + y11 * m1 + y12 * m2);
+                z[7] = z[7] - (y20 * m0 + y21 * m1 + y22 * m2);
+                m0 = m[6];
+                m1 = m[7];
+                m2 = m[8];
+                z[2] = z[2] - (y00 * m0 + y01 * m1 + y02 * m2);
+                z[5] = z[5] - (y10 * m0 + y11 * m1 + y12 * m2);
+                z[8] = z[8] - (y20 * m0 + y21 * m1 + y22 * m2);
+                m = m + 9;
+            }
+            d00 = d00 - (y00 * y00 + y01 * y01 + y02 * y02);
+            d10 = d10 - (y10 * y00 + y11 * y01 + y12 * y02);
+            d11 = d11 - (y10 * y10 + y11 * y11 + y12 * y12);
+            d20 = d20 - (y20 * y00 + y21 * y01 + y22 * y02);
+            d21 = d21 - (y20 * y10 + y21 * y11 + y22 * y12);
+            d22 = d22 - (y20 * y20 + y21 * y21 + y22 * y22);
+            m[0] = y00;
+            m[1] = y01;
+            m[2] = y02;
+            m[3] = y10;
+            m[4] = y11;
+            m[5] = y12;
+            m[6] = y20;
+            m[7] = y21;
+            m[8] = y22;
+            row[end] = k;
+            next[i] = end + 1;
+        }
+        var l: *f64 = pivot + 9 * k;
+        if (!(d00 > thin0) || !(thin0 > 0.0)) { return 3 * k; }
+        l[0] = 1.0 / f64_sqrt(d00);
+        l[3] = d10 * l[0];
+        l[6] = d20 * l[0];
+        d11 = d11 - l[3] * l[3];
+        if (!(d11 > thin1) || !(thin1 > 0.0)) { return 3 * k + 1; }
+        l[4] = 1.0 / f64_sqrt(d11);
+        l[7] = (d21 - l[6] * l[3]) * l[4];
+        d22 = d22 - l[6] * l[6] - l[7] * l[7];
+        if (!(d22 > thin2) || !(thin2 > 0.0)) { return 3 * k + 2; }
+        l[8] = 1.0 / f64_sqrt(d22);
+    }
+    return -1;
+}
+
+# The second half of solving: the places before `end` of x (3 f64s for each point), from the last to the first.
+fn _tawami_back(t: *TawamiSystem, x: *f64, end): i64 {
+    var from: *i64 = _tawami_i64s(t.from);
+    var next: *i64 = _tawami_i64s(t.next);
+    var row: *i64 = _tawami_i64s(t.row);
+    var low: *f64 = _tawami_f64s(t.low);
+    var pivot: *f64 = _tawami_f64s(t.pivot);
+    for (var k = end - 1; k >= 0; k = k - 1) {
+        var y: *f64 = x + 3 * k;
+        var a: f64 = y[0];
+        var b: f64 = y[1];
+        var c: f64 = y[2];
+        var m: *f64 = low + 9 * from[k];
+        for (var p = from[k]; p < next[k]; p = p + 1) {
+            var z: *f64 = x + 3 * row[p];
+            a = a - (m[0] * z[0] + m[3] * z[1] + m[6] * z[2]);
+            b = b - (m[1] * z[0] + m[4] * z[1] + m[7] * z[2]);
+            c = c - (m[2] * z[0] + m[5] * z[1] + m[8] * z[2]);
+            m = m + 9;
+        }
+        var l: *f64 = pivot + 9 * k;
+        c = c * l[8];
+        b = (b - l[7] * c) * l[4];
+        a = (a - l[3] * b - l[6] * c) * l[0];
+        y[0] = a;
+        y[1] = b;
+        y[2] = c;
+    }
+    return 0;
+}
+
+# Solves the decomposed system for the right side x, in place of it.
+fn _tawami_solve(t: *TawamiSystem, x: *f64): i64 {
+    var from: *i64 = _tawami_i64s(t.from);
+    var next: *i64 = _tawami_i64s(t.next);
+    var row: *i64 = _tawami_i64s(t.row);
+    var low: *f64 = _tawami_f64s(t.low);
+    var pivot: *f64 = _tawami_f64s(t.pivot);
+    for (var k = 0; k < t.n; k = k + 1) {
+        var y: *f64 = x + 3 * k;
+        var l: *f64 = pivot + 9 * k;
+        var a: f64 = y[0] * l[0];
+        var b: f64 = (y[1] - l[3] * a) * l[4];
+        var c: f64 = (y[2] - l[6] * a - l[7] * b) * l[8];
+        y[0] = a;
+        y[1] = b;
+        y[2] = c;
+        var m: *f64 = low + 9 * from[k];
+        for (var p = from[k]; p < next[k]; p = p + 1) {
+            var z: *f64 = x + 3 * row[p];
+            z[0] = z[0] - (m[0] * a + m[1] * b + m[2] * c);
+            z[1] = z[1] - (m[3] * a + m[4] * b + m[5] * c);
+            z[2] = z[2] - (m[6] * a + m[7] * b + m[8] * c);
+            m = m + 9;
+        }
+    }
+    return _tawami_back(t, x, t.n);
+}
+
+# After _tawami_decompose has stopped at unknown `bad`: a direction x (3·n f64s) in which the energy falls, or stays.
+fn _tawami_downhill(t: *TawamiSystem, bad, x: *f64): i64 {
+    memset(x, 0, 24 * t.n);
+    var k = bad / 3;
+    var y: *f64 = x + 3 * k;
+    var pivot: *f64 = _tawami_f64s(t.pivot);
+    var l: *f64 = pivot + 9 * k;
+    y[bad - 3 * k] = 1.0;
+    if (bad - 3 * k == 2) { y[1] = -l[7] * l[4]; }
+    if (bad - 3 * k >= 1) { y[0] = -(l[3] * y[1] + l[6] * y[2]) * l[0]; }
+    return _tawami_back(t, x, k);
+}

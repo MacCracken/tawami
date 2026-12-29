@@ -40,7 +40,7 @@ cyrius deps                          # resolve sibling deps
 cyrius build programs/smoke.cyr build/tawami-smoke
 cyrius test                          # run [test] files + tests/*.tcyr
 bash scripts/gates.sh                # everything CI runs, on three targets
-cyrius distlib                       # refresh dist/tawami.cyr after a change in src/
+cyrius distlib --all                 # refresh both bundles in dist/ after a change in src/
 ```
 
 ## Key Principles

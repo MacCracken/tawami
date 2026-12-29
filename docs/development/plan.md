@@ -69,7 +69,7 @@ place without forces by Newton's method. The largest distance of a point from it
 
 **Mended for what rests, in phase 1.1**: springs learn what they have to hold while a world settles, and all of these mistakes go to nothing
 ([ADR 0011](../adr/0011-springs-learn.md)). The table stays true for what moves. Phase 1.2 found two cases where learning isn't enough, so D12 is still needed: very stiff or fine
-bending, which settles slowly, and wrinkles, which need short steps to rest at all ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
+bending, which settles slowly, and wrinkles, which need short steps to rest at all ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)). Phase 1.3 brought it: `tawami_rest`.
 
 **How fast is it?** On a Ryzen 7 5800H (8 cores) that had much other work, so these are upper limits; the best of 30 to 60 frames:
 
@@ -94,7 +94,7 @@ one that lost it: then the middle frame of the run with 8 took 71 ms in place of
 | Distance to simple bodies and to triangles | hisab `sdf_*`, `geo_closest_point_on_triangle`, `geo_segment_closest_point` | as they are, or their formulas in the inner loop, as each of hisab's vectors takes memory of its own |
 | Finding neighbours | hisab `spatial_hash_*`, `bvh_*` | M2 |
 | Which triangles share an edge, for bending | hisab `halfedge_from_triangles` | M1 |
-| A second calculation to compare with | hisab's sparse matrices (`csr_*`) and solvers (`solve_gmres_checked`, `solve_bicgstab_checked`, conjugate gradients) | in the tests (D6), and for D12 |
+| A second calculation to compare with | hisab's sparse matrices (`csr_*`) and solvers (`solve_gmres_checked`, `solve_bicgstab_checked`, conjugate gradients) | not used: too slow for a cloth ([ADR 0013](../adr/0013-a-solver-of-its-own.md)). The tests have a full system, and D12 a direct solver |
 | Angles, logarithms | ganita, correctly rounded | outside the inner loop |
 | Stiffness of a solid from its two moduli, stretching of rubber | dravya `dravya_shear_modulus`, `dravya_lame_lambda`, `dravya_neo_hookean_*` | M4 |
 | Filling a shape with tetrahedra | — | hisab has triangles only (`delaunay_2d`). M4 lays a lattice of tetrahedra over the shape and needs no more |
@@ -215,6 +215,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 | S3 | impetus | **Is this place inside a body, and how deep?** A test for every shape is on its roadmap already. Pushing back works today: `ImForce` takes a point | M7 |
 | S4 | garjan | **Cloth that sounds as it moves.** Today it takes a wind from 0 to 1 | M7 |
 | S5 | kiran | **A component for cloth**, after 2.0.0. "Cloth, hair" stands on its roadmap under the graphics card | M7 |
+| S6 | hisab | **A direct solver for sparse symmetric systems**, with an order that adds little. Its two solvers for sparse systems creep up to the answer. tawami has one now, which could move there ([ADR 0013](../adr/0013-a-solver-of-its-own.md)) | nothing waits for it |
 
 ---
 

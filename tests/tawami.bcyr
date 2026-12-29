@@ -1,6 +1,6 @@
 # tawami.bcyr — how long a frame of 20 small steps takes: `cyrius bench tests`.
 
-include "src/lib.cyr"
+include "src/model.cyr"
 
 # A cotton cloth of 90 cm with side × side points, hung up at two corners.
 fn cloth(w: *TawamiWorld, side) {
@@ -40,6 +40,24 @@ fn frames(name: cstring, w: *TawamiWorld, count) {
     return 0;
 }
 
+# Times the last calculation, three times over from the same place, under `name`.
+fn resting(name: cstring, w: *TawamiWorld) {
+    var size = 32 * tawami_points(w);
+    var from = fl_alloc(size);
+    memcpy(from, _tawami_row(_tawami_place(w), 0), size);
+    var b = bench_new(name);
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        memcpy(_tawami_row(_tawami_place(w), 0), from, size);
+        bench_batch_start(b);
+        var left: f64 = tawami_rest(w);
+        bench_batch_stop(b, 1);
+        if (left > 0.000000000001) { println("  not at rest"); }
+    }
+    bench_report(b);
+    fl_free(from);
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -48,6 +66,9 @@ fn main(): i64 {
     frames("frame/cloth_32x32", &w, 10);
     tawami_settle(&w, 0.2);
     frames("frame/cloth_32x32_that_has_learned", &w, 10);
+    tawami_move(&w, 31, 0.66, 0.0, 0.0);
+    tawami_settle(&w, 4.0);
+    resting("rest/cloth_32x32_in_wrinkles", &w);
     tawami_drop(&w);
     var a: f64[3];
     var b: f64[3];

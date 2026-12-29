@@ -15,12 +15,15 @@
 - **Phase 1.1 is done**: points, springs, ropes, small steps, and settling. A hanging tape, chains and nets rest within 1e-10 m of where they should.
 - **Phase 1.2 is done**: bending, twist, and cloths with the numbers of a fabric. A beam sinks as its formula says, with a mistake of 1/n² for n links. No contact yet:
   a cloth falls through everything, itself included.
-- **Known limits**: very stiff or fine bending settles slowly, and a cloth with wrinkles may need more small steps to come to rest at all
-  ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)). `tawami_unrest` shows both.
-- **Next is phase 1.3**, the last calculation that finds the resting place.
+- **Phase 1.3 is done**: `tawami_rest`, the last calculation, in the second bundle. It takes a world that has settled a little to its exact resting place: 1e-13 N is left on a cloth, also on
+  one in wrinkles that never rests by small steps.
+- **Known limits**: with too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
+  In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
+- **Next is phase 1.4**, simple bodies and contact.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
-  (the [plan](plan.md#51-sand-for-games), §5.1); and where the numbers of fabrics come from (P3), which can wait until 0.2.0.
+  (the [plan](plan.md#51-sand-for-games), §5.1); where the numbers of fabrics come from (P3), which can wait until 0.2.0; and whether `tawami_rest` should be in the first bundle too, as it needs
+  no other library ([ADR 0007](../adr/0007-two-bundles.md)).
 
 ## Toolchain
 
@@ -28,11 +31,12 @@
 
 ## Tests
 
-- 7 suites with 226 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 117 numbers, is the same on all of them to
+- 8 suites with 263 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 154 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
-- a fuzzer: 600 random worlds with ropes, bends and cloths, each moved twice, and 3,000 calls with odd numbers, under poisoned memory
-- two examples with the output they must print
+- two fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, each moved twice, and 3,000 calls with odd numbers; and 400 random worlds brought to rest, each twice.
+  40 of these are not reached; more than 60 would be an error
+- three examples with the output they must print
 - `bash scripts/gates.sh` runs all of it in under a minute
 
 ## Speed
@@ -40,10 +44,12 @@
 `cyrius bench tests`, a frame of 20 small steps on one core of a Ryzen 7 5800H, which was nearly idle: a cloth of 32 × 32 points 8.8 ms, the same once it has learned 17.5 ms, a rope of
 1,000 links 1.3 ms. That cloth has 3,906 springs, 1,920 bends and 961 twists. In phase 1.1, with other work on the machine, its springs alone took 5.3 and 8.8 ms.
 
+`tawami_rest` for a cloth of 32 × 32 points in wrinkles that has settled for 4 seconds: 0.46 s. One of 61 × 61 that had settled for 2 seconds took about 20 s.
+
 ## Dependencies
 
 - stdlib — see `cyrius.cyml`
-- For the second bundle only: hisab 3.6.0 from 1.3, and katachi 0.1.0 from 1.6. From 0.3.0: dravya 2.2.0
+- For the second bundle only: katachi 0.1.0 from 1.6, and hisab 3.6.0 with it. From 0.3.0: dravya 2.2.0
 
 ## Users
 

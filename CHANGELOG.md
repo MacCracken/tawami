@@ -14,10 +14,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ([ADR 0012](docs/adr/0012-bending-is-a-distance.md)).
 - **Cloth** (`tawami_cloth`, `TawamiFabric`): a piece of fabric with its mass, stretch along both threads, shear and bending in SI units. It stretches, bends and twists as the formulas for a
   strip, a beam and a plate say. There is no contact yet.
+- **The exact resting place** (`tawami_rest`, in the second bundle, `dist/tawami-model.cyr`): Newton's method takes a world that has settled a little to where no force is left, 1e-13 N on a cloth, also with rods,
+  very stiff strips and wrinkles, and never to a place where it would only balance ([ADR 0010](docs/adr/0010-the-resting-place.md)). It has a sparse solver of its own ([ADR 0013](docs/adr/0013-a-solver-of-its-own.md)).
 - **Whether there are enough small steps**: `tawami_steps_wanted` says how many it takes for a mistake of, say, 1 %, and `tawami_too_long` how much too long the worst spring was.
 - `tawami_energy`, `tawami_tension` and the readers of places, speeds and time.
 - `scripts/gates.sh`: every check, on three targets, with the same numbers to the last digit on all of them. CI runs it.
-- Two examples: a [chain](docs/examples/chain.cyr) between two hooks, and a [cloth](docs/examples/cloth.cyr) that hangs and then swings.
-- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, twelve [decisions](docs/adr/README.md) and seven
+- Three examples: a [chain](docs/examples/chain.cyr) between two hooks, a [cloth](docs/examples/cloth.cyr) that hangs and then swings, and one at its [exact place](docs/examples/rest.cyr).
+- The [plan](docs/development/plan.md), the [roadmap](docs/development/roadmap.md) to 1.0.0, thirteen [decisions](docs/adr/README.md) and seven
   [notes](docs/architecture/README.md) on what the code has to respect.
 - `scripts/probes`: the programs that answered the four questions of M0. They are no part of the library.

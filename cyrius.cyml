@@ -25,6 +25,24 @@ modules = [
     "src/enough.cyr",
 ]
 
+# The second bundle, for models (ADR 0007): all of the first, and the last calculation. A program takes the one or the
+# other.
+[lib.model]
+modules = [
+    "src/error.cyr",
+    "src/buf.cyr",
+    "src/world.cyr",
+    "src/spring.cyr",
+    "src/bend.cyr",
+    "src/cloth.cyr",
+    "src/step.cyr",
+    "src/rest.cyr",
+    "src/enough.cyr",
+    "src/order.cyr",
+    "src/factor.cyr",
+    "src/still.cyr",
+]
+
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist"]
 

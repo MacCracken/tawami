@@ -5,23 +5,6 @@ include "tests/tell.cyr"
 include "tests/newton.cyr"
 include "tests/shared.cyr"
 
-# A strip of 4 cm, clamped at one end, sticking out level: note 001's strip, 2 cm wide, 150 g/m², 5e-6 N·m. The rope
-# begins one link inside the clamp. Half of the bend at the clamp belongs to the clamp, so that one is twice as stiff.
-fn strip(w: *TawamiWorld, links) {
-    var a: f64[3];
-    var b: f64[3];
-    var l: f64 = 0.04 / f64_from(links);
-    a[0] = -l; a[1] = 0.0; a[2] = 0.0;
-    b[0] = 0.04; b[1] = 0.0; b[2] = 0.0;
-    tawami_init(w);
-    tawami_rope(w, &a, &b, links + 1, 0.15 * 0.02 * (0.04 + l), 1000.0 * 0.02);
-    tawami_stiffen(w, 1, links, 0.0000001);
-    tawami_bend(w, 0, 1, 2, 0.0000002);
-    tawami_hold(w, 0);
-    tawami_hold(w, 1);
-    return 0;
-}
-
 # Under a hundred-thousandth of the earth's gravity the strip hardly bends, and sinks by q·L⁴/(8·B) at its end, q
 # being its weight for each metre. The mistake of n links shrinks with n².
 fn test_beam() {
@@ -30,7 +13,7 @@ fn test_beam() {
     var before: f64 = 0.0;
     for (var links = 5; links <= 20; links = links * 2) {
         var w: TawamiWorld;
-        strip(&w, links);
+        strip(&w, links, 0.04, 0, 1.0);
         tawami_gravity(&w, 0.0, -0.0000981, 0.0);
         tawami_settle(&w, 12.0);
         var off: f64 = -height(&w, links + 1) / right - 1.0;
@@ -48,7 +31,7 @@ fn test_strip() {
     test_group("a soft strip");
     for (var links = 5; links <= 20; links = links * 2) {
         var w: TawamiWorld;
-        strip(&w, links);
+        strip(&w, links, 0.04, 0, 1.0);
         tawami_settle(&w, 20.0);
         told("its end hangs at, m", height(&w, links + 1));
         assert(against_newton(&w) < 0.0000001, "within 1e-7 m");
@@ -139,9 +122,9 @@ fn test_twist() {
     return 0;
 }
 
-# Three points, the last of which is turned back until it lies beside the first: the energy must grow all the way, up to
-# k/2 times the square of the shorter leg, k being 2·EI·(l + m)/(l·m)². Before this was tested, a shut fold counted as
-# straight. One that is open by 0.3 opens by itself.
+# Three points, the last of which is turned back until it lies beside the first: the energy must grow all the way, up
+# to k/2 times the square of the shorter leg, k being 2·EI·(l + m)/(l·m)². Before this was tested, a shut fold counted
+# as straight. One that is open by 0.3 opens by itself.
 fn test_shut() {
     test_group("a fold that shuts");
     var w: TawamiWorld;

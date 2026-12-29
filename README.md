@@ -23,12 +23,12 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 ```
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
-cloth, lets one corner go, and asks how many small steps that takes.
+cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles.
 
 ## What it promises
 
 - **The same bits** on x86_64, aarch64 and Windows, and with any number of threads.
-- **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. For what moves,
+- **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. `tawami_rest` goes the last part of the way at once. For what moves,
   `tawami_steps_wanted` says how many small steps a mistake of 1 % takes, and more are always allowed.
 - **Real numbers.** A fabric has a mass, a stretch, a shear and a bending in SI units, each with a source, and no knobs from 0 to 1.
 
@@ -41,6 +41,10 @@ cloth, lets one corner go, and asks how many small steps that takes.
 | How stiff and how strong a material is | [dravya](https://github.com/MacCracken/dravya) |
 | **What stays in one piece and gives way** | **tawami** |
 | Shapes, and what they look like | [katachi](https://github.com/MacCracken/katachi), [hada](https://github.com/MacCracken/hada) |
+
+## Two bundles
+
+A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that and `tawami_rest`, and later the way to katachi. Neither needs another library today.
 
 ## Documents
 

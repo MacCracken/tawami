@@ -1,0 +1,275 @@
+# still.tcyr — the last calculation (tawami_rest), against formulas and the second calculation. They share no code:
+# that one has its own forces, takes their slopes by differences and solves a full system.
+
+include "src/model.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+
+# Chains of 1.5 m between hooks 1 m apart that have hardly settled: a soft one, a stiff one, and one of rods.
+fn test_chain() {
+    test_group("a chain");
+    var right: f64[128];
+    for (var k = 0; k < 3; k = k + 1) {
+        var w: TawamiWorld;
+        var stretch: f64 = 20.0;
+        if (k == 1) { stretch = 100000.0; }
+        if (k == 2) { stretch = 0x7FF0000000000000; }
+        tawami_init(&w);
+        var a: f64[3];
+        var b: f64[3];
+        a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+        b[0] = 1.5; b[1] = 0.0; b[2] = 0.0;
+        tawami_rope(&w, &a, &b, 30, 0.3, stretch);
+        tawami_hold(&w, 0);
+        tawami_hold(&w, 30);
+        tawami_move(&w, 30, 1.0, 0.0, 0.0);
+        tawami_settle(&w, 1.0);
+        told("force before, N", tawami_unrest(&w));
+        var left: f64 = tawami_rest(&w);
+        chain_shape(30, 0.05, stretch, 0.01 * 9.81, 1.0, &right);
+        var off: f64 = 0.0;
+        for (var i = 0; i < 30; i = i + 1) {
+            var p: f64[3];
+            tawami_where(&w, i + 1, &p);
+            off = worse(off, p[0] - right[2 * i]);
+            off = worse(off, p[1] - right[2 * i + 1]);
+            off = worse(off, p[2]);
+        }
+        told("force left, N", left);
+        told("largest distance from the right shape, m", off);
+        assert(left >= 0.0 && left < 0.000000001, "no force left above 1e-9 N");
+        assert(off < 0.0000000000001, "every link within 1e-13 m");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A tape of 1 m that is let go level, held at one end only, and has not moved yet. It ends hanging straight down,
+# longer by Hooke's m·g·L/(2·stretch), though nothing keeps it from turning about its upright axis.
+fn test_far() {
+    test_group("from far away");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+    b[0] = 0.6; b[1] = 0.0; b[2] = 0.8;
+    tawami_init(&w);
+    tawami_rope(&w, &a, &b, 20, 0.05, 1000.0);
+    tawami_hold(&w, 0);
+    var left: f64 = tawami_rest(&w);
+    var off: f64 = -1.0 - 0.05 * 9.81 / 2000.0 - height(&w, 20);
+    told("force left, N", left);
+    told("off by, m", off);
+    assert(left >= 0.0 && left < 0.000000001, "it finds the place");
+    assert(f64_abs(off) < 0.0000000000001, "within 1e-13 m");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Strips that bend: 40 links of 1 mm, which settle for minutes, and one that is a thousand times as stiff, which would
+# take hours. The stiff one is a beam: it sinks by ρ·g·L⁴/(8·B), and by 1/n² more with n links.
+fn test_strips() {
+    test_group("strips of 40 links");
+    var w: TawamiWorld;
+    strip(&w, 40, 0.04, 0, 1.0);
+    tawami_settle(&w, 1.0);
+    var left: f64 = tawami_rest(&w);
+    told("the end hangs at, m", height(&w, 41));
+    var off: f64 = against_newton(&w);
+    assert(left >= 0.0 && left < 0.00000000001, "no force left above 1e-11 N");
+    assert(off < 0.0000000001, "every point within 1e-10 m of the second calculation");
+    tawami_drop(&w);
+    strip(&w, 40, 0.04, 0, 1000.0);
+    tawami_settle(&w, 1.0);
+    left = tawami_rest(&w);
+    var right: f64 = 0.15 * 9.81 * 0.04 * 0.04 * 0.04 * 0.04 / (8.0 * 0.005);
+    told("the stiff one sinks by, over a beam's formula", -height(&w, 41) / right);
+    assert(left >= 0.0 && left < 0.000000001, "no force left above 1e-9 N");
+    assert(f64_abs(-height(&w, 41) / right - 1.0 - 1.0 / 1600.0) < 0.00001, "1/n² too far, as it should");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A strip that stands upright carries itself up to a height of (7.8373·B/(ρ·g))^(1/3), as Greenhill found in 1881.
+# Both strips here begin straight, where all forces are along them. The one that is 2 % lower stays, and the one that
+# is 2 % higher leans over, though nothing pushes it.
+fn test_upright() {
+    test_group("a strip that stands upright");
+    var most: f64 = ganita_f64_pow_cr(7.8373 * 0.000005 / (0.15 * 9.81), 1.0 / 3.0);
+    told("highest that stands, m", most);
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: TawamiWorld;
+        strip(&w, 20, most * (0.98 + 0.04 * f64_from(k)), 1, 1.0);
+        var left: f64 = tawami_rest(&w);
+        var p: f64[3];
+        tawami_where(&w, 21, &p);
+        var aside: f64 = f64_sqrt(p[0] * p[0] + p[2] * p[2]);
+        told("its upper end is aside by, m", aside);
+        assert(left >= 0.0 && left < 0.00000000001, "no force left above 1e-11 N");
+        if (k == 0) { assert(aside < 0.000000001, "the lower one stays"); }
+        if (k == 1) { assert(aside > 0.1 * most, "the higher one leans over"); }
+        against_newton(&w);
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Compares a cloth after the last calculation with the second one, which also finds that it is a hollow.
+fn check(w: *TawamiWorld, before: f64) {
+    var left: f64 = tawami_rest(w);
+    told("force before, N", before);
+    var off: f64 = against_newton(w);
+    assert(left >= 0.0 && left < 0.000000000001, "no force left above 1e-12 N");
+    assert(off < 0.00000000001, "every point within 1e-11 m");
+    return 0;
+}
+
+# The cloth of note 007, which never rests with 3 small steps in a frame, and stays at rest with 10. Then one that
+# hangs straight down between two corners that are too near: all of it lies in one plane, where it can't stay.
+fn test_cloths() {
+    test_group("cloths in wrinkles");
+    var f: TawamiFabric;
+    cotton(&f);
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        c[i] = 0.0;
+        s[i] = 0.0;
+        d[i] = 0.0;
+    }
+    s[0] = 0.9;
+    d[2] = 0.9;
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 3);
+    tawami_cloth(&w, &c, &s, &d, 12, 12, &f);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 12);
+    tawami_move(&w, 12, 0.66, 0.0, 0.0);
+    tawami_settle(&w, 3.0);
+    check(&w, tawami_unrest(&w));
+    tawami_rate(&w, 60, 10);
+    var low: f64 = height(&w, 162);
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    told("moves in a second by, m", height(&w, 162) - low);
+    assert(f64_abs(height(&w, 162) - low) < 0.0000000001, "and there it stays");
+    tawami_drop(&w);
+    s[0] = 0.24;
+    d[1] = -0.24;
+    d[2] = 0.0;
+    tawami_init(&w);
+    tawami_cloth(&w, &c, &s, &d, 8, 8, &f);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 8);
+    tawami_move(&w, 8, 0.23, 0.0, 0.0);
+    check(&w, tawami_unrest(&w));
+    var out: f64 = 0.0;
+    for (var i = 0; i < 81; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        out = worse(out, p[2]);
+    }
+    told("leaves its plane by, m", out);
+    assert(out > 0.001, "it has left its plane");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Without gravity and with nothing to hold it, a crumpled cloth becomes flat again, wherever and however it lies.
+fn test_floating() {
+    test_group("a cloth that floats");
+    var f: TawamiFabric;
+    cotton(&f);
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    c[0] = 0.0; c[1] = 0.0; c[2] = 0.0;
+    s[0] = 0.2; s[1] = 0.0; s[2] = 0.0;
+    d[0] = 0.0; d[1] = 0.0; d[2] = 0.2;
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_cloth(&w, &c, &s, &d, 6, 6, &f);
+    for (var i = 0; i < 49; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        tawami_move(&w, i, p[0], 0.003 * f64_from(i * i % 7), p[2]);
+    }
+    told("energy before, J", tawami_energy(&w));
+    var left: f64 = tawami_rest(&w);
+    told("force left, N", left);
+    told("energy, J", tawami_energy(&w));
+    assert(left >= 0.0 && left < 0.00000000001, "no force left above 1e-11 N");
+    assert(tawami_energy(&w) < 0.00000000000000000001, "nothing is stretched or bent");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A kilogram on a string of 1 m, tied to its end by a spring that has no length and can't be stretched.
+fn test_tied() {
+    test_group("two points that are tied together");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = 0.0; a[1] = 0.0; a[2] = 0.0;
+    b[0] = 0.6; b[1] = -0.8; b[2] = 0.0;
+    tawami_init(&w);
+    tawami_rope(&w, &a, &b, 10, 0.01, 0x7FF0000000000000);
+    tawami_hold(&w, 0);
+    var id = tawami_point(&w, 0.6, -0.8, 0.0, 1.0);
+    tawami_spring(&w, 10, id, 0.0, 0x7FF0000000000000);
+    var left: f64 = tawami_rest(&w);
+    told("force left, N", left);
+    told("apart by, m", _tawami_apart(&w, 10, id));
+    told("the end hangs at, m", height(&w, 10));
+    assert(left >= 0.0 && left < 0.0000001, "no force left above 1e-7 N");
+    assert(_tawami_apart(&w, 10, id) < 0.00001, "they are together within a hundredth of a millimetre");
+    assert(f64_abs(height(&w, 10) + 1.0) < 0.000000000001, "the string is as long as it was");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Where there is no resting place, or nothing to look for.
+fn test_edges() {
+    test_group("where there is nothing to find");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    assert(tawami_rest(&w) == 0.0, "an empty world rests");
+    tawami_point(&w, 0.0, 0.0, 0.0, 1.0);
+    tawami_point(&w, 1.0, 0.0, 0.0, 2.0);
+    tawami_point(&w, 2.0, 0.0, 0.0, 1.0);
+    tawami_spring(&w, 0, 1, 0.5, 10.0);
+    tawami_hold(&w, 2);
+    var left: f64 = tawami_rest(&w);
+    told("two points that nothing holds: force left, N", left);
+    assert(left > 19.0, "what nothing holds doesn't rest, and it says so");
+    var p: f64[3];
+    tawami_where(&w, 1, &p);
+    assert(p[0] == 1.0 && p[1] == 0.0, "and it hasn't moved");
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 1);
+    assert(tawami_rest(&w) == 0.0, "a world that is held everywhere rests");
+    tawami_hold(&w, 7);
+    assert(tawami_rest(&w) == -1.0, "a world with an error is left alone");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_chain();
+    test_far();
+    test_strips();
+    test_upright();
+    test_cloths();
+    test_floating();
+    test_tied();
+    test_edges();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

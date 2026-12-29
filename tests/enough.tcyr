@@ -2,29 +2,14 @@
 
 include "src/lib.cyr"
 include "tests/tell.cyr"
-
-# A strip of 4 cm, clamped at one end, sticking out level: note 001's strip, 2 cm wide, 150 g/m², 5e-6 N·m. The rope
-# begins one link inside the clamp. Half of the bend at the clamp belongs to the clamp, so that one is twice as stiff.
-fn strip(w: *TawamiWorld, links) {
-    var a: f64[3];
-    var b: f64[3];
-    var l: f64 = 0.04 / f64_from(links);
-    a[0] = -l; a[1] = 0.0; a[2] = 0.0;
-    b[0] = 0.04; b[1] = 0.0; b[2] = 0.0;
-    tawami_init(w);
-    tawami_rope(w, &a, &b, links + 1, 0.15 * 0.02 * (0.04 + l), 1000.0 * 0.02);
-    tawami_stiffen(w, 1, links, 0.0000001);
-    tawami_bend(w, 0, 1, 2, 0.0000002);
-    tawami_hold(w, 0);
-    tawami_hold(w, 1);
-    return 0;
-}
+include "tests/newton.cyr"
+include "tests/shared.cyr"
 
 # How long a swing of the strip takes, over the formula for a clamped beam, 2π·L²/(3.516·√(B/ρ)), without gravity or
 # drag. It is pushed in the shape of its slowest swing, so gently that it hardly bends.
 fn swing(links, steps): f64 {
     var w: TawamiWorld;
-    strip(&w, links);
+    strip(&w, links, 0.04, 0, 1.0);
     tawami_rate(&w, 60, steps);
     tawami_gravity(&w, 0.0, 0.0, 0.0);
     for (var i = 0; i <= links; i = i + 1) {
@@ -59,7 +44,7 @@ fn test_bending() {
         for (var k = 0; k < 2; k = k + 1) {
             var part: f64 = 0.01 + 0.04 * f64_from(k);
             var w: TawamiWorld;
-            strip(&w, links);
+            strip(&w, links, 0.04, 0, 1.0);
             var want = tawami_steps_wanted(&w, part);
             tawami_drop(&w);
             var slow: f64 = swing(links, want) / swing(links, 4 * want) - 1.0;
@@ -80,7 +65,7 @@ fn test_asking() {
     assert_eq(tawami_steps_wanted(&w, 0.01), 1, "nothing bends: one step");
     assert(tawami_too_long(&w) == 0.0, "nor is anything too long");
     tawami_drop(&w);
-    strip(&w, 10);
+    strip(&w, 10, 0.04, 0, 1.0);
     assert_eq(tawami_steps_wanted(&w, 0.0), 0, "no mistake at all can't be had");
     assert_eq(tawami_steps_wanted(&w, 0x7FF8000000000000), 0, "nor can one that is no number");
     assert_eq(tawami_steps_wanted(&w, 0.00000000000001), 10000, "there is an end to it");

@@ -1,0 +1,136 @@
+# random.cyr — random worlds for the fuzzers. The seed is fixed, so a failure can be repeated.
+
+var seed = 88172645463325252;
+
+# The next random word (Marsaglia's xorshift).
+fn next(): i64 {
+    seed = seed ^ (seed << 13);
+    seed = seed ^ (seed >> 7);
+    seed = seed ^ (seed << 17);
+    return seed;
+}
+
+# From 0 to n - 1.
+fn below(n): i64 { return (next() >> 16) % n; }
+
+# From -1 to 1.
+fn part(): f64 {
+    var x: f64 = f64_from(below(2000001) - 1000000) / 1000000.0;
+    return x;
+}
+
+# Numbers that go wrong in most programs.
+fn odd(): f64 {
+    var k = below(8);
+    if (k == 0) { return 0x7FF8000000000000; }
+    if (k == 1) { return 0x7FF0000000000000; }
+    if (k == 2) { return 0xFFF0000000000000; }
+    if (k == 3) {
+        var bits: i64[1];                            # the smallest number there is
+        bits[0] = 1;
+        var x: f64 = load64(&bits);
+        return x;
+    }
+    if (k == 4) { return 0x7FEFFFFFFFFFFFFF; }
+    if (k == 5) { return 0x8000000000000000; }
+    if (k == 6) { return -1.0; }
+    return 0.0;
+}
+
+# A stiffness from 1e-3 to 1e6 N/m.
+fn stiffness(): f64 {
+    var x: f64 = 0.001;
+    for (var i = below(10); i > 0; i = i - 1) { x = x * 10.0; }
+    return x;
+}
+
+# A fabric between silk and canvas.
+fn random_fabric(f: *TawamiFabric) {
+    f.mass = 0.02 + 0.001 * f64_from(below(500));
+    f.along = 200.0 + f64_from(below(10000));
+    f.across = 200.0 + f64_from(below(10000));
+    f.shear = 1.0 + f64_from(below(40));
+    f.bend_along = 0.000001 * f64_from(1 + below(300));
+    f.bend_across = 0.000001 * f64_from(1 + below(300));
+    return 0;
+}
+
+# A random world: points, some in one place, springs, some points held. rods: may some springs not give way at all?
+# Returns the world's error.
+fn random_world(w: *TawamiWorld, rods): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 1 + below(20));
+    tawami_drag(w, part() + 1.0);
+    var n = 1 + below(40);
+    for (var i = 0; i < n; i = i + 1) {
+        if (i > 0 && below(10) == 0) {
+            var p: f64[3];
+            tawami_where(w, i - 1, &p);
+            tawami_point(w, p[0], p[1], p[2], 0.1);
+        } else {
+            tawami_point(w, part(), part(), part(), 0.01 + 0.01 * f64_from(below(200)));
+        }
+        tawami_push(w, i, part(), part(), part());
+        if (below(8) == 0) { tawami_hold(w, i); }
+    }
+    for (var i = below(4 * n); i > 0 && n > 1; i = i - 1) {
+        var a = below(n);
+        var b = (a + 1 + below(n - 1)) % n;
+        var k: f64 = stiffness();
+        if (rods == 1 && below(6) == 0) { k = 0x7FF0000000000000; }
+        tawami_spring(w, a, b, part() + 1.0, k);
+    }
+    for (var i = below(n); i > 0 && n > 2; i = i - 1) {
+        var a = below(n - 2);
+        var p: f64[3];
+        var q: f64[3];
+        tawami_where(w, a, &p);
+        tawami_where(w, a + 1, &q);
+        if (p[0] == q[0]) { continue; }              # two points in one place can't bend
+        tawami_where(w, a + 2, &p);
+        if (p[0] == q[0]) { continue; }
+        tawami_bend(w, a, a + 1, a + 2, 0.00001 * stiffness());
+    }
+    if (below(3) == 0) {
+        var f: TawamiFabric;
+        random_fabric(&f);
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        for (var i = 0; i < 3; i = i + 1) {
+            c[i] = part();
+            s[i] = 0.0;
+            d[i] = 0.0;
+        }
+        var m = 1 + below(5);
+        var n = 1 + below(5);
+        s[below(2)] = 0.05 * f64_from(m);
+        d[2] = 0.06 * f64_from(n);
+        var first = tawami_cloth(w, &c, &s, &d, m, n, &f);
+        if (first >= 0 && below(2) == 0) { tawami_hold(w, first + below(m + 1)); }
+        if (first >= 0) { tawami_spring(w, 0, first, 0.1, stiffness()); }
+    }
+    return tawami_error(w);
+}
+
+# A number that depends on every place's bits.
+fn digest(w: *TawamiWorld): i64 {
+    var sum = tawami_error(w);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        for (var k = 0; k < 3; k = k + 1) { sum = (sum * 1099511628211) ^ load64(p + k); }
+    }
+    return sum;
+}
+
+# Ends the harness with a reason and the number of the world.
+fn broken(what: cstring, turn) {
+    var t: u8[32];
+    print("fuzz failed: ", 13);
+    print(what, strlen(what));
+    fmt_int_buf(turn, &t);
+    print(" in world ", 10);
+    println(&t);
+    sys_exit_group(1);
+    return 0;
+}

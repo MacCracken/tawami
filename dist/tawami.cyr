@@ -459,8 +459,9 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
 #
 # Bending is a distance, and what resists it is a spring that wants the distance to be 0:
 # - three points in a row bend by as much as the middle one is away from the piece of line between the others. With l
-#   between them and a radius r that is l²/(2·r), so a beam's E·I acts as 4·E·I/l³ newtons for each metre. It has to be
-#   the piece: the line goes on behind its ends, and a fold that is shut would lie on it again, as if it were straight;
+#   between them and a radius r that is l²/(2·r), so a beam's E·I acts as 4·E·I/l³ newtons for each metre. It has to
+#   be the piece: the line goes on behind its ends, and a fold that is shut would lie on it again, as if it were
+#   straight;
 # - a mesh twists by as much as its two diagonals pass each other by. These distances know nothing of stretching.
 #   Rules that also resist it, such as a - 2·b + c, work against the springs, and a world with both hardly settles
 #   (note 005). Their slopes are exact (the point of a line that is nearest takes part by as much as it is near to
@@ -800,29 +801,33 @@ fn _tawami_bend_forces(w: *TawamiWorld, rows: *TawamiBuf, h: f64, light, what): 
     return 0;
 }
 
+# The energy of a bend, and of a twist, in joules, with the points at the places in `row`.
+fn _tawami_bent(row: *TawamiBuf, s: *TawamiBend): f64 {
+    var a: *f64 = _tawami_row(row, s.a);
+    var b: *f64 = _tawami_row(row, s.b);
+    var c: *f64 = _tawami_row(row, s.c);
+    var t: f64 = _tawami_beside(a, b, c);
+    var sum: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var off: f64 = b[k] - a[k] - t * (c[k] - a[k]);
+        sum = sum + off * off;
+    }
+    return 0.5 * sum / s.soft;
+}
+fn _tawami_twisted(row: *TawamiBuf, s: *TawamiTwist): f64 {
+    var o: f64[6];
+    var a: *f64 = _tawami_row(row, s.a);
+    var b: *f64 = _tawami_row(row, s.b);
+    if (_tawami_pass(a, b, _tawami_row(row, s.c), _tawami_row(row, s.d), &o) == 0) { return 0.0; }
+    return 0.5 * o[3] * o[3] / s.soft;
+}
+
 # The energy of everything that is bent or twisted, in joules.
 fn _tawami_bend_energy(w: *TawamiWorld): f64 {
     var e: f64 = 0.0;
-    for (var i = 0; i < tawami_bends(w); i = i + 1) {
-        var s: *TawamiBend = _tawami_bend_at(w, i);
-        var a: *f64 = _tawami_row(_tawami_place(w), s.a);
-        var b: *f64 = _tawami_row(_tawami_place(w), s.b);
-        var c: *f64 = _tawami_row(_tawami_place(w), s.c);
-        var t: f64 = _tawami_beside(a, b, c);
-        for (var k = 0; k < 3; k = k + 1) {
-            var off: f64 = b[k] - a[k] - t * (c[k] - a[k]);
-            e = e + 0.5 * off * off / s.soft;
-        }
-    }
+    for (var i = 0; i < tawami_bends(w); i = i + 1) { e = e + _tawami_bent(_tawami_place(w), _tawami_bend_at(w, i)); }
     for (var i = 0; i < tawami_twists(w); i = i + 1) {
-        var s: *TawamiTwist = _tawami_twist_at(w, i);
-        var o: f64[6];
-        var row: *TawamiBuf = _tawami_place(w);
-        var a: *f64 = _tawami_row(row, s.a);
-        var b: *f64 = _tawami_row(row, s.b);
-        if (_tawami_pass(a, b, _tawami_row(row, s.c), _tawami_row(row, s.d), &o) == 1) {
-            e = e + 0.5 * o[3] * o[3] / s.soft;
-        }
+        e = e + _tawami_twisted(_tawami_place(w), _tawami_twist_at(w, i));
     }
     return e;
 }
@@ -1152,12 +1157,9 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
     return TAWAMI_ERR_NONE;
 }
 
-# The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is
-# worked out from where the points are, but for springs that can't be stretched, whose force is that of the last small
-# step. Points that are held don't count.
-#must_use
-fn tawami_unrest(w: *TawamiWorld): f64 {
-    var most: f64 = 0.0;
+# Adds up all that pulls at each point, in newtons, in its row of `load`: its weight, the springs and what is bent.
+# Springs that can't be stretched count with the force of the last small step, all others with what their length says.
+fn _tawami_add_up(w: *TawamiWorld): i64 {
     var n = tawami_points(w);
     var rows: *TawamiBuf = _tawami_load(w);
     for (var i = 0; i < n; i = i + 1) {
@@ -1186,6 +1188,18 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
         }
     }
     _tawami_bend_forces(w, rows, 1.0, 0, 1);
+    return 0;
+}
+
+# The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is
+# worked out from where the points are, but for springs that can't be stretched, whose force is that of the last small
+# step. Points that are held don't count.
+#must_use
+fn tawami_unrest(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    var n = tawami_points(w);
+    var rows: *TawamiBuf = _tawami_load(w);
+    _tawami_add_up(w);
     for (var i = 0; i < n; i = i + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), i);
         var l: *f64 = _tawami_row(rows, i);
@@ -1225,15 +1239,15 @@ fn tawami_energy(w: *TawamiWorld): f64 {
 # enough.cyr — are there enough small steps? Two answers: one before anything moves, for bending, and one while it
 # moves, for length. What has settled needs neither (src/rest.cyr).
 
-# How many small steps a frame should have, so that whatever bends swings at the right pace, and no spring is too long,
-# both within `part`: 0.01 for one in a hundred. From 1 to 10000, and 0 for a `part` that is not above 0.
+# How many small steps a frame should have, so that whatever bends swings at the right pace, and no spring is too
+# long, both within `part`: 0.01 for one in a hundred. From 1 to 10000, and 0 for a `part` that is not above 0.
 #
 # Bending is known from the start. A pass treats it as softer than it is, and the more so, the closer the points are.
-# For a strip whose points lie l apart, a swing takes longer by about h²·B/(ρ·l⁴) of its time, h being the small step, B
-# its stiffness for each metre of width and ρ its mass for each square metre (note 006 has the measurements). In terms
-# of a rule that is a sixth of h² times how fast its force alone would bring its points back; for the twist of a mesh,
-# an eighth. Lengths have to be seen first: tawami_too_long is taken from the last small step, and goes with h². So ask
-# again when the world has moved for a while.
+# For a strip whose points lie l apart, a swing takes longer by about h²·B/(ρ·l⁴) of its time, h being the small step,
+# B its stiffness for each metre of width and ρ its mass for each square metre (note 006 has the measurements). In
+# terms of a rule that is a sixth of h² times how fast its force alone would bring its points back; for the twist of a
+# mesh, an eighth. Lengths have to be seen first: tawami_too_long is taken from the last small step, and goes with h².
+# So ask again when the world has moved for a while.
 #must_use
 fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     if (!(part > 0.0)) { return 0; }
