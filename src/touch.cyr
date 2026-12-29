@@ -38,6 +38,7 @@ fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
         return _tawami_fail(w, TAWAMI_ERR_POINT);
     }
     if (!(far >= 0.0 && far <= 1000.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    _tawami_wake_all(w);
     for (var i = 0; i < count; i = i + 1) {
         var q: *TawamiFour = _tawami_row(_tawami_was(w), first + i);
         q.w = far;
@@ -262,13 +263,17 @@ fn tawami_pressure(w: *TawamiWorld, i, out: *f64): i64 {
         out[2] = out[2] - t.force_z;
         t = t + 1;
     }
-    b = _tawami_holds(w);
-    for (var k = 0; k < b.len; k = k + 1) {
-        var r: *TawamiHold = _tawami_hold_at(w, k);
-        if (r.body == i) {
-            out[0] = out[0] - r.force;
-            out[1] = out[1] - r.force_y;
-            out[2] = out[2] - r.force_z;
+    for (var k = 0; k < 2; k = k + 1) {
+        b = _tawami_holds(w);
+        if (k == 1) { b = _tawami_slept_holds(w); }
+        var r: *TawamiHold = _tawami_as_holds(b.ptr);
+        for (var left = b.len; left > 0; left = left - 1) {
+            if (r.body == i) {
+                out[0] = out[0] - r.force;
+                out[1] = out[1] - r.force_y;
+                out[2] = out[2] - r.force_z;
+            }
+            r = r + 1;
         }
     }
     return 1;

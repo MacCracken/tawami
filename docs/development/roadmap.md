@@ -58,7 +58,8 @@ source.
 - [ ] **3.2 Fabrics**: mass, stretch along both threads, shear, bending. Their sources are to be settled before (P3).
 - [x] **3.3 Wind** (2026-12-29), through pavan's fields: `tawami_air`, `tawami_wind`, `tawami_wind_at`. Every face is a flat plate and every rope a cylinder in the stream ([ADR 0021](../adr/0021-the-air-meets-plates.md)), and still air slows what falls. Plates, cylinders, a falling sheet and hanging ropes against their formulas; `tawami_rest` in a wind.
       A flag flaps by itself ([note 014](../architecture/014-what-flaps-has-no-rest.md)).
-- [ ] **3.4 Rest**: what doesn't move costs nothing. And `tawami_rest` with a decomposition that works on blocks and on several cores: it takes one to two minutes for a cloth of 45 × 45 points on a stool.
+- [x] **3.4 Rest** (2026-12-29): what doesn't move costs nothing, once `tawami_sleep` is called ([ADR 0023](../adr/0023-what-touches-sleeps-together.md)). And `tawami_rest` works in packs, four numbers at a time and on several threads ([ADR 0022](../adr/0022-packs-for-the-last-calculation.md)): a turn for 45 × 45 points takes 16 ms with eight threads, where it took 126. What still makes the stool's cloth take most of a
+      minute are its many turns, for one face across the rim of the seat.
 - [ ] **Release 0.2.0**
 
 ## 0.3.0 — Soft solids

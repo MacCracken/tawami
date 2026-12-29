@@ -78,6 +78,7 @@ fn _tawami_body(w: *TawamiWorld, kind, place: *TawamiFour, a: *f64, b, round: f6
     var id = tawami_bodies(w);
     var s: *TawamiBody = _tawami_as_bodies(_tawami_buf_add(_tawami_bodies(w), 1, sizeof(TawamiBody)));
     if (s == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    _tawami_wake_all(w);
     s.kind = kind;
     s.x = place.x;
     s.y = place.y;

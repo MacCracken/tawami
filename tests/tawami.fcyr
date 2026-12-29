@@ -58,7 +58,8 @@ fn odd_calls() {
     for (var turn = 0; turn < 3000; turn = turn + 1) {
         var w: TawamiWorld;
         random_world(&w, 1);
-        var k = below(22);
+        var k = below(23);
+        if (k == 22) { tawami_sleep(&w, odd()); }
         if (k > 14) { random_bodies(&w); }
         var i = below(45) - 2;
         var j = below(45) - 2;

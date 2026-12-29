@@ -17,6 +17,7 @@
 #must_use
 fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     if (!(part > 0.0)) { return 0; }
+    _tawami_nap_lift(w, 1);
     var most: f64 = 0.0;
     var row: *TawamiBuf = _tawami_place(w);
     for (var i = 0; i < tawami_bends(w); i = i + 1) {
@@ -49,6 +50,7 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
         var quick: f64 = f64_abs(s.knows) * (a.w + b.w);
         if (far > 0.0 && quick > most * far) { most = quick / far; }
     }
+    _tawami_nap_lift(w, 0);
     long = f64_sqrt(most) / f64_from(w.frames);
     if (long > want) { want = long; }
     if (!(want < 10000.0)) { return 10000; }

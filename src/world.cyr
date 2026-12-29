@@ -71,6 +71,13 @@ struct TawamiWorld {
     # these was made. dead: 1 while the forces in `gales` hold, wherever the points go.
     air: TawamiAir; layers: TawamiBuf; corners: TawamiBuf; drafts: TawamiBuf; gales: TawamiBuf;
     airy_points; airy_patches; dead;
+    # src/nap.cyr. nap: within how many metres what sleeps has to stay for a second; 0: nothing sleeps. naps: for each
+    # point where it was a while ago, and 1 while it sleeps; isle: what it belongs to; isles: these; ups: in which
+    # tasks somebody is awake. nap_points, nap_rules: how many there were when the isles were found, or -1. nappers,
+    # lively: how many sleep, and how many are awake and not held. woken: 1 when that has changed since `ups`.
+    # slept_holds, slept_closes: what sleepers touch, out of everybody's way.
+    nap: f64; naps: TawamiBuf; isle: TawamiBuf; isles: TawamiBuf; ups: TawamiBuf;
+    nap_points; nap_rules; nappers; lively; woken; slept_holds: TawamiBuf; slept_closes: TawamiBuf;
     error;
 }
 
@@ -175,6 +182,12 @@ fn tawami_init(w: *TawamiWorld): i64 {
 fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
+    _tawami_buf_drop(_tawami_naps(w));
+    _tawami_buf_drop(_tawami_isle_row(w));
+    _tawami_buf_drop(_tawami_isles(w));
+    _tawami_buf_drop(_tawami_ups(w));
+    _tawami_buf_drop(_tawami_slept_holds(w));
+    _tawami_buf_drop(_tawami_slept_closes(w));
     _tawami_buf_drop(_tawami_plans(w));
     _tawami_buf_drop(_tawami_layers(w));
     _tawami_buf_drop(_tawami_corners(w));
@@ -242,6 +255,7 @@ fn _tawami_near(x: f64, y: f64, z: f64): i64 {
 fn tawami_gravity(w: *TawamiWorld, x: f64, y: f64, z: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    if (x != w.gx || y != w.gy || z != w.gz) { _tawami_wake_all(w); }
     w.gx = x;
     w.gy = y;
     w.gz = z;
@@ -336,6 +350,7 @@ fn _tawami_weave(w: *TawamiWorld, id, first, x: f64, y: f64): i64 {
 fn _tawami_has(w: *TawamiWorld, id): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return 0; }
     if (id < 0 || id >= tawami_points(w)) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
+    _tawami_wake_point(w, id);                       # whoever asks here is going to do something to it
     return 1;
 }
 
@@ -345,6 +360,7 @@ fn tawami_hold(w: *TawamiWorld, id): i64 {
     var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 0.0;
+    w.nap_points = -1;
     v.x = 0.0;
     v.y = 0.0;
     v.z = 0.0;
@@ -357,6 +373,7 @@ fn tawami_let_go(w: *TawamiWorld, id): i64 {
     var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 1.0 / v.w;
+    w.nap_points = -1;
     return TAWAMI_ERR_NONE;
 }
 

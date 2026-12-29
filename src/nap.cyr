@@ -1,0 +1,593 @@
+# nap.cyr — what doesn't move sleeps, and costs nothing (ADR 0023).
+#
+# What hangs together by springs, bends, twists, threads or faces is an isle. Points that are held belong to none, as
+# nothing gets past them. An isle whose points have all stayed within some distance for a second is calm. It falls
+# asleep when all that touches it is calm as well, and wakes when something awake touches it, or something is done to it
+# or to the world. So nobody ever has to work out what a sleeper and one who is awake do to each other.
+#
+# While a point sleeps it counts as held: one over its mass is 0. Most loops leave it alone then, and what works on
+# whole tasks of points or rules leaves out those in which everybody sleeps. Who sleeps isn't paired with bodies, or
+# with others that sleep. What its contacts know is put aside, and is there again when it wakes.
+
+# How near two things are that touch, in metres.
+#must_use
+#inline
+fn _tawami_nap_near(): f64 { return 0.00002; }
+
+# An isle: for how many frames it has been calm, 1 while it sleeps, and the first of those that touch it, while that is
+# being worked out.
+struct TawamiIsle { calm; asleep; link; }
+
+# Some of the tasks of a job: job(w, about, list[k]) for each k.
+struct TawamiThose { job; about; list; }
+
+#inline
+fn _tawami_naps(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, naps); }
+#inline
+fn _tawami_isle_row(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, isle); }
+#inline
+fn _tawami_isles(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, isles); }
+#inline
+fn _tawami_ups(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, ups); }
+#inline
+fn _tawami_isle_at(w: *TawamiWorld, i): *TawamiIsle {
+    var b: *TawamiBuf = _tawami_isles(w);
+    return b.ptr + i * sizeof(TawamiIsle);
+}
+#inline
+fn _tawami_slept_holds(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, slept_holds); }
+#inline
+fn _tawami_slept_closes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, slept_closes); }
+fn _tawami_as_those(p): *TawamiThose { return p; }
+
+# What has stayed within `far` metres of one place for a second falls asleep, with all that hangs on it and touches it:
+# it stands still and costs nothing until something touches it or is done to it. 0.0: nothing sleeps, as in the
+# beginning. A millimetre is a good value for a room. An error code.
+fn tawami_sleep(w: *TawamiWorld, far: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (!(far >= 0.0 && far <= 1000000.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    _tawami_wake_all(w);
+    w.nap = far;
+    w.nap_points = -1;
+    return TAWAMI_ERR_NONE;
+}
+
+# 1 when point `id` sleeps, else 0. One that is held never does.
+#must_use
+fn tawami_asleep(w: *TawamiWorld, id): i64 {
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    if (w.nappers == 0 || id < 0 || id >= isle.len) { return 0; }
+    return _tawami_naps_at(w, id);
+}
+
+# The same for a point that there is, when it is known that some sleep.
+#inline
+fn _tawami_naps_at(w: *TawamiWorld, id): i64 {
+    var n: *TawamiFour = _tawami_row(_tawami_naps(w), id);
+    return n.w == 1.0;
+}
+
+# 1 when one of three points sleeps, and so all of them that aren't held.
+fn _tawami_nap_patch(w: *TawamiWorld, a, b, c): i64 {
+    if (w.nappers == 0) { return 0; }
+    if (_tawami_naps_at(w, a) == 1 || _tawami_naps_at(w, b) == 1) { return 1; }
+    return c >= 0 && _tawami_naps_at(w, c) == 1;
+}
+
+# 1 when point `id` stays where it is: it sleeps, or it is held and hasn't been moved.
+#inline
+fn _tawami_nap_quiet(w: *TawamiWorld, id): i64 {
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    var n: *TawamiFour = _tawami_row(_tawami_naps(w), id);
+    return p.w == 0.0 && n.w != -1.0;
+}
+
+# Puts what sleepers touch out of everybody's way. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_put_aside(w: *TawamiWorld): i64 {
+    var holds: *TawamiBuf = _tawami_holds(w);
+    var kept = 0;
+    for (var i = 0; i < holds.len; i = i + 1) {
+        var h: *TawamiHold = _tawami_hold_at(w, i);
+        if (_tawami_nap_patch(w, h.a, h.b, h.c) == 1) {
+            var to = _tawami_buf_add(_tawami_slept_holds(w), 1, sizeof(TawamiHold));
+            if (to == 0) { return 0; }
+            memcpy(to, h, sizeof(TawamiHold));
+        } else {
+            if (kept < i) { memcpy(_tawami_hold_at(w, kept), h, sizeof(TawamiHold)); }
+            kept = kept + 1;
+        }
+    }
+    holds.len = kept;
+    var list: *TawamiBuf = _tawami_awake(w);
+    kept = 0;
+    for (var i = 0; i < list.len; i = i + 1) {
+        var id = load64(list.ptr + 8 * i);
+        var r: *TawamiClose = _tawami_close_at(w, id);
+        var quiet = _tawami_nap_quiet(w, r.a) & _tawami_nap_quiet(w, r.b);
+        quiet = quiet & _tawami_nap_quiet(w, r.c) & _tawami_nap_quiet(w, r.d);
+        if (quiet == 0) {
+            store64(list.ptr + 8 * kept, id);
+            kept = kept + 1;
+            continue;
+        }
+        if (_tawami_idle(r) == 0) {
+            var to = _tawami_buf_add(_tawami_slept_closes(w), 1, sizeof(TawamiClose));
+            if (to == 0) { return 0; }
+            memcpy(to, r, sizeof(TawamiClose));
+        }
+        var r0 = r;
+        memset(r0 + offsetof(TawamiClose, knows), 0, 48);      # what it knows and its force: they are elsewhere now
+        r.awake = 0;
+    }
+    list.len = kept;
+    w.horizon = 0.0;                                 # the next search leaves them out
+    return 1;
+}
+
+# Brings back what isle k touches, or all sleepers with k = -1. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_bring_back(w: *TawamiWorld, k): i64 {
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    var slept: *TawamiBuf = _tawami_slept_holds(w);
+    var kept = 0;
+    for (var i = 0; i < slept.len; i = i + 1) {
+        var h: *TawamiHold = _tawami_as_holds(slept.ptr) + i;
+        if (k < 0 || of[h.a] == k || of[h.b] == k || of[h.c] == k) {
+            var to = _tawami_buf_add(_tawami_holds(w), 1, sizeof(TawamiHold));
+            if (to == 0) { return 0; }
+            memcpy(to, h, sizeof(TawamiHold));
+        } else {
+            memcpy(_tawami_as_holds(slept.ptr) + kept, h, sizeof(TawamiHold));
+            kept = kept + 1;
+        }
+    }
+    slept.len = kept;
+    slept = _tawami_slept_closes(w);
+    kept = 0;
+    for (var i = 0; i < slept.len; i = i + 1) {
+        var r: *TawamiClose = _tawami_as_closes(slept.ptr) + i;
+        if (k < 0 || of[r.a] == k || of[r.b] == k || of[r.c] == k || of[r.d] == k) {
+            # As if it had just been awake: the next search takes over what it knows.
+            var b: *TawamiBuf = _tawami_closes(w);
+            var id = b.len;
+            var to = _tawami_buf_add(b, 1, sizeof(TawamiClose));
+            var slack = _tawami_buf_add(_tawami_slacks(w), 1, 8);
+            var next = _tawami_buf_add(_tawami_awake(w), 1, 8);
+            if (to == 0 || slack == 0 || next == 0) { return 0; }
+            memcpy(to, r, sizeof(TawamiClose));
+            store64(slack, _tawami_never());
+            store64(next, id);
+        } else {
+            memcpy(_tawami_as_closes(slept.ptr) + kept, r, sizeof(TawamiClose));
+            kept = kept + 1;
+        }
+    }
+    slept.len = kept;
+    w.horizon = 0.0;
+    return 1;
+}
+
+# Wakes isle k, or all with k = -1.
+fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
+    if (w.nappers == 0) { return 0; }
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    for (var i = 0; i < isle.len; i = i + 1) {
+        if (_tawami_naps_at(w, i) == 0 || (k >= 0 && of[i] != k)) { continue; }
+        var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        p.w = 1.0 / v.w;
+        n.w = 0.0;
+        w.nappers = w.nappers - 1;
+        w.lively = w.lively + 1;
+    }
+    var isles: *TawamiBuf = _tawami_isles(w);
+    for (var i = 0; i < isles.len; i = i + 1) {
+        if (k >= 0 && i != k) { continue; }
+        var e: *TawamiIsle = _tawami_isle_at(w, i);
+        e.asleep = 0;
+        e.calm = 0;
+    }
+    w.woken = 1;
+    if (_tawami_bring_back(w, k) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    return 0;
+}
+
+# Wakes everything: the world has changed for all.
+fn _tawami_wake_all(w: *TawamiWorld): i64 { return _tawami_wake_isle(w, -1); }
+
+# Wakes what point `id` belongs to, which is there: something is done to it.
+fn _tawami_wake_point(w: *TawamiWorld, id): i64 {
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    if (w.nappers == 0 || id >= isle.len || _tawami_naps_at(w, id) == 0) { return 0; }
+    return _tawami_wake_isle(w, load64(isle.ptr + 8 * id));
+}
+
+# Gives those who sleep their mass back (up = 1), so that somebody can ask what pulls at them, and takes it again.
+fn _tawami_nap_lift(w: *TawamiWorld, up): i64 {
+    if (w.nappers == 0) { return 0; }
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    for (var i = 0; i < isle.len; i = i + 1) {
+        if (_tawami_naps_at(w, i) == 0) { continue; }
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        p.w = 0.0;
+        if (up == 1) { p.w = 1.0 / v.w; }
+    }
+    return 0;
+}
+
+# How many rules and patches a world has, and the points of number `r` of them into `ids`: how many.
+fn _tawami_nap_rules(w: *TawamiWorld): i64 {
+    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + tawami_patches(w);
+}
+fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
+    if (r < tawami_springs(w)) {
+        var s: *TawamiSpring = _tawami_spring_at(w, r);
+        ids[0] = s.a;
+        ids[1] = s.b;
+        return 2;
+    }
+    r = r - tawami_springs(w);
+    if (r < tawami_bends(w)) {
+        var b: *TawamiBend = _tawami_bend_at(w, r);
+        ids[0] = b.a;
+        ids[1] = b.b;
+        ids[2] = b.c;
+        return 3;
+    }
+    r = r - tawami_bends(w);
+    if (r < tawami_twists(w)) {
+        var m: *TawamiTwist = _tawami_twist_at(w, r);
+        ids[0] = m.a;
+        ids[1] = m.b;
+        ids[2] = m.c;
+        ids[3] = m.d;
+        return 4;
+    }
+    var buf: *TawamiBuf = _tawami_patches(w);
+    var e: *TawamiPatch = _tawami_as_patches(buf.ptr + (r - tawami_twists(w)) * sizeof(TawamiPatch));
+    ids[0] = e.a;
+    ids[1] = e.b;
+    ids[2] = e.c;
+    return 2 + (e.c >= 0);
+}
+
+# Finds out who belongs together, if anything has been added, held or let go since: 1, or 0 when memory is refused.
+# Everybody is awake then.
+#must_use
+fn _tawami_nap_ready(w: *TawamiWorld): i64 {
+    var points = tawami_points(w);
+    var rules = _tawami_nap_rules(w);
+    if (w.nap_points == points && w.nap_rules == rules) { return 1; }
+    _tawami_wake_all(w);
+    var naps: *TawamiBuf = _tawami_naps(w);
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var isles: *TawamiBuf = _tawami_isles(w);
+    isles.len = 0;
+    if (_tawami_buf_room(naps, points, _TAWAMI_ROW) == 0 || _tawami_buf_room(isle, points, 8) == 0) { return 0; }
+    naps.len = points;
+    isle.len = points;
+    w.lively = 0;
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    for (var i = 0; i < points; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        memcpy(_tawami_row(naps, i), p, _TAWAMI_ROW);
+        var n: *TawamiFour = _tawami_row(naps, i);
+        n.w = 0.0;
+        of[i] = -1;
+        if (p.w > 0.0) {
+            of[i] = i;
+            w.lively = w.lively + 1;
+        }
+    }
+    # Everybody points at somebody of the same isle with a smaller number, and the first one at itself.
+    for (var r = 0; r < rules; r = r + 1) {
+        var ids: i64[4];
+        var many = _tawami_nap_joined(w, r, &ids);
+        var first = -1;
+        for (var k = 0; k < many; k = k + 1) {
+            var a = ids[k];
+            if (of[a] < 0) { continue; }
+            while (of[a] != a) {
+                of[a] = of[of[a]];
+                a = of[a];
+            }
+            if (first < 0 || a == first) {
+                first = a;
+            } elif (a < first) {
+                of[first] = a;
+                first = a;
+            } else {
+                of[a] = first;
+            }
+        }
+    }
+    for (var i = 0; i < points; i = i + 1) {
+        if (of[i] < 0) { continue; }
+        if (of[i] == i) {
+            of[i] = isles.len;
+            if (_tawami_buf_add(isles, 1, sizeof(TawamiIsle)) == 0) { return 0; }
+        } else {
+            of[i] = of[of[i]];                       # smaller, so it has its number already
+        }
+    }
+    w.nap_points = points;
+    w.nap_rules = rules;
+    return 1;
+}
+
+# At the beginning of a frame: points that are held and have been moved wake whoever hangs on them. How many of them
+# there are.
+fn _tawami_nap_look(w: *TawamiWorld): i64 {
+    var moved = 0;
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), 0);
+    var n: *TawamiFour = _tawami_row(_tawami_naps(w), 0);
+    for (var left = w.nap_points; left > 0; left = left - 1) {
+        if (p.w == 0.0 && n.w != 1.0) {
+            n.w = 0.0;
+            if (p.x != n.x || p.y != n.y || p.z != n.z) {
+                n.x = p.x;
+                n.y = p.y;
+                n.z = p.z;
+                n.w = -1.0;
+                moved = moved + 1;
+            }
+        }
+        p = p + 1;
+        n = n + 1;
+    }
+    if (moved == 0 || w.nappers == 0) { return moved; }
+    for (var r = 0; r < w.nap_rules && w.nappers > 0; r = r + 1) {
+        var ids: i64[4];
+        var many = _tawami_nap_joined(w, r, &ids);
+        var pulled = 0;
+        for (var k = 0; k < many; k = k + 1) {
+            n = _tawami_row(_tawami_naps(w), ids[k]);
+            if (n.w == -1.0) { pulled = 1; }
+        }
+        for (var k = 0; k < many && pulled == 1; k = k + 1) { _tawami_wake_point(w, ids[k]); }
+    }
+    return moved;
+}
+
+# What the points of one side of a pair are, a and b: the isle, or -1 when all are held, or -2 when one of these has
+# just been moved.
+fn _tawami_nap_side(w: *TawamiWorld, a, b, c): i64 {
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    if (of[a] >= 0) { return of[a]; }
+    if (of[b] >= 0) { return of[b]; }
+    if (of[c] >= 0) { return of[c]; }
+    var x: *TawamiFour = _tawami_row(_tawami_naps(w), a);
+    var y: *TawamiFour = _tawami_row(_tawami_naps(w), b);
+    var z: *TawamiFour = _tawami_row(_tawami_naps(w), c);
+    if (x.w == -1.0 || y.w == -1.0 || z.w == -1.0) { return -2; }
+    return -1;
+}
+
+# Both sides of pair r, into the two words at `sides`: 1 when they touch.
+fn _tawami_nap_sides(w: *TawamiWorld, r: *TawamiClose, sides: *i64): i64 {
+    if (r.dist > r.thick + _tawami_nap_near()) { return 0; }
+    var ids: i64[4];
+    var ones = _tawami_sides_of(r, &ids);
+    sides[0] = _tawami_nap_side(w, ids[0], ids[ones - 1], ids[ones / 2]);
+    sides[1] = _tawami_nap_side(w, ids[ones], ids[3], ids[(ones + 3) / 2]);
+    return 1;
+}
+
+# At the beginning of a small step: who sleeps and has been touched in the last one wakes. 1 when somebody did.
+fn _tawami_nap_touched(w: *TawamiWorld): i64 {
+    var before = w.nappers;
+    var list: *TawamiBuf = _tawami_awake(w);
+    for (var i = 0; i < list.len && w.nappers > 0; i = i + 1) {
+        var sides: i64[2];
+        if (_tawami_nap_sides(w, _tawami_close_at(w, load64(list.ptr + 8 * i)), &sides) == 0) { continue; }
+        var up: i64[2];
+        for (var k = 0; k < 2; k = k + 1) {
+            up[k] = sides[k] == -2;
+            if (sides[k] >= 0) {
+                var e: *TawamiIsle = _tawami_isle_at(w, sides[k]);
+                up[k] = e.asleep == 0;
+            }
+        }
+        if (up[0] == 1 && up[1] == 0 && sides[1] >= 0) { _tawami_wake_isle(w, sides[1]); }
+        if (up[1] == 1 && up[0] == 0 && sides[0] >= 0) { _tawami_wake_isle(w, sides[0]); }
+    }
+    return w.nappers < before;
+}
+
+# The larger of two numbers.
+fn _tawami_later(a, b): i64 {
+    if (a > b) { return a; }
+    return b;
+}
+
+# The first of those that isle k touches.
+fn _tawami_nap_first(w: *TawamiWorld, k): i64 {
+    var e: *TawamiIsle = _tawami_isle_at(w, k);
+    while (e.link != k) {
+        k = e.link;
+        e = _tawami_isle_at(w, k);
+    }
+    return k;
+}
+
+# At the end of a frame: who has stayed where it was is calm, and who has been for a second, with all that it touches,
+# falls asleep.
+fn _tawami_nap_off(w: *TawamiWorld): i64 {
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    var b: *TawamiBuf = _tawami_isles(w);
+    var far: f64 = w.nap * w.nap;
+    var restless = 0;
+    for (var i = 0; i < w.nap_points; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
+        if (p.w == 0.0) { continue; }
+        var x: f64 = p.x - n.x;
+        var y: f64 = p.y - n.y;
+        var z: f64 = p.z - n.z;
+        if (x * x + y * y + z * z > far) {
+            var e: *TawamiIsle = _tawami_isle_at(w, of[i]);
+            e.calm = -1;
+            restless = 1;
+        }
+    }
+    for (var i = 0; i < w.nap_points && restless == 1; i = i + 1) {
+        if (of[i] < 0) { continue; }
+        var e: *TawamiIsle = _tawami_isle_at(w, of[i]);
+        if (e.calm >= 0) { continue; }
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
+        n.x = p.x;
+        n.y = p.y;
+        n.z = p.z;
+    }
+    var ready = 0;
+    for (var k = 0; k < b.len; k = k + 1) {
+        var e: *TawamiIsle = _tawami_isle_at(w, k);
+        e.link = k;
+        if (e.asleep == 1) { continue; }
+        e.calm = e.calm + 1;
+        if (e.calm >= w.frames) { ready = 1; }
+    }
+    if (ready == 0) { return 0; }
+    # Those that touch each other point at the first of them, and one that isn't calm keeps all awake.
+    var list: *TawamiBuf = _tawami_awake(w);
+    for (var i = 0; i < list.len && w.each == 1; i = i + 1) {
+        var sides: i64[2];
+        if (_tawami_nap_sides(w, _tawami_close_at(w, load64(list.ptr + 8 * i)), &sides) == 0) { continue; }
+        for (var k = 0; k < 2; k = k + 1) {
+            if (sides[k] == -2 && sides[1 - k] >= 0) {
+                var e: *TawamiIsle = _tawami_isle_at(w, sides[1 - k]);
+                e.calm = 0;
+            }
+        }
+        if (sides[0] < 0 || sides[1] < 0) { continue; }
+        var x = _tawami_nap_first(w, sides[0]);
+        var y = _tawami_nap_first(w, sides[1]);
+        var e: *TawamiIsle = _tawami_isle_at(w, _tawami_later(x, y));
+        e.link = x + y - _tawami_later(x, y);
+    }
+    for (var k = 0; k < b.len; k = k + 1) {
+        var e: *TawamiIsle = _tawami_isle_at(w, k);
+        if (e.asleep == 1 || e.calm >= w.frames) { continue; }
+        e = _tawami_isle_at(w, _tawami_nap_first(w, k));
+        e.asleep = e.asleep | 2;                     # somebody in it isn't calm
+    }
+    for (var k = b.len - 1; k >= 0; k = k - 1) {
+        var e: *TawamiIsle = _tawami_isle_at(w, k);
+        var first: *TawamiIsle = _tawami_isle_at(w, _tawami_nap_first(w, k));
+        if (first.asleep < 2) { e.asleep = 1; }
+    }
+    for (var k = 0; k < b.len; k = k + 1) {
+        var e: *TawamiIsle = _tawami_isle_at(w, k);
+        e.asleep = e.asleep & 1;
+    }
+    var before = w.nappers;
+    for (var i = 0; i < w.nap_points; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        if (p.w == 0.0) { continue; }
+        var e: *TawamiIsle = _tawami_isle_at(w, of[i]);
+        if (e.asleep == 0) { continue; }
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), i);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
+        q.x = p.x;
+        q.y = p.y;
+        q.z = p.z;
+        v.x = 0.0;
+        v.y = 0.0;
+        v.z = 0.0;
+        p.w = 0.0;
+        n.w = 1.0;
+        w.nappers = w.nappers + 1;
+        w.lively = w.lively - 1;
+    }
+    if (w.nappers == before) { return 0; }
+    w.woken = 1;
+    if (_tawami_put_aside(w) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    return 0;
+}
+
+# ── who has to be asked ─────────────────────────────────────────────────────────────────────────────────────────────
+
+# 1 when one of the rules in group g has nobody asleep.
+fn _tawami_group_up(w: *TawamiWorld, g): i64 {
+    var before = 0;
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var size = sizeof(TawamiSpring);
+        if (kind == _TAWAMI_BENDS) { size = sizeof(TawamiBend); }
+        if (kind == _TAWAMI_TWISTS) { size = sizeof(TawamiTwist); }
+        var end = _tawami_group(w, kind, g + 1);
+        for (var at = _tawami_group(w, kind, g); at < end; at = at + 8) {
+            var ids: i64[4];
+            var many = _tawami_nap_joined(w, before + load64(at) / size, &ids);
+            var up = 1;
+            for (var k = 0; k < many; k = k + 1) {
+                if (_tawami_naps_at(w, ids[k]) == 1) { up = 0; }
+            }
+            if (up == 1) { return 1; }
+        }
+        if (kind == _TAWAMI_SPRINGS) { before = tawami_springs(w); } else { before = before + tawami_bends(w); }
+    }
+    return 0;
+}
+
+# Notes in which tasks somebody is awake, if that has changed: `ups` has how many tasks of points, strips and seams that
+# are, and then their numbers. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_roll_call(w: *TawamiWorld): i64 {
+    if (w.woken == 0) { return 1; }
+    var points = tawami_points(w);
+    var tasks = _tawami_tasks(points, _TAWAMI_FEW);
+    var ups: *TawamiBuf = _tawami_ups(w);
+    if (_tawami_buf_room(ups, 3 + tasks + 2 * w.strips, 8) == 0) { return 0; }
+    var many: *i64 = _tawami_i64s(ups.ptr);
+    var list: *i64 = many + 3;
+    many[0] = 0;
+    many[1] = 0;
+    many[2] = 0;
+    for (var k = 0; k < tasks; k = k + 1) {
+        var up = 0;
+        for (var i = _tawami_first_of(w, k); i < _tawami_first_of(w, k + 1) && up == 0; i = i + 1) {
+            up = _tawami_naps_at(w, i) == 0;
+        }
+        if (up == 1) {
+            list[0] = k;
+            list = list + 1;
+            many[0] = many[0] + 1;
+        }
+    }
+    for (var g = 0; g < 2 * w.strips - 1; g = g + 1) {
+        if (_tawami_group_up(w, g) == 0) { continue; }
+        var seam = g >= w.strips;
+        list[0] = g - seam * w.strips;
+        list = list + 1;
+        many[1 + seam] = many[1 + seam] + 1;
+    }
+    w.woken = 0;
+    return 1;
+}
+
+# Task k of those in a list. A job.
+fn _tawami_those_some(w: *TawamiWorld, about, k): i64 {
+    var t: *TawamiThose = _tawami_as_those(about);
+    return fncall3(t.job, w, t.about, load64(t.list + 8 * k));
+}
+
+# Does job(w, about, task) for the tasks of points (which = 0), strips (1) or seams (2) in which somebody is awake.
+fn _tawami_do_some(w: *TawamiWorld, job, about, which): i64 {
+    var ups: *TawamiBuf = _tawami_ups(w);
+    var many: *i64 = _tawami_i64s(ups.ptr);
+    var t: TawamiThose;
+    t.job = job;
+    t.about = about;
+    t.list = ups.ptr + 24;
+    for (var k = 0; k < which; k = k + 1) { t.list = t.list + 8 * many[k]; }
+    return _tawami_do(w, &_tawami_those_some, &t, many[which]);
+}

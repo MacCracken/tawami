@@ -57,6 +57,7 @@ fn tawami_air(w: *TawamiWorld, air: *TawamiAir): i64 {
     var fine = _tawami_near(air.x, air.y, air.z) & _tawami_upto(air.density, 100000.0);
     fine = fine & _tawami_upto(air.plate, 1000.0) & _tawami_upto(air.round, 1000.0) & _tawami_upto(air.skin, 1000.0);
     if (fine == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    _tawami_wake_all(w);
     var to = _tawami_air_of(w);
     memcpy(to, air, sizeof(TawamiAir));
     var layers: *TawamiBuf = _tawami_layers(w);
@@ -70,10 +71,11 @@ fn tawami_wind(w: *TawamiWorld, x: f64, y: f64, z: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
     var air: *TawamiAir = _tawami_air_of(w);
+    var layers: *TawamiBuf = _tawami_layers(w);
+    if (x != air.x || y != air.y || z != air.z || layers.len > 0) { _tawami_wake_all(w); }
     air.x = x;
     air.y = y;
     air.z = z;
-    var layers: *TawamiBuf = _tawami_layers(w);
     layers.len = 0;
     return TAWAMI_ERR_NONE;
 }
@@ -93,6 +95,7 @@ fn tawami_wind_at(w: *TawamiWorld, height: f64, x: f64, y: f64, z: f64): i64 {
     if (layers.len >= _TAWAMI_LAYERS) { return _tawami_fail(w, TAWAMI_ERR_COUNT); }
     var l: *TawamiLayer = _tawami_as_layers(_tawami_buf_add(layers, 1, sizeof(TawamiLayer)));
     if (l == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    _tawami_wake_all(w);
     l.height = height;
     l.x = x;
     l.y = y;
@@ -350,7 +353,8 @@ fn _tawami_draft_some(w: *TawamiWorld, about, k): i64 {
     var h: f64 = w.small;
     if (about == 1) { h = 0.0; }
     for (var i = from; i < to; i = i + 1) {
-        if (d.airy == 1) { _tawami_draft(w, e, d, h); }        # not the side of a face
+        # Not the side of a face, and nobody who sleeps.
+        if (d.airy == 1 && _tawami_nap_patch(w, e.a, e.b, e.c) == 0) { _tawami_draft(w, e, d, h); }
         e = e + 1;
         d = d + 1;
     }

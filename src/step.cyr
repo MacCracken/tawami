@@ -24,10 +24,23 @@ fn _tawami_first_of(w: *TawamiWorld, k): i64 {
     return _tawami_part_of(points, _tawami_tasks(points, _TAWAMI_FEW), k);
 }
 
-# Does job(w, g, 0) for every group g of rules: first all strips, then all seams.
+# Does job(w, about, task) for those tasks of all points in which somebody is awake (src/nap.cyr).
+fn _tawami_for_awake(w: *TawamiWorld, job, about): i64 {
+    if (w.nappers == 0) { return _tawami_for_points(w, job, about); }
+    return _tawami_do_some(w, job, about, 0);
+}
+
+# Does job(w, 0, task) for every strip of rules, or job(w, w.strips, task) for every seam (seams = 1), in which somebody
+# is awake.
+fn _tawami_for_groups(w: *TawamiWorld, job, seams): i64 {
+    if (w.nappers == 0) { return _tawami_do(w, job, seams * w.strips, w.strips - seams); }
+    return _tawami_do_some(w, job, seams * w.strips, 1 + seams);
+}
+
+# The same for all of them: first the strips, then the seams.
 fn _tawami_for_rules(w: *TawamiWorld, job): i64 {
-    _tawami_do(w, job, 0, w.strips);
-    return _tawami_do(w, job, w.strips, w.strips - 1);
+    _tawami_for_groups(w, job, 0);
+    return _tawami_for_groups(w, job, 1);
 }
 
 # Points move for a small step as if nothing held them. A job.
@@ -190,23 +203,32 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (w.nappers > 0 && _tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (touch == 1) {
-        _tawami_feel(w);
+        _tawami_for_awake(w, &_tawami_feel_some, 0);
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     }
     var windy = _tawami_windy(w);
     if (windy == 1 && _tawami_air_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         w.eased = 0;
+        var woke = 0;
+        if (w.nappers > 0) {
+            if (w.each == 1) { woke = _tawami_nap_touched(w); }
+            if (_tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        }
         if (windy == 1) { _tawami_gust(w); }         # before all others, as it asks how fast things really are
-        if (touch == 1 && i > 0) { _tawami_feel(w); }
+        if (touch == 1 && (i > 0 || woke == 1)) { _tawami_for_awake(w, &_tawami_feel_some, 0); }
+        if (touch == 1 && woke == 1 && _tawami_pair_up(w, _tawami_place(w), w.reach) == 0) {
+            return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        }
         if (w.knows == 1) { _tawami_for_rules(w, &_tawami_remember_some); }
         if (touch == 1) {
             _tawami_skin_remember(w);
-            _tawami_for_points(w, &_tawami_touch_remember, 0);
+            _tawami_for_awake(w, &_tawami_touch_remember, 0);
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_for_points(w, &_tawami_fall, 0);
+        _tawami_for_awake(w, &_tawami_fall, 0);
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
         if (touch == 1) { pressing = _tawami_skin(w, 0); }
@@ -216,17 +238,17 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         }
         _tawami_for_rules(w, &_tawami_pull);
         if (pressing > 0) {                          # backwards, so the seams come first
-            _tawami_do(w, &_tawami_pull_back, w.strips, w.strips - 1);
-            _tawami_do(w, &_tawami_pull_back, 0, w.strips);
+            _tawami_for_groups(w, &_tawami_pull_back, 1);
+            _tawami_for_groups(w, &_tawami_pull_back, 0);
         }
         _tawami_for_rules(w, &_tawami_bend_some);
         if (w.each == 1) { _tawami_part(w, 1); }
         if (touch == 1) {
             if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-            _tawami_for_points(w, &_tawami_touch, 0);
+            _tawami_for_awake(w, &_tawami_touch, 0);
         }
         if (w.each == 1 && _tawami_apart_again(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        _tawami_for_points(w, &_tawami_speed_up, 0);
+        _tawami_for_awake(w, &_tawami_speed_up, 0);
     }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }
@@ -236,8 +258,17 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    if (w.nap > 0.0) {
+        if (_tawami_nap_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        var moved = _tawami_nap_look(w);
+        if (w.nappers > 0 && w.lively == 0 && (moved == 0 || w.each == 0)) {
+            w.done = w.done + w.steps;               # everybody sleeps
+            return TAWAMI_ERR_NONE;
+        }
+    }
     _tawami_crew_up(w);
     _tawami_steps(w, w.steps, w.drag, 0.0);
     _tawami_crew_down(w);
+    if (w.nap > 0.0 && w.error == TAWAMI_ERR_NONE) { _tawami_nap_off(w); }
     return w.error;
 }

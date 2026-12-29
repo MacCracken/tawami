@@ -61,6 +61,14 @@ tawami_air(&w, &air);
 
 *A flag of 90 × 60 cm in a wind of 10 m/s, taken after four seconds. Each triangle is pushed as a flat plate at that angle is. The wind and the density of the air come from [pavan](https://github.com/MacCracken/pavan) ([guide](docs/guides/wind.md)).*
 
+## Sleep
+
+```cyrius
+tawami_sleep(&w, 0.001);                                        # what stays within a millimetre for a second
+```
+
+From then on what lies or hangs still costs nothing, until something touches it or is done to it. `tawami_asleep` tells which points sleep, so a program can leave their picture alone, too.
+
 ## Several threads
 
 ```cyrius

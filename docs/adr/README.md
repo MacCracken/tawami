@@ -43,3 +43,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0020](0020-contacts-in-rounds.md) | Contacts are done in rounds, and each keeps its own | — |
 | [0021](0021-the-air-meets-plates.md) | The air meets each face as a flat plate, and each free thread as a cylinder | — |
 | [0022](0022-packs-for-the-last-calculation.md) | The last calculation works in packs, along the branches of a tree | — |
+| [0023](0023-what-touches-sleeps-together.md) | What hangs together and touches sleeps and wakes together | — |

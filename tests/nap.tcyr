@@ -1,0 +1,429 @@
+# nap.tcyr — what doesn't move sleeps: when it falls asleep, what wakes it, and that nobody else notices.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A cotton cloth of m × n meshes of 3 cm with its first corner at (x, y, z), lying flat. Its first point.
+fn sheet(w: *TawamiWorld, x: f64, y: f64, z: f64, m, n): i64 {
+    var f: TawamiFabric;
+    var c: f64[3];
+    var s: f64[3];
+    var d: f64[3];
+    cotton(&f);
+    set(&c, x, y, z);
+    set(&s, 0.03 * f64_from(m), 0.0, 0.0);
+    set(&d, 0.0, 0.0, 0.03 * f64_from(n));
+    return tawami_cloth(w, &c, &s, &d, m, n, &f);
+}
+
+# How many of the `count` points from `first` on sleep.
+fn sleepers(w: *TawamiWorld, first, count): i64 {
+    var many = 0;
+    for (var i = first; i < first + count; i = i + 1) { many = many + tawami_asleep(w, i); }
+    return many;
+}
+
+# The bits of the places of `count` points, in one word.
+fn bits(w: *TawamiWorld, first, count): i64 {
+    var sum = 0;
+    for (var i = first; i < first + count; i = i + 1) {
+        var p = _tawami_row(_tawami_place(w), i) + 0;
+        for (var k = 0; k < 24; k = k + 8) { sum = ((sum << 5) ^ (sum >> 3)) + load64(p + k); }
+    }
+    return sum;
+}
+
+# Frames until point `id` sleeps, or wakes when `until` is 0: at most 2000.
+fn frames_until(w: *TawamiWorld, id, until): i64 {
+    var n = 0;
+    while (n < 2000 && tawami_asleep(w, id) != until) {
+        tawami_frame(w);
+        n = n + 1;
+    }
+    return n;
+}
+
+# ── when ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A weight on a thread of length l swings with the period 2π·√(l/g), and drag c takes its swings down as e^(-c·t/2).
+# It stays within `far` of one place for a second at the latest when a whole swing to and fro is that small, and not
+# before half of one is.
+fn test_a_pendulum() {
+    test_group("a pendulum falls asleep when its swings are small enough");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 20);
+    tawami_drag(&w, 1.0);
+    tawami_sleep(&w, 0.001);
+    var a = tawami_point(&w, 0.0, 0.0, 0.0, 1.0);
+    tawami_hold(&w, a);
+    var wide: f64 = 0.02;
+    var l: f64 = 0.2;                                # a period of 0.9 s, less than the second that counts
+    var b = tawami_point(&w, wide, -f64_sqrt(l * l - wide * wide), 0.0, 0.3);
+    tawami_spring(&w, a, b, l, 1000000.0);
+    var n = frames_until(&w, b, 1);
+    var t: f64 = f64_from(n) / 60.0;
+    # wide·e^(-t/2) = far, and = far/2; and at least a second has to pass after that.
+    var early: f64 = 2.0 * f64_ln(wide / 0.001);
+    var late: f64 = 2.0 * f64_ln(2.0 * wide / 0.001) + 2.0;
+    told("asleep after, s", t);
+    told("not before, s", early);
+    told("nor after, s", late);
+    assert(t > early && t < late, "between the two times that the formula gives");
+    assert(tawami_asleep(&w, a) == 0, "what is held doesn't sleep");
+    var p: f64[3];
+    tawami_where(&w, b, &p);
+    var before = bits(&w, 0, 2);
+    var v: f64[3];
+    tawami_how_fast(&w, b, &v);
+    assert(v[0] == 0.0 && v[1] == 0.0 && v[2] == 0.0, "it stands still");
+    var then: f64 = tawami_time(&w);
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    assert(bits(&w, 0, 2) == before && tawami_asleep(&w, b) == 1, "a second later it is where it was");
+    assert(f64_abs(tawami_time(&w) - then - 1.0) < 0.000000000001, "and that second has passed");
+    tawami_drop(&w);
+
+    # Without tawami_sleep nothing ever sleeps.
+    tawami_init(&w);
+    a = tawami_point(&w, 0.0, 0.0, 0.0, 1.0);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    for (var i = 0; i < 90; i = i + 1) { tawami_frame(&w); }
+    assert(tawami_asleep(&w, a) == 0, "nothing sleeps unless it is asked for");
+    tawami_sleep(&w, 0.001);
+    for (var i = 0; i < 59; i = i + 1) { tawami_frame(&w); }
+    assert(tawami_asleep(&w, a) == 0, "59 frames are not a second");
+    tawami_frame(&w);
+    assert(tawami_asleep(&w, a) == 1, "60 are");
+    tawami_sleep(&w, 0.0);
+    assert(tawami_asleep(&w, a) == 0, "and 0.0 wakes all");
+    tawami_drop(&w);
+    return 0;
+}
+
+# ── what wakes ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A cloth of 6 × 6 meshes on a floor and one of 4 × 4 that hangs from two corners, both asleep. Their first points into
+# `ids`.
+fn two_asleep(w: *TawamiWorld, ids: *i64) {
+    tawami_init(w);
+    tawami_rate(w, 60, 20);
+    tawami_drag(w, 6.0);
+    tawami_sleep(w, 0.001);
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(w, &a, &b, 0.5);
+    ids[0] = sheet(w, 0.0, 0.001, 0.0, 6, 6);
+    ids[1] = sheet(w, 1.0, 0.5, 0.0, 4, 4);
+    tawami_hold(w, ids[1]);
+    tawami_hold(w, ids[1] + 4);
+    for (var i = 0; i < 1500 && (tawami_asleep(w, ids[0]) == 0 || tawami_asleep(w, ids[1] + 1) == 0); i = i + 1) {
+        tawami_frame(w);
+    }
+    return 0;
+}
+
+# Everything that is done to a sleeper wakes it, and only it; what is done to the world wakes all.
+fn test_what_wakes() {
+    test_group("what wakes a sleeper");
+    var only = 0;
+    var all = 0;
+    var none = 0;
+    for (var k = 0; k < 14; k = k + 1) {
+        var w: TawamiWorld;
+        var ids: i64[2];
+        two_asleep(&w, &ids);
+        if (sleepers(&w, 0, 49) != 49 || sleepers(&w, 49, 25) != 23) { none = none + 100; }
+        var x = ids[1];
+        var p: f64[3];
+        var c: f64[3];
+        var u: f64[3];
+        set(&c, 5.0, 0.0, 0.0);
+        set(&u, 0.0, 1.0, 0.0);
+        tawami_where(&w, x, &p);
+        # One point of the hanging cloth, or one that holds it.
+        if (k == 0) { tawami_push(&w, x + 12, 0.0, 0.0, 0.1); }
+        if (k == 1) { tawami_move(&w, x + 12, p[0], p[1], p[2]); }
+        if (k == 2) { tawami_move(&w, x, p[0], p[1] + 0.001, p[2]); }
+        if (k == 3) { tawami_let_go(&w, x); }
+        if (k == 4) { tawami_hold(&w, x + 24); }
+        # The world.
+        if (k == 5) { tawami_gravity(&w, 0.0, -9.0, 0.0); }
+        if (k == 6) { tawami_floor(&w, &c, &u, 0.5); }
+        if (k == 7) { tawami_point(&w, 9.0, 9.0, 9.0, 1.0); }
+        if (k == 8) { tawami_each_other(&w, 0.3); }
+        if (k == 9) { tawami_wind(&w, 1.0, 0.0, 0.0); }
+        if (k == 10) { tawami_thick(&w, 0, 49, 0.0002); }
+        # Nothing that matters.
+        if (k == 11) { tawami_drag(&w, 1.0); }
+        if (k == 12) { tawami_wind(&w, 0.0, 0.0, 0.0); }
+        if (k == 13 && !(tawami_unrest(&w) > 0.0)) { none = none + 100; }
+        tawami_frame(&w);
+        var floor = sleepers(&w, 0, 49);
+        var hanging = sleepers(&w, 49, 25);
+        if (k < 3) { only = only + (floor == 49 && hanging == 0); }
+        if (k == 3 || k == 4) { only = only + (hanging == 0); }
+        if (k >= 5 && k < 11) { all = all + (floor == 0 && hanging == 0); }
+        if (k >= 11) { none = none + (floor == 49 && hanging == 23); }
+        tawami_drop(&w);
+    }
+    told("of 5 that touch one cloth, woke it", f64_from(only));
+    told("of 6 that change the world, woke all", f64_from(all));
+    told("of 3 that change nothing, woke nobody", f64_from(none));
+    assert(only == 5 && all == 6 && none == 3, "each wakes whom it should");
+    return 0;
+}
+
+# What pulls at a sleeper is what pulled at it before.
+fn test_asked_while_asleep() {
+    test_group("a sleeper can be asked what pulls at it");
+    var w: TawamiWorld;
+    var ids: i64[2];
+    two_asleep(&w, &ids);
+    var asleep: f64 = tawami_unrest(&w);
+    var wants = tawami_steps_wanted(&w, 0.01);
+    var energy: f64 = tawami_energy(&w);
+    assert(sleepers(&w, 0, 49) == 49, "asking doesn't wake it");
+    tawami_sleep(&w, 0.0);
+    assert(tawami_unrest(&w) == asleep, "the same force as awake, to the last bit");
+    assert(tawami_steps_wanted(&w, 0.01) == wants && wants > 1, "it wants as many small steps");
+    assert(tawami_energy(&w) == energy, "and has the same energy");
+    told("force left on a sleeper, N", asleep);
+    tawami_drop(&w);
+    return 0;
+}
+
+# ── who touches ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Three cloths on a floor, one on the other, and a fourth beside them. The three fall asleep together, and when the
+# lowest is pushed all three wake, but not the fourth. When a rope falls on the pile it wakes, too.
+fn test_a_pile() {
+    test_group("what touches sleeps and wakes together");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 20);
+    tawami_drag(&w, 6.0);
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &a, &b, 0.5);
+    tawami_each_other(&w, 0.5);
+    for (var k = 0; k < 3; k = k + 1) { sheet(&w, 0.0, 0.0006 + 0.0012 * f64_from(k), 0.0, 4, 4); }
+    var beside = sheet(&w, 0.5, 0.0006, 0.0, 4, 4);
+    tawami_thick(&w, 0, 100, 0.0005);
+    tawami_sleep(&w, 0.001);
+    var when: i64[4];
+    for (var k = 0; k < 4; k = k + 1) { when[k] = -1; }
+    for (var i = 0; i < 1500 && when[0] < 0; i = i + 1) {
+        tawami_frame(&w);
+        for (var k = 0; k < 4; k = k + 1) {
+            if (when[k] < 0 && tawami_asleep(&w, 25 * k) == 1) { when[k] = i; }
+        }
+    }
+    told("the pile fell asleep in frame", f64_from(when[0]));
+    assert(when[0] > 0 && when[0] == when[1] && when[1] == when[2], "a pile falls asleep in one frame");
+    assert(sleepers(&w, 0, 100) == 100, "with all its points");
+    # The floor carries all four, 100 points in all, and knows it while they sleep.
+    var weight: f64 = 0.0;
+    for (var i = 0; i < 100; i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+        weight = weight + 9.81 * v[3];
+    }
+    var f: f64[3];
+    tawami_pressure(&w, 0, &f);
+    told("the floor is pressed with, N", -f[1]);
+    told("and they weigh, N", weight);
+    assert(f64_abs(-f[1] - weight) < 0.01 * weight, "the floor is pressed with their weight");
+    var asleep: f64 = tawami_unrest(&w);
+    tawami_sleep(&w, 0.0);
+    var awake: f64 = tawami_unrest(&w);
+    var g: f64[3];
+    tawami_pressure(&w, 0, &g);
+    assert(f64_abs(awake - asleep) <= 0.000000000001 * awake + 0.000000000000001, "awake, the same pulls at them");
+    assert(f64_abs(g[1] - f[1]) <= 0.000000000001 * weight, "and so is what they press with");
+    tawami_sleep(&w, 0.001);
+    frames_until(&w, 0, 1);
+    var lain = bits(&w, beside, 25);
+    tawami_push(&w, 12, 0.0, 0.05, 0.0);
+    assert(sleepers(&w, 0, 25) == 0 && sleepers(&w, 25, 75) == 75, "the push wakes the lowest");
+    tawami_frame(&w);
+    assert(sleepers(&w, 0, 75) == 0, "and that the others, within the frame");
+    assert(sleepers(&w, beside, 25) == 25, "but not the one beside them");
+    var n = frames_until(&w, 0, 1);
+    told("asleep again after frames", f64_from(n));
+    assert(n < 1500 && sleepers(&w, 0, 100) == 100, "they fall asleep again");
+    assert(bits(&w, beside, 25) == lain, "the one beside them hasn't moved by a bit");
+
+    # A rope from above, thick enough to be felt.
+    set(&a, 0.02, 0.1, 0.05);
+    set(&b, 0.1, 0.1, 0.06);
+    tawami_sleep(&w, 0.0);
+    var rope = tawami_rope(&w, &a, &b, 4, 0.002, 1000.0);
+    tawami_thick(&w, rope, 5, 0.002);
+    tawami_sleep(&w, 0.001);
+    # It falls 0.1 m: 0.14 s, less than a second. So the pile has to be put to sleep while the rope is held.
+    for (var k = 0; k < 5; k = k + 1) { tawami_hold(&w, rope + k); }
+    n = frames_until(&w, 50, 1);
+    assert(n < 1500 && sleepers(&w, 0, 75) == 75, "the pile sleeps under a rope that is held");
+    var y: f64[3];
+    for (var k = 0; k < 5; k = k + 1) { tawami_let_go(&w, rope + k); }
+    tawami_frame(&w);
+    assert(sleepers(&w, 0, 100) == 0, "letting go wakes the world, as who belongs together has changed");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A cloth that lies on a floor sleeps while a weight on a long thread swings towards it. It wakes when that touches it,
+# not before, and is pushed.
+fn test_touched() {
+    test_group("a sleeper wakes when it is touched");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    tawami_drag(&w, 1.0);
+    var a: f64[3];
+    var b: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &a, &b, 0.5);
+    tawami_each_other(&w, 0.3);
+    var cloth = sheet(&w, 0.0, 0.0005, 0.0, 6, 6);
+    tawami_thick(&w, cloth, 49, 0.0005);
+    # A rope that is held high up on the other side, 0.6 m long, and comes down over the cloth.
+    set(&a, 0.09, 0.62, 0.095);
+    set(&b, 0.69, 0.62, 0.095);
+    var rope = tawami_rope(&w, &a, &b, 12, 0.02, 2000.0);
+    tawami_thick(&w, rope, 13, 0.005);
+    tawami_hold(&w, rope);
+    for (var k = 1; k < 13; k = k + 1) { tawami_hold(&w, rope + k); }
+    tawami_sleep(&w, 0.001);
+    var n = frames_until(&w, cloth, 1);
+    var lain = bits(&w, cloth, 49);
+    # The rope is carried over by hand: held points that move. Nothing hangs on them, so only touching counts.
+    var woke = -1;
+    var gap: f64 = 0.0;
+    for (var i = 0; i < 400 && woke < 0; i = i + 1) {
+        var low: f64 = 0.621 - 0.002 * f64_from(i);
+        for (var k = 0; k < 13; k = k + 1) { tawami_move(&w, rope + k, 0.05 * f64_from(k), low, 0.095); }
+        tawami_frame(&w);
+        if (tawami_asleep(&w, cloth) == 0) {
+            woke = i;
+            gap = low;
+        } else {
+            if (bits(&w, cloth, 49) != lain) { woke = 1000; }
+        }
+    }
+    told("the rope was above the floor by, m", gap);
+    assert(tawami_error(&w) == TAWAMI_ERR_NONE, "all is well");
+    assert(n < 1500, "the cloth sleeps while the rope is held above it");
+    # The middle of the cloth is 0.5 mm above the floor, it is 0.5 mm thick to each side and the rope 5 mm: they touch
+    # when the rope is at 6 mm. It comes past 7 mm and 5 mm.
+    assert(woke > 0 && f64_abs(gap - 0.005) < 0.000001, "it wakes in the frame in which they touch, and not before");
+    tawami_drop(&w);
+    return 0;
+}
+
+# ── nobody notices ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+# A cloth swings in a world where another one sleeps, and in one where that never does. It doesn't matter to it, by
+# not a single bit, as the two have nothing to do with each other.
+fn test_the_other_goes_on() {
+    test_group("a sleeper changes nothing for others");
+    var sums: i64[2];
+    var slept: i64[2];
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 20);
+        var a: f64[3];
+        var b: f64[3];
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &b, 0.5);
+        set(&a, 2.0, 0.1, 0.1);
+        set(&b, 2.0, 0.3, 0.1);
+        tawami_disc(&w, &a, &b, 0.05, 0.4);
+        var lies = sheet(&w, 0.0, 0.0, 0.0, 14, 14);
+        var swings = sheet(&w, 1.9, 0.5, 0.0, 14, 14);
+        tawami_hold(&w, swings);
+        tawami_hold(&w, swings + 14);
+        if (k == 1) { tawami_sleep(&w, 0.001); }
+        for (var i = 0; i < 150; i = i + 1) { tawami_frame(&w); }
+        sums[k] = bits(&w, swings, 225);
+        slept[k] = sleepers(&w, lies, 225);
+        assert(sleepers(&w, swings, 225) == 0, "one swings");
+        tawami_drop(&w);
+    }
+    assert(slept[0] == 0 && slept[1] == 225, "the other sleeps in the second world");
+    assert(sums[0] == sums[1], "the same bits in both");
+    return 0;
+}
+
+# A cloth over a table, once with sleep and once without, and then both are pushed. What is different in the end is
+# only what the one had still moved while the other slept.
+fn test_it_goes_on() {
+    test_group("what wakes goes on from there");
+    var worlds: TawamiWorld[2];
+    var far: f64 = 0.0;
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: *TawamiWorld = &worlds + k * sizeof(TawamiWorld);
+        tawami_init(w);
+        tawami_rate(w, 60, 20);
+        tawami_drag(w, 6.0);
+        var a: f64[3];
+        var b: f64[3];
+        set(&a, 0.18, 0.0, 0.18);
+        set(&b, 0.18, 0.4, 0.18);
+        tawami_disc(w, &a, &b, 0.12, 0.4);
+        sheet(w, 0.0, 0.402, 0.0, 12, 12);
+        tawami_thick(w, 0, 169, 0.0005);
+        tawami_each_other(w, 0.4);
+        if (k == 1) { tawami_sleep(w, 0.002); }
+        for (var i = 0; i < 480; i = i + 1) { tawami_frame(w); }
+        if (k == 1) {
+            told("points asleep", f64_from(sleepers(w, 0, 169)));
+            assert(sleepers(w, 0, 169) == 169, "it sleeps after eight seconds");
+        }
+        tawami_push(w, 84, 0.0, 0.2, 0.0);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(w); }
+    }
+    var one: *TawamiWorld = &worlds;
+    var two: *TawamiWorld = &worlds + sizeof(TawamiWorld);
+    for (var i = 0; i < 169; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(one), i);
+        far = worse(far, _tawami_between_places(p, _tawami_row(_tawami_place(two), i)));
+    }
+    told("furthest apart, m", far);
+    assert(far < 0.004, "nowhere more than twice what counts as standing still");
+    tawami_drop(one);
+    tawami_drop(two);
+    return 0;
+}
+
+# Runs them all.
+fn main(): i64 {
+    alloc_init();
+    test_a_pendulum();
+    test_what_wakes();
+    test_asked_while_asleep();
+    test_a_pile();
+    test_touched();
+    test_the_other_goes_on();
+    test_it_goes_on();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

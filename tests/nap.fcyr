@@ -1,0 +1,182 @@
+# nap.fcyr — random worlds in which things fall asleep, are touched and pushed, and wake: who hangs together sleeps
+# together, who sleeps doesn't move by a bit, nothing goes through anything, and several threads make no difference.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/cross.cyr"
+
+# A floor, sometimes a table, and two to five small cloths and ropes above it, one over the other or beside each other.
+# Some are held at a corner. All of it may touch, in two of three worlds.
+fn room(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 10 + below(15));
+    tawami_drag(w, 2.0 + 4.0 * f64_from(below(3)));
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = 0.0;
+    }
+    b[1] = 1.0;
+    tawami_floor(w, &a, &b, 0.5);
+    if (below(2) == 0) {
+        a[1] = 0.02;
+        b[1] = 0.05;
+        tawami_disc(w, &a, &b, 0.04, 0.4);
+    }
+    if (below(3) > 0) { tawami_each_other(w, 0.4); }
+    var high: f64 = 0.06;
+    for (var i = 2 + below(4); i > 0; i = i - 1) {
+        a[0] = 0.15 * part() - 0.04;
+        a[1] = high;
+        a[2] = 0.15 * part() - 0.04;
+        high = high + 0.02;
+        var first = 0;
+        var many = 2 + below(8);
+        if (below(3) == 0) {
+            b[0] = a[0] + 0.015 * f64_from(many);
+            b[1] = a[1];
+            b[2] = a[2];
+            first = tawami_rope(w, &a, &b, many - 1, 0.0005 * f64_from(many), 1000.0);
+        } else {
+            var f: TawamiFabric;
+            random_fabric(&f);
+            var m = 1 + below(5);
+            var n = 1 + below(5);
+            for (var k = 0; k < 3; k = k + 1) {
+                b[k] = 0.0;
+                c[k] = 0.0;
+            }
+            b[0] = 0.02 * f64_from(m);
+            c[2] = 0.02 * f64_from(n);
+            many = (m + 1) * (n + 1);
+            first = tawami_cloth(w, &a, &b, &c, m, n, &f);
+        }
+        tawami_thick(w, first, many, 0.0003);
+        if (below(3) == 0) { tawami_hold(w, first); }
+    }
+    tawami_sleep(w, 0.0005 * f64_from(1 + below(6)));
+    return tawami_error(w);
+}
+
+# Something happens to the world, or nothing.
+fn happen(w: *TawamiWorld) {
+    var k = below(500);
+    var i = below(tawami_points(w));
+    if (k == 0) { tawami_push(w, i, 0.5 * part(), f64_abs(part()), 0.5 * part()); }
+    if (k == 1) { tawami_hold(w, i); }
+    if (k == 2) { tawami_let_go(w, i); }
+    if (k == 3) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        tawami_move(w, i, p[0] + 0.0002 * part(), p[1] + 0.0002, p[2]);
+    }
+    if (k == 4) { tawami_gravity(w, part(), -9.81, part()); }
+    if (k == 5) { tawami_wind(w, part(), 0.0, part()); }
+    if (k == 6 && w.each == 0) {
+        var a: f64[3];
+        a[0] = 0.0;
+        a[1] = -1.0;
+        a[2] = 0.0;
+        tawami_ball(w, &a, 1.01, 0.3);
+    }
+    if (k == 7) { tawami_settle(w, 0.05); }
+    if (k == 8 && f64_is_finite(tawami_unrest(w)) == 0) { broken("unrest is no number", k); }
+    return 0;
+}
+
+# Looks whether all is in order after a frame. `were` has for each point whether it slept before the frame, and the
+# bits of where it was then.
+fn in_order(w: *TawamiWorld, were: *i64, turn) {
+    var points = tawami_points(w);
+    var asleep = 0;
+    var lively = 0;
+    for (var i = 0; i < points; i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        var yes = tawami_asleep(w, i);
+        asleep = asleep + yes;
+        lively = lively + (p[3] > 0.0);
+        if (yes == 1 && (p[3] != 0.0 || v[0] != 0.0 || v[1] != 0.0 || v[2] != 0.0)) { broken("a sleeper moves", turn); }
+        if (yes == 1 && were[4 * i] == 1) {
+            var bits: *i64 = _tawami_i64s(p);
+            for (var k = 0; k < 3; k = k + 1) {
+                if (bits[k] != were[4 * i + 1 + k]) { broken("a sleeper has moved", turn); }
+            }
+        }
+    }
+    if (asleep != w.nappers) { broken("who sleeps is counted wrong", turn); }
+    if (w.nap_points == points && lively != w.lively) { broken("who is awake is counted wrong", turn); }
+    # Two points on one spring, neither of them held, both sleep or none.
+    for (var i = 0; i < tawami_springs(w) && w.nap_points == points; i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        var p: *f64 = _tawami_row(_tawami_place(w), s.a);
+        var q: *f64 = _tawami_row(_tawami_place(w), s.b);
+        if ((p[3] > 0.0 && tawami_asleep(w, s.b) == 1) || (q[3] > 0.0 && tawami_asleep(w, s.a) == 1)) {
+            broken("half of a thing sleeps", turn);
+        }
+    }
+    return 0;
+}
+
+# `worlds` random rooms, each for eight seconds and twice, the second time by several threads. How many frames began
+# with somebody asleep, and with everybody.
+fn rooms(worlds, some: *i64) {
+    for (var turn = 0; turn < worlds; turn = turn + 1) {
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            var w: TawamiWorld;
+            if (room(&w) != TAWAMI_ERR_NONE) { broken("a rope or a cloth was refused", turn); }
+            if (again == 1) { tawami_threads(&w, 2 + turn % 3); }
+            var were: *i64 = _tawami_i64s(fl_alloc(32 * tawami_points(&w)));
+            var clean = crossings(&w) == 0;
+            for (var i = 0; i < 480; i = i + 1) {
+                happen(&w);
+                if (again == 0) {
+                    for (var k = 0; k < tawami_points(&w); k = k + 1) {
+                        were[4 * k] = tawami_asleep(&w, k);
+                        memcpy(were + 4 * k + 1, _tawami_row(_tawami_place(&w), k), 24);
+                    }
+                    some[0] = some[0] + (w.nappers > 0);
+                    some[1] = some[1] + (w.nappers > 0 && w.lively == 0);
+                }
+                if (tawami_frame(&w) != TAWAMI_ERR_NONE) { broken("a world was lost", turn); }
+                if (again == 0) {
+                    in_order(&w, were, turn);
+                    if (i % 16 == 0 && w.each == 1 && clean == 1 && crossings(&w) > 0) {
+                        broken("something goes through something", turn);
+                    }
+                }
+            }
+            if (again == 1 && digest(&w) != sum) { broken("several threads moved it in another way", turn); }
+            sum = digest(&w);
+            fl_free(were);
+            tawami_drop(&w);
+        }
+    }
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var some: i64[2];
+    some[0] = 0;
+    some[1] = 0;
+    rooms(30, &some);
+    var what = "fuzz: 30 random rooms, eight seconds each; of 14400 frames with sleepers, and with nobody awake: ";
+    var t: u8[32];
+    fmt_int_buf(some[0], &t);
+    print(what, strlen(what));
+    print(&t, strlen(&t));
+    print(", ", 2);
+    fmt_int_buf(some[1], &t);
+    println(&t);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

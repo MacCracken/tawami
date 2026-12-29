@@ -1159,6 +1159,7 @@ fn _tawami_mix(w: *TawamiWorld, work: *f64, turn): i64 {
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
     if (tawami_points(w) == 0) { return 0.0; }
+    _tawami_wake_all(w);
     if (_tawami_windy(w) == 0) { return _tawami_come_to_rest(w); }
     var first: f64 = tawami_unrest(w);
     var left: f64 = first;

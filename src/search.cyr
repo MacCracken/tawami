@@ -20,6 +20,9 @@ const _TAWAMI_FINE = (1 << 20) - 1;
 # looks at it. A box has three words: its largest corner with the guards, its least one, and the number of its patch.
 struct TawamiGrid { wide; high; deep; starts; boxes; }
 
+# A box, in f64s.
+struct TawamiBox { x: f64; y: f64; z: f64; to_x: f64; to_y: f64; to_z: f64; }
+
 # A search that is going on.
 # - row: where the points are. far: how near is near. size: one over the size of a cell.
 # - x, y, z, fine: a place in a word is that far from (x, y, z), times fine. coarse: 1 when that is too coarse to
@@ -27,6 +30,7 @@ struct TawamiGrid { wide; high; deep; starts; boxes; }
 # - long, tall, broad: the largest box in the grid, but for those in the last cell, which are longer than limit.
 # - bounds: the box around each patch, six f64s. words: its two corners in short. cells: in which cell it lies.
 # - old, out: the pairs of the search before, and those of this one.
+# - up: the box around all patches that may move, while others sleep (src/nap.cyr). lively: 1 when there are any.
 struct TawamiSearch {
     row: *TawamiBuf; far: f64; size: f64;
     x: f64; y: f64; z: f64; fine: f64; coarse;
@@ -34,10 +38,8 @@ struct TawamiSearch {
     bounds; words; cells;
     faces: TawamiGrid; threads: TawamiGrid;
     old: *TawamiBuf; out: *TawamiBuf;
+    up: TawamiBox; lively;
 }
-
-# A box, in f64s.
-struct TawamiBox { x: f64; y: f64; z: f64; to_x: f64; to_y: f64; to_z: f64; }
 
 #inline
 fn _tawami_as_boxes(p): *TawamiBox { return p; }
@@ -631,10 +633,60 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         box.to_y = box.to_y + s.far;
         box.to_z = box.to_z + s.far;
         found.len = 0;
+        # Who sleeps only asks for those that may move.
+        var quiet = w.nappers > 0 && _tawami_nap_quiet(w, r.a) == 1;
+        if (quiet == 1 && r.kind == _TAWAMI_THREADS) { quiet = _tawami_nap_quiet(w, r.b); }
+        if (quiet == 1 && (s.lively == 0 || _tawami_boxes_meet(&box, _tawami_up_of(s)) == 0)) { continue; }
         if (_tawami_ask(s, g, &box, after, found) == 0) { return 0; }
+        if (quiet == 1) { _tawami_only_lively(w, found); }
         if (found.len > 0 && _tawami_pair_all(w, s, &box, out, found, &r) == 0) { return 0; }
     }
     return 1;
+}
+
+fn _tawami_up_of(s: *TawamiSearch): *TawamiBox { var p = s; return p + offsetof(TawamiSearch, up); }
+
+# 1 when two boxes have something in common.
+fn _tawami_boxes_meet(a: *TawamiBox, b: *TawamiBox): i64 {
+    if (a.to_x < b.x || a.to_y < b.y || a.to_z < b.z) { return 0; }
+    return a.x <= b.to_x && a.y <= b.to_y && a.z <= b.to_z;
+}
+
+# Leaves of a list of patches those that may move.
+fn _tawami_only_lively(w: *TawamiWorld, found: *TawamiBuf): i64 {
+    var b: *TawamiBuf = _tawami_patches(w);
+    var kept = 0;
+    for (var i = 0; i < found.len; i = i + 1) {
+        var id = load64(found.ptr + 8 * i);
+        var e: *TawamiPatch = _tawami_as_patches(b.ptr + id * sizeof(TawamiPatch));
+        if (_tawami_nap_quiet(w, e.a) == 1 && _tawami_nap_quiet(w, e.b) == 1) {
+            if (e.c < 0 || _tawami_nap_quiet(w, e.c) == 1) { continue; }
+        }
+        store64(found.ptr + 8 * kept, id);
+        kept = kept + 1;
+    }
+    found.len = kept;
+    return 0;
+}
+
+# The box around all patches that may move.
+fn _tawami_find_lively(w: *TawamiWorld, s: *TawamiSearch): i64 {
+    var b: *TawamiBuf = _tawami_patches(w);
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+    var box: *TawamiBox = _tawami_as_boxes(s.bounds);
+    s.lively = 0;
+    for (var left = b.len; left > 0; left = left - 1) {
+        var quiet = _tawami_nap_quiet(w, e.a) == 1 && _tawami_nap_quiet(w, e.b) == 1;
+        if (quiet == 1 && e.c >= 0) { quiet = _tawami_nap_quiet(w, e.c); }
+        if (quiet == 0) {
+            if (s.lively == 0) { s.up = *box; }
+            s.lively = 1;
+            _tawami_box_with(_tawami_up_of(s), box);
+        }
+        e = e + 1;
+        box = box + 1;
+    }
+    return 0;
 }
 
 # The pairs of some who ask, into the note. A job; s: the search.
@@ -746,6 +798,7 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64): i64 {
     var tasks = _tawami_tasks(patches, _TAWAMI_BOXES);
     _tawami_do(w, &_tawami_bound_some, &s, tasks);
     if (_tawami_measure(w, &s, most) == 0) { return 0; }
+    if (w.nappers > 0) { _tawami_find_lively(w, &s); }
     _tawami_do(w, &_tawami_cell_some, &s, tasks);
     _tawami_do(w, &_tawami_lay, &s, 2);
     tasks = _tawami_tasks(points + patches, _TAWAMI_ASKERS);
