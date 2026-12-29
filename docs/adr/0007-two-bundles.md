@@ -1,0 +1,21 @@
+# 0007 — Two bundles: the solver, and the way to models
+
+**Status**: Accepted
+**Date**: 2026-12-28
+
+## Context
+
+A game wants the solver and nothing else. A model wants katachi, and materials from dravya.
+
+## Decision
+
+`dist/tawami.cyr` has the solver and depends only on the standard library. `dist/tawami-model.cyr` adds the ways from and to katachi, and dravya's materials.
+
+## Consequences
+
+- **Positive** — A game doesn't compile a modeler.
+- **Negative** — Two bundles to test together and apart.
+
+## Alternatives considered
+
+- **One bundle.** Unused code is left out of the program, but it still has to be compiled, and its dependencies have to be there.

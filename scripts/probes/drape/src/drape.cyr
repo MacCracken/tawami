@@ -1,0 +1,90 @@
+# drape.cyr — a cloth of 0.9 m falls on a stool: build/drape SIDE STEPS 0 RUB FILE, RUB in tenths. The first trial of all.
+# Contact is only between the points of the cloth and the seat, and the cloth passes through itself.
+
+include "src/xpbd.cyr"
+fn _now() { var ts: i64[2]; syscall(228, 1, &ts); return ts[0] * 1000000000 + ts[1]; }
+fn say(what, n) { var t: u8[32]; print(what, strlen(what)); fmt_int_buf(n, &t); println(&t); return 0; }
+fn sayf(what, x: f64) { var t: u8[64]; print(what, strlen(what)); var n = fmt_float_buf(x, &t, 6); store8(&t + n, 0); println(&t); return 0; }
+
+# A tape of 21 points hung up at one end, 1 m, 50 g: how far does its end sink? Exact: each link is as much longer as
+# the weight below it asks for.
+fn tape(k: f64, steps) {
+    room(21, 20);
+    var p: *f64 = f64s(pos); var w: *f64 = f64s(inv);
+    for (var i = 0; i < 21; i = i + 1) { p[3 * i + 1] = f64_from(0 - i) * 0.05; if (i > 0) { w[i] = 400.0; } }
+    for (var i = 0; i < 20; i = i + 1) { spring(i, i + 1, k); }
+    var h: f64 = 1.0 / (60.0 * f64_from(steps));
+    for (var i = 0; i < 60 * 8 * steps; i = i + 1) { small(h, 1.0 - 4.0 * h, 0, 1); }
+    var exact: f64 = 210.0 * 9.81 / (400.0 * k);
+    var got: f64 = -1.0 - p[61];
+    say("  small steps in a frame ", steps);
+    sayf("    sinks, mm        ", got * 1000.0);
+    sayf("    exact, mm        ", exact * 1000.0);
+    return 0;
+}
+
+fn cloth(m: *KatachiMesh, n, frames, steps) {
+    var d: f64 = 0.9 / f64_from(n - 1);
+    room(n * n, 6 * n * n);
+    var p: *f64 = f64s(pos); var w: *f64 = f64s(inv);
+    for (var i = 0; i < n; i = i + 1) { for (var j = 0; j < n; j = j + 1) {
+            var k = i * n + j;
+            p[3 * k] = f64_from(i) * d - 0.45; p[3 * k + 1] = 0.47; p[3 * k + 2] = f64_from(j) * d - 0.45;
+            w[k] = 1.0 / (0.2 * d * d);
+        } }
+    for (var i = 0; i < n; i = i + 1) { for (var j = 0; j < n; j = j + 1) {
+            var k = i * n + j;
+            if (i + 1 < n) { spring(k, k + n, 1000.0); }
+            if (j + 1 < n) { spring(k, k + 1, 1000.0); }
+            if (i + 1 < n && j + 1 < n) { spring(k, k + n + 1, 60.0); spring(k + 1, k + n, 60.0); }
+            if (i + 2 < n) { spring(k, k + 2 * n, 0.5); }
+            if (j + 2 < n) { spring(k, k + 2, 0.5); }
+        } }
+    say("points ", n_p); say("springs ", n_c);
+    var h: f64 = 1.0 / (60.0 * f64_from(steps));
+    var t0 = _now();
+    for (var f = 0; f < frames * steps; f = f + 1) {
+        small(h, 1.0 - 2.0 * h, 1, 1);
+        if ((f + 1) % (30 * steps) == 0) {
+            var x: f64 = 0.0; var z: f64 = 0.0; var y: f64 = 9.0;
+            for (var k = 0; k < n_p; k = k + 1) { x = x + p[3 * k]; z = z + p[3 * k + 2]; if (p[3 * k + 1] < y) { y = p[3 * k + 1]; } }
+            sayf("  middle x, mm ", x * 1000.0 / f64_from(n_p)); sayf("  middle z, mm ", z * 1000.0 / f64_from(n_p)); sayf("  lowest, m ", y);
+        }
+    }
+    var t1 = _now();
+    say("microseconds for a frame ", (t1 - t0) / 1000 / frames);
+    if (m == 0) { return 0; }
+    var part = katachi_part(m, "cloth");
+    for (var k = 0; k < n_p; k = k + 1) { katachi_vertex(m, p[3 * k], p[3 * k + 1], p[3 * k + 2]); }
+    for (var i = 0; i + 1 < n; i = i + 1) { for (var j = 0; j + 1 < n; j = j + 1) {
+            var ids: i64[4];
+            ids[0] = i * n + j; ids[1] = ids[0] + 1; ids[2] = ids[1] + n; ids[3] = ids[0] + n;
+            katachi_face(m, &ids, 4);
+        } }
+    var linen = katachi_material(m, "linen", 0xB03A2E, 0.0, 0.9);
+    katachi_two_sided(m, linen);
+    katachi_paint(m, part, linen);
+    return part;
+}
+
+fn main() {
+    alloc_init();
+    args_init();
+    var n = atoi(argv(1)); var steps = atoi(argv(2));
+    alternate = atoi(argv(3));
+    rub = f64_from(atoi(argv(4))) / 10.0;
+    var m: KatachiMesh;
+    katachi_init(&m);
+    var wood = katachi_material(&m, "wood", 0x8A6A45, 0.0, 0.6);
+    var seat_part = katachi_cylinder(&m, "seat", 0.2, 0.04, 48);
+    katachi_move(&m, seat_part, 0.0, 0.43, 0.0);
+    var leg = katachi_cylinder(&m, "legs", 0.018, 0.41, 16);
+    katachi_move(&m, leg, 0.14, 0.205, 0.0);
+    katachi_around(&m, leg, 3, KATACHI_Y);
+    katachi_paint(&m, KATACHI_ALL, wood);
+    cloth(&m, n, 150, steps);
+    say("saved, error ", katachi_save(&m, argv(5), 0));
+    return 0;
+}
+var r = main();
+sys_exit_group(r);

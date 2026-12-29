@@ -1,0 +1,16 @@
+[package]
+name = "tawami-probes"
+version = "0.0.0"
+description = "Throwaway programs that answered the questions of M0"
+license = "GPL-3.0-only"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "src/speed.cyr"
+output = "build/speed"
+dce = true
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "float_text", "args", "freelist",
+    "sort", "fnptr", "result", "tagged", "atomic", "mmap", "thread_local", "thread"]

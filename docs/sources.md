@@ -1,0 +1,15 @@
+# Sources
+
+The methods that tawami's code will follow. A function names its source in its comment. The papers are read when their phase begins.
+
+| Method | Source | Phase |
+|---|---|---|
+| The solver | Macklin, Müller and Chentanez, *XPBD: Position-Based Simulation of Compliant Constrained Dynamics*, 2016 | 1.1 |
+| Many small steps | Macklin and others, *Small Steps in Physics Simulation*, SCA 2019 | 1.1 |
+| The second calculation | Newton's method on the energy; Baraff and Witkin, *Large Steps in Cloth Simulation*, SIGGRAPH 1998 | 1.1 |
+| Bending | Bergou, Wardetzky, Harmon, Zorin and Grinspun, *A Quadratic Bending Model for Inextensible Surfaces*, SGP 2006 | 1.2 |
+| Cloth on cloth | Bridson, Fedkiw and Anderson, *Robust Treatment of Collisions, Contact and Friction for Cloth Animation*, SIGGRAPH 2002 | 2.1 |
+| Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 | 1.2, 2.1 |
+| Bending of a fabric, measured | ASTM D1388, the cantilever test | 3.2 |
+
+The [plan](development/plan.md#10-methods) has links, and the sources of the later milestones.

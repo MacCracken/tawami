@@ -1,0 +1,226 @@
+# sand3d.cyr — P4: how much slower is sand when it moves in three directions?
+#
+#     build/sand3d SIDE STEPS       # SIDE^3 grains; microseconds for one grain in one step
+#
+# The step of pravash's src/mpm.cyr (weights by straight lines, one step for each grain's stretch, Drucker-Prager sand
+# after Klar et al. 2016) with a third direction. Two things differ: each grain touches 8 nodes in place of 4, and its
+# 3 x 3 stretch is taken apart by Jacobi's rotations, which need only + - * / and roots.
+
+fn cells(p): *f64 { return p; }
+fn room(n) {
+    var p = fl_alloc(n);
+    memset(p, 0, n);
+    return p;
+}
+fn now_ns() {
+    var t: i64[2];
+    syscall(228, 1, &t);
+    return t[0] * 1000000000 + t[1];
+}
+
+const GRAIN = 128;                                   # place 3, speed 3, stretch 9, volume 1
+
+# F = U S V': the squares of S and V by Jacobi's rotations on F'F, then U = F V / S. u, v: row by row.
+fn apart(f: *f64, u: *f64, s: *f64, v: *f64) {
+    var a: f64[9];
+    for (var i = 0; i < 3; i = i + 1) {
+        for (var j = 0; j < 3; j = j + 1) {
+            a[3 * i + j] = f[i] * f[j] + f[3 + i] * f[3 + j] + f[6 + i] * f[6 + j];
+            v[3 * i + j] = 0.0;
+        }
+        v[4 * i] = 1.0;
+    }
+    for (var round = 0; round < 12; round = round + 1) {
+        var left: f64 = f64_abs(a[1]) + f64_abs(a[2]) + f64_abs(a[5]);
+        if (left <= 0.0000000000000001 * (a[0] + a[4] + a[8])) { break; }
+        for (var k = 0; k < 3; k = k + 1) {
+            var p = 0;
+            var q = 1;
+            if (k == 1) { q = 2; }
+            if (k == 2) { p = 1; q = 2; }
+            var apq: f64 = a[3 * p + q];
+            if (apq == 0.0) { continue; }
+            var th: f64 = (a[4 * q] - a[4 * p]) / (2.0 * apq);
+            var t: f64 = 1.0 / (f64_abs(th) + f64_sqrt(th * th + 1.0));
+            if (th < 0.0) { t = -t; }
+            var c: f64 = 1.0 / f64_sqrt(t * t + 1.0);
+            var n: f64 = t * c;
+            for (var i = 0; i < 3; i = i + 1) {
+                var x: f64 = a[3 * i + p];
+                var y: f64 = a[3 * i + q];
+                a[3 * i + p] = c * x - n * y;
+                a[3 * i + q] = n * x + c * y;
+            }
+            for (var i = 0; i < 3; i = i + 1) {
+                var x: f64 = a[3 * p + i];
+                var y: f64 = a[3 * q + i];
+                a[3 * p + i] = c * x - n * y;
+                a[3 * q + i] = n * x + c * y;
+                x = v[3 * i + p];
+                y = v[3 * i + q];
+                v[3 * i + p] = c * x - n * y;
+                v[3 * i + q] = n * x + c * y;
+            }
+        }
+    }
+    for (var j = 0; j < 3; j = j + 1) {
+        s[j] = f64_sqrt(a[4 * j]);
+        for (var i = 0; i < 3; i = i + 1) {
+            u[3 * i + j] = (f[3 * i] * v[j] + f[3 * i + 1] * v[3 + j] + f[3 * i + 2] * v[6 + j]) / s[j];
+        }
+    }
+    return 0;
+}
+
+var mu: f64 = 0.0;
+var la: f64 = 0.0;
+var slope: f64 = 0.0;
+
+# How hard the grain at g pushes, times its volume: U (2 mu e + la tr e) U', nine words at out.
+fn push(g: *f64, out: *f64) {
+    var u: f64[9]; var v: f64[9]; var s: f64[3]; var e: f64[3];
+    apart(cells(g + 6), &u, &s, &v);
+    for (var i = 0; i < 3; i = i + 1) { e[i] = ganita_f64_ln_cr(s[i]); }
+    var tr: f64 = la * (e[0] + e[1] + e[2]);
+    for (var i = 0; i < 3; i = i + 1) {
+        for (var j = 0; j < 3; j = j + 1) {
+            var x: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) { x = x + u[3 * i + k] * (2.0 * mu * e[k] + tr) * u[3 * j + k]; }
+            out[3 * i + j] = x * g[15];
+        }
+    }
+    return 0;
+}
+
+# The stretch f brought back to what sand can bear.
+fn yielding(f: *f64) {
+    var u: f64[9]; var v: f64[9]; var s: f64[3]; var e: f64[3];
+    apart(f, &u, &s, &v);
+    var tr: f64 = 0.0;
+    for (var i = 0; i < 3; i = i + 1) { e[i] = ganita_f64_ln_cr(s[i]); tr = tr + e[i]; }
+    if (tr > 0.0) {
+        for (var i = 0; i < 3; i = i + 1) { s[i] = 1.0; }
+    } else {
+        var third: f64 = tr / 3.0;
+        var size: f64 = 0.0;
+        for (var i = 0; i < 3; i = i + 1) { size = size + (e[i] - third) * (e[i] - third); }
+        size = f64_sqrt(size);
+        var over: f64 = size + (3.0 * la + 2.0 * mu) / (2.0 * mu) * tr * slope;
+        if (over <= 0.0 || size <= 0.0) { return 0; }
+        for (var i = 0; i < 3; i = i + 1) { s[i] = ganita_f64_exp_cr(e[i] - over / size * (e[i] - third)); }
+    }
+    for (var i = 0; i < 3; i = i + 1) {
+        for (var j = 0; j < 3; j = j + 1) {
+            f[3 * i + j] = u[3 * i] * s[0] * v[3 * j] + u[3 * i + 1] * s[1] * v[3 * j + 1] + u[3 * i + 2] * s[2] * v[3 * j + 2];
+        }
+    }
+    return 0;
+}
+
+fn step(grains, n, grid, side, dx: f64, dt: f64, each: f64) {
+    var nodes = side * side * side;
+    memset(grid, 0, nodes * 32);
+    var inv: f64 = 1.0 / dx;
+    var at: i64[3]; var w: f64[3]; var str: f64[9];
+    for (var i = 0; i < n; i = i + 1) {
+        var g: *f64 = cells(grains + i * GRAIN);
+        for (var a = 0; a < 3; a = a + 1) { var x: f64 = g[a] * inv; at[a] = f64_to(x); w[a] = x - f64_from(at[a]); }
+        push(g, &str);
+        for (var k = 0; k < 8; k = k + 1) {
+            var wx: f64 = w[0]; var wy: f64 = w[1]; var wz: f64 = w[2];
+            var sx: f64 = inv; var sy: f64 = inv; var sz: f64 = inv;
+            if ((k & 1) == 0) { wx = 1.0 - wx; sx = -inv; }
+            if ((k & 2) == 0) { wy = 1.0 - wy; sy = -inv; }
+            if ((k & 4) == 0) { wz = 1.0 - wz; sz = -inv; }
+            var node: *f64 = cells(grid + ((at[2] + (k >> 2)) * side * side + (at[1] + ((k >> 1) & 1)) * side + at[0] + (k & 1)) * 32);
+            var m: f64 = wx * wy * wz * each;
+            var gx: f64 = sx * wy * wz * dt; var gy: f64 = wx * sy * wz * dt; var gz: f64 = wx * wy * sz * dt;
+            node[0] = node[0] + m;
+            node[1] = node[1] + m * g[3] - (str[0] * gx + str[1] * gy + str[2] * gz);
+            node[2] = node[2] + m * g[4] - (str[3] * gx + str[4] * gy + str[5] * gz);
+            node[3] = node[3] + m * g[5] - (str[6] * gx + str[7] * gy + str[8] * gz);
+        }
+    }
+    for (var q = 0; q < nodes; q = q + 1) {
+        var node: *f64 = cells(grid + q * 32);
+        if (node[0] > 0.0) {
+            var one: f64 = 1.0 / node[0];
+            node[1] = node[1] * one; node[2] = node[2] * one - 9.81 * dt; node[3] = node[3] * one;
+            if ((q / side) % side < 2 && node[2] < 0.0) { node[1] = 0.0; node[2] = 0.0; node[3] = 0.0; }
+        }
+    }
+    var l: f64[9]; var f: f64[9];
+    for (var i = 0; i < n; i = i + 1) {
+        var g: *f64 = cells(grains + i * GRAIN);
+        for (var a = 0; a < 3; a = a + 1) { var x: f64 = g[a] * inv; at[a] = f64_to(x); w[a] = x - f64_from(at[a]); g[3 + a] = 0.0; }
+        for (var a = 0; a < 9; a = a + 1) { l[a] = 0.0; }
+        for (var k = 0; k < 8; k = k + 1) {
+            var wx: f64 = w[0]; var wy: f64 = w[1]; var wz: f64 = w[2];
+            var sx: f64 = inv; var sy: f64 = inv; var sz: f64 = inv;
+            if ((k & 1) == 0) { wx = 1.0 - wx; sx = -inv; }
+            if ((k & 2) == 0) { wy = 1.0 - wy; sy = -inv; }
+            if ((k & 4) == 0) { wz = 1.0 - wz; sz = -inv; }
+            var node: *f64 = cells(grid + ((at[2] + (k >> 2)) * side * side + (at[1] + ((k >> 1) & 1)) * side + at[0] + (k & 1)) * 32);
+            var all: f64 = wx * wy * wz;
+            for (var a = 0; a < 3; a = a + 1) {
+                var v: f64 = node[1 + a];
+                g[3 + a] = g[3 + a] + all * v;
+                l[3 * a] = l[3 * a] + v * sx * wy * wz;
+                l[3 * a + 1] = l[3 * a + 1] + v * wx * sy * wz;
+                l[3 * a + 2] = l[3 * a + 2] + v * wx * wy * sz;
+            }
+        }
+        for (var a = 0; a < 3; a = a + 1) {
+            g[a] = g[a] + dt * g[3 + a];
+            for (var b = 0; b < 3; b = b + 1) {
+                f[3 * a + b] = g[6 + 3 * a + b] + dt * (l[3 * a] * g[6 + b] + l[3 * a + 1] * g[9 + b] + l[3 * a + 2] * g[12 + b]);
+            }
+        }
+        yielding(&f);
+        for (var a = 0; a < 9; a = a + 1) { g[6 + a] = f[a]; }
+    }
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    args_init();
+    var c = atoi(argv(1));
+    var steps = atoi(argv(2));
+    var n = c * c * c;
+    var side = c + 8;                                # two grains for each cell and direction, and room to spread
+    var dx: f64 = 0.05;
+    mu = 10000.0 / 2.6;
+    la = 10000.0 * 0.3 / (1.3 * 0.4);
+    slope = f64_sqrt(2.0 / 3.0) * 2.0 * 0.5 / 2.5;    # 30 degrees
+    var grains = room(n * GRAIN);
+    var grid = room(side * side * side * 32);
+    for (var i = 0; i < n; i = i + 1) {
+        var g: *f64 = cells(grains + i * GRAIN);
+        g[0] = 0.15 + f64_from(side / 4) * dx + f64_from(i % c) * 0.025;
+        g[1] = 0.1125 + f64_from(i / c % c) * 0.025;
+        g[2] = 0.15 + f64_from(side / 4) * dx + f64_from(i / c / c) * 0.025;
+        g[6] = 1.0; g[10] = 1.0; g[14] = 1.0;
+        g[15] = 0.025 * 0.025 * 0.025;
+    }
+    var each: f64 = 1000.0 * 0.025 * 0.025 * 0.025;
+    var t0 = now_ns();
+    for (var s = 0; s < steps; s = s + 1) { step(grains, n, grid, side, dx, 0.001, each); }
+    var t = now_ns() - t0;
+    var top: f64 = 0.0;
+    var wide: f64 = 0.0;
+    for (var i = 0; i < n; i = i + 1) {
+        var g: *f64 = cells(grains + i * GRAIN);
+        if (g[1] > top) { top = g[1]; }
+        if (g[0] > wide) { wide = g[0]; }
+    }
+    var b: u8[32];
+    fmt_int_buf(n, &b); print("grains ", 7); print(&b, strlen(&b));
+    fmt_int_buf(t / n / steps, &b); print("  ns for a grain and step ", 26); print(&b, strlen(&b));
+    fmt_int_buf(f64_to(top * 1000.0), &b); print("  highest mm ", 13); print(&b, strlen(&b));
+    fmt_int_buf(f64_to(wide * 1000.0), &b); print("  farthest mm ", 14); println(&b);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,18 @@
+# tawami smoke test — proves the library compiles end-to-end and the
+# stdlib include chain resolves. CI builds this to confirm no
+# regression in the dist bundle.
+#
+# Build: cyrius build programs/smoke.cyr build/tawami-smoke
+# Run:   ./build/tawami-smoke   (exit 0 on success)
+
+include "src/main.cyr"
+
+# Smoke entry: prints one line once the include chain has compiled.
+fn main() {
+    alloc_init();
+    println("tawami smoke ok");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

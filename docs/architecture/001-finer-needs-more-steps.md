@@ -1,0 +1,15 @@
+# 001 — A finer cloth needs more steps
+
+One pass over the springs carries a push from each point to the next. In a finer cloth a push has more points to go through, and bending grows stiffer with the
+third power of how close they are. So with the same number of small steps, **a finer cloth is further from the truth, not closer**.
+
+Measured on 2026-12-28 with a strip of 4 cm that bends under its own weight (150 g/m², 5e-6 N·m), 20 small steps in a frame of 1/60 s: 0.09 mm off with points
+8 mm apart, 1.6 mm with 4 mm, 10.8 mm with 2 mm. The strip looks smooth in all three cases.
+
+Once there are enough steps, four times as many make the mistake sixteen times smaller, and halving the distance makes it about twenty times larger. Before that,
+neither holds. `scripts/probes/order.py` shows both.
+
+What follows:
+- A statement about the mistake names the distance of the points.
+- Two runs with different numbers of steps show whether "enough" is reached: the difference has to shrink sixteen times when the steps grow four times.
+- A test with a hanging tape alone is worthless for a cloth. The tape was the first test, and the method passed it at once.

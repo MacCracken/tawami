@@ -1,0 +1,264 @@
+# speed.cyr — P1: how long do 20 small steps of a cloth take, and what do threads bring?
+#
+#     build/speed SIDE THREADS FRAMES [WHOLE]       # a cloth of SIDE x SIDE points; prints the best and the middle frame
+#
+# The cloth is cut into strips of rows, always the same ones, whatever the number of threads. The springs inside a strip
+# touch no other strip, so all strips can be done at once; then all the seams between two strips at once. So a small step
+# has two places where the threads wait for each other, and its result doesn't depend on how many there are.
+# WHOLE = 1 puts all springs in one strip, for one thread: the order of a program that knows nothing of strips.
+
+const WIDE = 32;                                     # a point: x, y, z and one over its mass
+const SPRING = 32;                                   # a spring: two points' addresses, length, softness
+const ROWS = 8;                                      # the rows of a strip
+
+var here = 0;                                        # where the points are, four words each
+var was = 0;                                         # where they were
+var fast = 0;                                        # how fast they are
+var springs = 0;
+var starts = 0;                                      # for each strip, then for each seam: its first spring
+var strips = 0;
+var points = 0;
+var h: f64 = 0.0;
+var hh: f64 = 0.0;
+var keep: f64 = 0.0;
+
+fn cells(p): *f64 { return p; }
+fn room(n) {
+    var p = fl_alloc(n);
+    memset(p, 0, n);
+    return p;
+}
+fn now_ns() {
+    var t: i64[2];
+    syscall(228, 1, &t);
+    return t[0] * 1000000000 + t[1];
+}
+
+# Points first to last of the cloth fall for one small step.
+fn fall(first, last) {
+    var p: *f64 = cells(here + first * WIDE);
+    var q: *f64 = cells(was + first * WIDE);
+    var v: *f64 = cells(fast + first * WIDE);
+    var dt: f64 = h;
+    var g: f64 = -9.81 * dt;
+    for (var i = first; i < last; i = i + 1) {
+        q[0] = p[0]; q[1] = p[1]; q[2] = p[2];
+        if (p[3] > 0.0) {
+            var vy: f64 = v[1] + g;
+            p[0] = p[0] + dt * v[0]; p[1] = p[1] + dt * vy; p[2] = p[2] + dt * v[2];
+        }
+        p = p + 4; q = q + 4; v = v + 4;
+    }
+    return 0;
+}
+
+# The springs from address s to address e, one after the other.
+fn pull(s, e) {
+    var steps: f64 = hh;
+    while (s < e) {
+        var a: *f64 = cells(load64(s));
+        var b: *f64 = cells(load64(s + 8));
+        var k: *f64 = cells(s + 16);
+        var x: f64 = a[0] - b[0];
+        var y: f64 = a[1] - b[1];
+        var z: f64 = a[2] - b[2];
+        var len: f64 = f64_sqrt(x * x + y * y + z * z);
+        var wa: f64 = a[3];
+        var wb: f64 = b[3];
+        var f: f64 = (k[0] - len) / ((wa + wb + k[1] * steps) * len);
+        var fa: f64 = wa * f;
+        var fb: f64 = wb * f;
+        a[0] = a[0] + fa * x; a[1] = a[1] + fa * y; a[2] = a[2] + fa * z;
+        b[0] = b[0] - fb * x; b[1] = b[1] - fb * y; b[2] = b[2] - fb * z;
+        s = s + SPRING;
+    }
+    return 0;
+}
+
+# How fast points first to last have become.
+fn speed(first, last) {
+    var p: *f64 = cells(here + first * WIDE);
+    var q: *f64 = cells(was + first * WIDE);
+    var v: *f64 = cells(fast + first * WIDE);
+    var back: f64 = keep / h;
+    for (var i = first; i < last; i = i + 1) {
+        v[0] = (p[0] - q[0]) * back; v[1] = (p[1] - q[1]) * back; v[2] = (p[2] - q[2]) * back;
+        p = p + 4; q = q + 4; v = v + 4;
+    }
+    return 0;
+}
+
+fn first_point(strip, side) {
+    if (strip >= strips) { return points; }
+    return strip * (points / side / strips) * side;
+}
+
+# ── threads ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+var threads = 1;
+var arrived = 0;                                     # its own cache line each
+var turn = 0;
+var side_of = 0;
+var frames_of = 0;
+var steps_of = 20;
+var told = 0;
+
+# Waits until every thread is here. A thread that has to wait long lets another one have the core.
+fn meet() {
+    if (threads == 1) { return 0; }
+    var mine = atomic_load_acquire(turn);
+    if (atomic_fetch_add(arrived, 1) == threads - 1) {
+        atomic_store(arrived, 0);
+        atomic_store_release(turn, mine + 1);
+        return 0;
+    }
+    var tries = 0;
+    while (atomic_load_acquire(turn) == mine) {
+        tries = tries + 1;
+        if (tries > 4000) { syscall(24); tries = 0; }
+    }
+    return 0;
+}
+
+fn seam(k) { return load64(starts + k * 8); }
+
+fn work(me) {
+    for (var f = 0; f < frames_of; f = f + 1) {
+        var t0 = 0;
+        meet();
+        if (me == 0) { t0 = now_ns(); }
+        for (var s = 0; s < steps_of; s = s + 1) {
+            for (var k = me; k < strips; k = k + threads) {
+                if (s > 0) { speed(first_point(k, side_of), first_point(k + 1, side_of)); }
+                fall(first_point(k, side_of), first_point(k + 1, side_of));
+                pull(seam(k), seam(k + 1));
+            }
+            meet();
+            for (var k = me; k < strips - 1; k = k + threads) { pull(seam(strips + k), seam(strips + k + 1)); }
+            meet();
+        }
+        for (var k = me; k < strips; k = k + threads) { speed(first_point(k, side_of), first_point(k + 1, side_of)); }
+        meet();
+        if (me == 0) { store64(told + f * 8, now_ns() - t0); }
+    }
+    return 0;
+}
+
+# ── the cloth ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+var made = 0;
+fn spring(a, b, stiff: f64) {
+    var s = springs + made * SPRING;
+    var k: *f64 = cells(s + 16);
+    var pa: *f64 = cells(here + a * WIDE);
+    var pb: *f64 = cells(here + b * WIDE);
+    var x: f64 = pa[0] - pb[0];
+    var z: f64 = pa[2] - pb[2];
+    store64(s, here + a * WIDE);
+    store64(s + 8, here + b * WIDE);
+    k[0] = f64_sqrt(x * x + z * z);
+    k[1] = 1.0 / stiff;
+    made = made + 1;
+    return 0;
+}
+
+# The springs that begin in row i and end `down` rows below it: with only = 0 those that stay above row `end`, with
+# only = 1 those that cross it.
+fn row_springs(i, n, end, only) {
+    for (var j = 0; j < n; j = j + 1) {
+        var k = i * n + j;
+        if (only == 0) {
+            if (j + 1 < n) { spring(k, k + 1, 1000.0); }
+            if (j + 2 < n) { spring(k, k + 2, 0.5); }
+        }
+        if (i + 1 < n && (i + 1 >= end) == only) {
+            spring(k, k + n, 1000.0);
+            if (j + 1 < n) { spring(k, k + n + 1, 60.0); spring(k + 1, k + n, 60.0); }
+        }
+        if (i + 2 < n && (i + 2 >= end) == only) { spring(k, k + 2 * n, 0.5); }
+    }
+    return 0;
+}
+
+fn cloth(n, whole) {
+    points = n * n;
+    strips = n / ROWS;
+    if (whole == 1) { strips = 1; }
+    here = room(points * WIDE);
+    was = room(points * WIDE);
+    fast = room(points * WIDE);
+    springs = room(6 * points * SPRING);
+    starts = room((2 * strips + 2) * 8);
+    var d: f64 = 0.9 / f64_from(n - 1);
+    for (var k = 0; k < points; k = k + 1) {
+        var p: *f64 = cells(here + k * WIDE);
+        p[0] = f64_from(k / n) * d; p[2] = f64_from(k % n) * d;
+        p[3] = 1.0 / (0.2 * d * d);
+    }
+    var held: *f64 = cells(here);                    # held fast at two corners
+    held[3] = 0.0;
+    held = cells(here + (n - 1) * WIDE);
+    held[3] = 0.0;
+    var high = n / strips;
+    for (var s = 0; s < strips; s = s + 1) {
+        store64(starts + s * 8, springs + made * SPRING);
+        var end = (s + 1) * high;
+        if (s == strips - 1) { end = n; }
+        for (var i = s * high; i < end; i = i + 1) { row_springs(i, n, end, 0); }
+    }
+    for (var s = 0; s < strips; s = s + 1) {
+        store64(starts + (strips + s) * 8, springs + made * SPRING);
+        if (s == strips - 1) { break; }
+        var end = (s + 1) * high;
+        row_springs(end - 2, n, end, 1);
+        row_springs(end - 1, n, end, 1);
+    }
+    return 0;
+}
+
+fn number(what: cstring, n) {
+    var t: u8[32];
+    print(what, strlen(what));
+    fmt_int_buf(n, &t);
+    print(&t, strlen(&t));
+    return 0;
+}
+
+fn main() {
+    alloc_init();
+    args_init();
+    var n = atoi(argv(1));
+    threads = atoi(argv(2));
+    frames_of = atoi(argv(3));
+    var whole = 0;
+    if (argc() > 4) { whole = atoi(argv(4)); }
+    side_of = n;
+    cloth(n, whole);
+    h = 1.0 / (60.0 * f64_from(steps_of));
+    hh = 1.0 / (h * h);
+    keep = 1.0 - 2.0 * h;
+    told = room(frames_of * 8);
+    var line = room(256);
+    arrived = line + 64;
+    turn = line + 128;
+    var hands: i64[16];
+    for (var t = 1; t < threads; t = t + 1) { hands[t] = thread_create(&work, t); }
+    work(0);
+    for (var t = 1; t < threads; t = t + 1) { thread_join(hands[t]); }
+    for (var i = 1; i < frames_of; i = i + 1) {
+        var x = load64(told + i * 8);
+        var j = i;
+        while (j > 0 && load64(told + (j - 1) * 8) > x) { store64(told + j * 8, load64(told + (j - 1) * 8)); j = j - 1; }
+        store64(told + j * 8, x);
+    }
+    var sum = 0;
+    for (var i = 0; i < points * 4; i = i + 1) { sum = (sum * 31) ^ load64(here + i * 8); }
+    number("side ", n); number("  threads ", threads); number("  strips ", strips); number("  springs ", made);
+    number("  best us ", load64(told) / 1000); number("  middle us ", load64(told + frames_of / 2 * 8) / 1000);
+    number("  bits ", sum & 0xFFFFFF);
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

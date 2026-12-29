@@ -1,0 +1,118 @@
+# tawami — Roadmap
+
+> The order of work up to 1.0.0. Each phase is one step: it ends with its tests, documents and a CHANGELOG entry, and the gate passes. The
+> [plan](plan.md) has the reasons and the measurements; [`state.md`](state.md) says where it stands.
+
+**The goal**: a cloth, a rope or a block of rubber moves as the real one does, with a mistake that is known, in a model as well as in a game. The kiran port
+keeps priority over all of this.
+
+| Release | Theme | Milestone | State |
+|---|---|---|---|
+| — | Preparation | M0 | done 2026-12-28 |
+| **0.1.0** | A cloth that is right | M1 and M2 | next |
+| **0.2.0** | Real fabrics, in real time | M3 | |
+| **0.3.0** | Soft solids | M4 | |
+| **0.4.0** | Dents and tears | M5 | |
+| **0.5.0** | Grains and snow, with pravash | M6 | |
+| **0.6.0** | In the engine | M7 | after kiran's port |
+| **0.9.0** | Hardening | | |
+| **1.0.0** | Stable | | |
+
+## 0.1.0 — A cloth that is right
+
+*Done when* katachi's stool wears a cloth that doesn't pass through the seat or itself, and the tape, a hanging chain and a strip that bends rest where they
+should, within the stated mistakes.
+
+- [x] **M0 Preparation** — repository, decisions, probes
+- [ ] **1.1 Points, rules, small steps.** The tape and the hanging chain against their formulas. The second calculation (Newton's method) as part of the tests.
+      The gate on three targets comes with it.
+- [ ] **1.2 Bending**, between neighbouring triangles and along a rope. The strip of note 001, at three distances of points. How many steps are enough follows from
+      the distance, and the library says so when there are too few.
+- [ ] **1.3 Simple bodies**: ball, box, disc, capsule, floor. Contact that adds no speed, and rubbing.
+- [ ] **1.4 Contact between the points**: edges and faces of the cloth against the edge of a seat.
+- [ ] **1.5 Into a model**: a part of katachi with both sides visible, places in the texture along the threads, and a second layer for thickness.
+- [ ] **2.1 The cloth and itself**: near points, then points against triangles and edges against edges, also when they move fast.
+- [ ] **2.2 The stool** in katachi's examples.
+- [ ] **Release 0.1.0**
+
+If the maintainer takes D12 of the plan, two phases join these: the resting place without contact after 1.2, and with contact after 2.1.
+
+## 0.2.0 — Real fabrics, in real time
+
+*Done when* 1,024 points with 20 small steps take 4 ms or less on eight cores, contact included, with the same bits as on one; and six fabrics have numbers with a
+source.
+
+- [ ] **3.1 Strips and seams** for any mesh, and threads. A record of the time on a quiet machine, first of all.
+- [ ] **3.2 Fabrics**: mass, stretch along both threads, shear, bending. Their sources are to be settled before (P3).
+- [ ] **3.3 Wind**, through pavan's fields.
+- [ ] **3.4 Rest**: what doesn't move costs nothing.
+- [ ] **Release 0.2.0**
+
+## 0.3.0 — Soft solids
+
+*Done when* a rubber block that is pressed and one that hangs agree with their formulas, and the shape's surface follows.
+
+- [ ] **4.1 A lattice of tetrahedra** in any closed shape, and the surface carried along.
+- [ ] **4.2 Rubber's law**, with dravya's numbers.
+- [ ] **4.3 Solids in contact** with bodies, cloth and each other.
+- [ ] **Release 0.3.0**
+
+## 0.4.0 — Dents and tears
+
+*Done when* a steel strip that is bent too far springs back as far as the formula says, and a cloth tears where it is pulled hardest.
+
+- [ ] **5.1 What stays bent**, at dravya's limits.
+- [ ] **5.2 What parts**: cloth along its threads, then solids.
+- [ ] **Release 0.4.0**
+
+## 0.5.0 — Grains and snow
+
+The work is pravash's (V1 to V5 in the [plan](plan.md#5-pravashs-part)) and can be done at any time. Before snow, somebody looks at the patent.
+
+*Done when* dry sand rests at the angle its friction gives, in 3D, and a cloth carries a heap of it.
+
+- [ ] **6.1 V1 and V2** in pravash: 3D, smoother weights
+- [ ] **6.2 V3 and V4** in pravash: snow, threads, the longest safe step
+- [ ] **6.3 V5**: grains meet cloth and solids
+- [ ] **Release 0.5.0**
+
+## 0.6.0 — In the engine
+
+It waits for kiran's port, and for S2 in soorat.
+
+*Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
+
+- [ ] **7.1 A component for kiran**, and impetus's bodies pushed back
+- [ ] **7.2 On the screen**: soorat draws a mesh that changes
+- [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan
+- [ ] **Release 0.6.0**
+
+## 0.9.0 — Hardening
+
+- [ ] **9.1 Names and shapes of the calls are settled**
+- [ ] **9.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code
+- [ ] **9.3 Security audit** in `docs/audit/`
+- [ ] **9.4 Documents**: every public function, and the guides read against the code
+- [ ] **Release 0.9.0**, then only repairs
+
+## 1.0.0 — Stable
+
+- [ ] Every public function documented and tested, 80 % coverage or more
+- [ ] The same bytes for every sample on three targets, and the same bits for 1, 2, 4 and 8 threads, in CI
+- [ ] A stated mistake for every quality, held by the gate
+- [ ] No crossing triangles in any sample, counted by a second program
+- [ ] Hostile input fuzzed
+- [ ] Benchmarks recorded
+- [ ] Two users: katachi, and kiran or the frontend
+
+## For every release
+
+- **The pins stay**: cyrius and the libraries keep their versions until the maintainer moves them, for all projects together.
+- It is tried from a fresh project through a tag in a clone before it is tagged.
+
+## Out of scope for 1.0
+
+- Hair in large numbers, sewing patterns, knitted cloth thread by thread
+- Rigid things that break into rigid pieces
+- Strength of buildings and machines
+- A graphics card, unless somebody needs more than M3 gives

@@ -1,0 +1,21 @@
+[package]
+name = "tawami"
+version = "${file:VERSION}"
+description = "Tawami — cloth, rope and soft solids in motion, with the numbers of real materials"
+license = "GPL-3.0-only"
+repository = "https://github.com/MacCracken/tawami"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "programs/smoke.cyr"
+output = "build/tawami-smoke"
+
+[lib]
+modules = ["src/main.cyr"]
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls"]
+
+[test]
+stdlib = ["assert", "bench"]

@@ -1,0 +1,90 @@
+# A throwaway solver: points joined by springs, extended position-based dynamics (Macklin, Mueller, Chentanez 2016), one
+# pass for each small step (Macklin et al. 2019).
+var turn = 0; var alternate = 0; var rub: f64 = 0.4;
+fn f64s(p): *f64 { return p; }
+fn words(n) { var p = fl_alloc(n * 8); memset(p, 0, n * 8); return p; }
+
+var n_p = 0; var pos = 0; var old = 0; var vel = 0; var inv = 0;
+var n_c = 0; var ca = 0; var cb = 0; var rest = 0; var soft = 0;
+
+fn room(points, springs) {
+    n_p = points; n_c = 0;
+    pos = words(3 * points); old = words(3 * points); vel = words(3 * points); inv = words(points);
+    ca = words(springs); cb = words(springs); rest = words(springs); soft = words(springs);
+    return 0;
+}
+
+fn spring(a, b, k: f64) {
+    var p: *f64 = f64s(pos); var r: *f64 = f64s(rest); var s: *f64 = f64s(soft);
+    store64(ca + n_c * 8, a); store64(cb + n_c * 8, b);
+    var x: f64 = p[3 * a] - p[3 * b];
+    var y: f64 = p[3 * a + 1] - p[3 * b + 1];
+    var z: f64 = p[3 * a + 2] - p[3 * b + 2];
+    r[n_c] = f64_sqrt(x * x + y * y + z * z);
+    s[n_c] = 1.0 / k;
+    n_c = n_c + 1;
+    return 0;
+}
+
+# The stool's seat: a solid cylinder of radius R with its top at height T; the cloth keeps 4 mm away and rubs (0.4).
+fn seat(i, R: f64, T: f64) {
+    var p: *f64 = f64s(pos + i * 24);
+    var q: *f64 = f64s(old + i * 24);
+    var gap: f64 = 0.004;
+    var r2: f64 = p[0] * p[0] + p[2] * p[2];
+    var edge: f64 = R + gap;
+    if (r2 >= edge * edge || p[1] >= T + gap || p[1] <= T - 0.04 - gap) { return 0; }
+    var r: f64 = f64_sqrt(r2);
+    var up: f64 = T + gap - p[1];
+    var out: f64 = edge - r;
+    var nx: f64 = 0.0; var ny: f64 = 1.0; var nz: f64 = 0.0;
+    var d: f64 = up;
+    var down: f64 = p[1] - (T - 0.04 - gap);
+    if (down < up) { ny = -1.0; d = down; }
+    if (out < d) { nx = p[0] / r; ny = 0.0; nz = p[2] / r; d = out; }
+    p[0] = p[0] + nx * d; p[1] = p[1] + ny * d; p[2] = p[2] + nz * d;
+    var tx: f64 = p[0] - q[0]; var ty: f64 = p[1] - q[1]; var tz: f64 = p[2] - q[2];
+    var along: f64 = tx * nx + ty * ny + tz * nz;
+    if (along > 0.0) { q[0] = q[0] + along * nx; q[1] = q[1] + along * ny; q[2] = q[2] + along * nz; }
+    tx = tx - along * nx; ty = ty - along * ny; tz = tz - along * nz;
+    var t: f64 = f64_sqrt(tx * tx + ty * ty + tz * tz);
+    if (t <= 0.0) { return 0; }
+    var f: f64 = rub * d / t;
+    if (f > 1.0) { f = 1.0; }
+    p[0] = p[0] - f * tx; p[1] = p[1] - f * ty; p[2] = p[2] - f * tz;
+    return 0;
+}
+
+# One small step of h seconds; keep: how much of the speed is left after it.
+fn small(h: f64, keep: f64, on_seat, passes) {
+    var p: *f64 = f64s(pos); var q: *f64 = f64s(old); var v: *f64 = f64s(vel); var w: *f64 = f64s(inv);
+    var fall: f64 = -9.81 * h;
+    for (var i = 0; i < n_p; i = i + 1) {
+        var k = 3 * i;
+        q[k] = p[k]; q[k + 1] = p[k + 1]; q[k + 2] = p[k + 2];
+        if (w[i] > 0.0) {
+            v[k + 1] = v[k + 1] + fall;
+            p[k] = p[k] + h * v[k]; p[k + 1] = p[k + 1] + h * v[k + 1]; p[k + 2] = p[k + 2] + h * v[k + 2];
+        }
+    }
+    var r: *f64 = f64s(rest); var s: *f64 = f64s(soft);
+    var hh: f64 = 1.0 / (h * h);
+    turn = 1 - turn;
+    for (var cc = 0; cc < n_c; cc = cc + 1) {
+        var c = cc;
+        if (alternate == 1 && turn == 1) { c = n_c - 1 - cc; }
+        var a = load64(ca + c * 8); var b = load64(cb + c * 8);
+        var pa: *f64 = f64s(pos + a * 24); var pb: *f64 = f64s(pos + b * 24);
+        var x: f64 = pa[0] - pb[0]; var y: f64 = pa[1] - pb[1]; var z: f64 = pa[2] - pb[2];
+        var len: f64 = f64_sqrt(x * x + y * y + z * z);
+        var wa: f64 = w[a]; var wb: f64 = w[b];
+        var g: f64 = (r[c] - len) / ((wa + wb + s[c] * hh) * len);
+        var ga: f64 = wa * g; var gb: f64 = wb * g;
+        pa[0] = pa[0] + ga * x; pa[1] = pa[1] + ga * y; pa[2] = pa[2] + ga * z;
+        pb[0] = pb[0] - gb * x; pb[1] = pb[1] - gb * y; pb[2] = pb[2] - gb * z;
+    }
+    if (on_seat == 1) { for (var i = 0; i < n_p; i = i + 1) { seat(i, 0.2, 0.45); } }
+    var back: f64 = keep / h;
+    for (var k = 0; k < 3 * n_p; k = k + 1) { v[k] = (p[k] - q[k]) * back; }
+    return 0;
+}
