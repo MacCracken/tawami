@@ -607,6 +607,7 @@ const _TAWAMI_LOWS = 64;
 # Prepares the desk of the kernels of _tawami_lie in the room at `room`, but for the body.
 fn _tawami_lie_desk(w: *TawamiWorld, room): *i64 {
     var words: *i64 = _tawami_desk_at(room);
+    if (w.fours == 0) { return words; }              # nobody will look at it
     var x: f64[11];
     x[0] = 0.0;
     x[1] = 1.0;

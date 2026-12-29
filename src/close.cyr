@@ -1133,6 +1133,7 @@ fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
 # Prepares the desk of the kernels for contacts in the room at `room`.
 fn _tawami_close_desk(w: *TawamiWorld, room): *i64 {
     var words: *i64 = _tawami_desk_at(room);
+    if (w.fours == 0) { return words; }              # nobody will look at it
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
     var rub: f64 = w.each_rub;

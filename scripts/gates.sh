@@ -4,8 +4,8 @@
 #   bash scripts/gates.sh                  # everything; logs in build/gates/
 #   bash scripts/gates.sh hygiene elf      # some parts
 #
-# The parts run at the same time: hygiene, elf, bounds, aarch64, pe and fuzz. It needs qemu-aarch64 and wine for the other
-# targets; what is missing is skipped by name. After them, `same` compares what the suites measured on each target, to the
+# The parts run at the same time: hygiene, elf, bounds, aarch64, pe, plain and fuzz. It needs qemu-aarch64 and wine for the
+# other targets, and qemu-x86_64 for a processor without AVX2; what is missing is skipped by name. After them, `same` compares what the suites measured on each target, to the
 # last digit (ADR 0004).
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -87,6 +87,21 @@ part_pe() {
     trap '"$WINESERVER" -k' EXIT
     suites pe --win
 }
+# On a processor without AVX2 no kernel may run (ADR 0026), and the same comes out. One that did would end the program.
+part_plain() {
+    local e jobs=()
+    if ! have qemu-x86_64; then echo "SKIPPED: no qemu-x86_64"; return; fi
+    mkdir -p "$OUT/plain"
+    for e in chain cloth table napkin; do
+        (cyrius build "docs/examples/$e.cyr" "$OUT/plain/$e" > "$OUT/plain/$e.log" 2>&1 \
+            && qemu-x86_64 -cpu Nehalem "$OUT/plain/$e" | diff - "docs/examples/$e.out" > "$OUT/plain/$e.diff") & jobs+=($!)
+    done
+    for e in chain cloth table napkin; do
+        wait "${jobs[0]}" || { tail -5 "$OUT/plain/$e.log" "$OUT/plain/$e.diff"; bad "$e without AVX2"; }
+        jobs=("${jobs[@]:1}")
+    done
+    echo "4 examples"
+}
 part_fuzz() {
     local f log jobs=() logs=() i
     for f in tests/*.fcyr; do
@@ -102,7 +117,7 @@ part_fuzz() {
 }
 
 PARTS=("$@")
-[ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe fuzz)
+[ $# -gt 0 ] || PARTS=(hygiene elf bounds aarch64 pe plain fuzz)
 cyrius deps --features model,wind > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
 PIDS=()
 for p in "${PARTS[@]}"; do
