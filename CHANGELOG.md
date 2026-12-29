@@ -19,7 +19,8 @@ Towards 0.2.0: real fabrics, in real time.
 
 ### Changed
 - **A world of more than some 190 points of cloth, or with contacts of threads and faces, moves by other digits than in 0.1.0**, because its rules are worked through in another order. Its mistakes are the same: all suites hold against the same formulas. Worlds that are smaller and touch at points only, or not at all, keep their bits.
-- **Another search for what is near** (`src/search.cyr`): each thread and face lies in the grid once, and whether two boxes meet takes two subtractions.
+- **Another search for what is near** (`src/tiles.cyr`, `src/search.cyr`): everything is cut into tiles, and these say who has to ask whom. In a smooth stretch of cloth nobody does, and a search lasts until tiles near each other have moved against each other, whatever the rest does ([ADR 0024](docs/adr/0024-tiles-say-who-is-near.md)). A falling cloth that touches
+  itself needs a third fewer instructions for it than with the grid that was there before.
 - The bundles need `thread` from the standard library. `cyrius deps` brings it along.
 - The knot in `tests/knot.tcyr` that has to keep its 3 mm is pulled a little less tight. As it was, 0.1.0 leaves 6 of 24 such knots pressed flat, and the new order 5 ([note 013](docs/architecture/013-one-knot-says-nothing.md)). None goes through itself.
 

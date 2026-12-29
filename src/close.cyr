@@ -362,7 +362,7 @@ fn _tawami_between_two(row: *TawamiBuf, r: *TawamiClose, l: *TawamiLook, out: *T
 }
 
 # How many pairs a task has at least when it only asks each of them, and when it does something with it.
-const _TAWAMI_MANY = 1024;
+const _TAWAMI_MANY = 256;
 const _TAWAMI_SOME = 64;
 
 # More slack than any pair has: that of one which is awake.
@@ -655,6 +655,12 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
     _tawami_for_points(w, &_tawami_start_some, 0);
     _tawami_mean(w);
     _tawami_for_points(w, &_tawami_rush_most, 0);
+    if (w.knows == 1) {
+        var sped: *TawamiBuf = _tawami_sped(w);
+        if (_tawami_buf_room(sped, points, _TAWAMI_ROW) == 0) { return 0; }
+        sped.len = points;
+        _tawami_for_points(w, &_tawami_note_speeds, 0);
+    }
     var far: f64 = 2.0 * w.small * _tawami_most_noted(w) + 0.00002;
     var list: *TawamiBuf = _tawami_awake(w);
     var loaded: *TawamiBuf = _tawami_loaded(w);
@@ -666,8 +672,10 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
         loaded.len = list.len;
     }
     var owns: *TawamiBuf = _tawami_owns(w);
-    if (owns.len != tawami_patches(w) || w.horizon - 2.0 * w.gone <= w.thickest + far) {
-        if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far)) == 0) { return 0; }
+    if (owns.len != tawami_patches(w)) { w.horizon = 0.0; }
+    w.foreseen = 0;
+    if (_tawami_lasts(w, far, 0) == 0) {
+        if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far), 0.00002, 0) == 0) { return 0; }
     }
     var again = w.anew == 0;
     w.anew = 0;
@@ -691,9 +699,63 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
         c.count = busy.len;
         if (_tawami_sort_out(w, &c, _tawami_close_rounds(w)) == 0) { return 0; }
     }
-    if (w.knows == 1) { _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0); }
+    if (w.knows == 1) {
+        _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0);
+    }
     return 1;
 }
+
+# 1 while the last search has found all that can meet in this small step, in which no two can come nearer to each other
+# than by `far`. When the two that go furthest could, those that are near each other are asked. moved: as for
+# _tawami_tile_room.
+fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
+    if (w.horizon == 0.0) { return 0; }
+    if (w.room > w.thickest + far) { return 1; }
+    if (w.untiled == 1 || tawami_patches(w) == 0) { return 0; }
+    if (moved == 1 && w.foreseen == 1) {
+        # The tiles have been asked with what the speeds said. Has a point ended somewhere else?
+        _tawami_for_points(w, &_tawami_surprise, 0);
+        if (w.room_then > w.thickest + 2.0 * _tawami_most_noted(w)) { return 1; }
+    }
+    _tawami_tile_room(w, moved);
+    w.foreseen = moved == 0;
+    return w.room_then > w.thickest;
+}
+
+# How far one of some points is at most from where its speed would have taken it in this small step, squared, into the
+# note. Its speed is that of when the tiles were asked. A job.
+fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var q: *TawamiFour = _tawami_row(_tawami_starts(w), from);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    if (w.knows == 1) { v = _tawami_row(_tawami_sped(w), from); }              # what contacts know came later
+    var h: f64 = w.small;
+    var most: f64 = 0.0;
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        var x: f64 = p.x - q.x - h * v.x;
+        var y: f64 = p.y - q.y - h * v.y;
+        var z: f64 = p.z - q.z - h * v.z;
+        most = _tawami_more(most, x * x + y * y + z * z);
+        p = p + 1;
+        q = q + 1;
+        v = v + 1;
+    }
+    var note: *TawamiNote = _tawami_note(w, k);
+    note.x = most;
+    return 0;
+}
+
+# Notes how fast some points are. A job.
+fn _tawami_note_speeds(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    memcpy(_tawami_row(_tawami_sped(w), from), _tawami_row(_tawami_speed(w), from),
+      (_tawami_first_of(w, k + 1) - from) * _TAWAMI_ROW);
+    return 0;
+}
+
+#inline
+fn _tawami_sped(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, sped); }
 
 # How far a search looks, when `far` is needed at once: for some more small steps, but not so far that it finds what
 # lies side by side in a cloth.
@@ -972,8 +1034,8 @@ fn _tawami_hold_apart(w: *TawamiWorld, r: *TawamiClose, push): i64 {
 # _tawami_stirred says, or -1.0 when memory is refused.
 fn _tawami_gather(w: *TawamiWorld): f64 {
     var most: f64 = _tawami_stirred(w);
-    if (w.horizon - 2.0 * w.gone <= w.thickest + 2.0 * most) {
-        if (_tawami_search(w, _tawami_starts(w), 2.0 * most + 0.002) == 0) { return -1.0; }
+    if (_tawami_lasts(w, 2.0 * most, 1) == 0) {
+        if (_tawami_search(w, _tawami_starts(w), 2.0 * most + 0.002, 0.00002, 1) == 0) { return -1.0; }
     }
     if (_tawami_wake(w, 2.0 * most, 0) < 0) { return -1.0; }
     return most;
@@ -1143,7 +1205,12 @@ fn _tawami_apart_again(w: *TawamiWorld): i64 {
     if (found > 0 && _tawami_stop_all(w) == 0) { return 0; }
     var list: *TawamiBuf = _tawami_awake(w);
     _tawami_do(w, &_tawami_note_slips, 0, _tawami_tasks(list.len, _TAWAMI_SOME));
-    w.gone = w.gone + _tawami_stirred(w);
+    var most: f64 = _tawami_stirred(w);
+    w.gone = w.gone + most;
+    w.room = w.room - 2.0 * most;
+    w.path_x = w.path_x + w.mean_x;
+    w.path_y = w.path_y + w.mean_y;
+    w.path_z = w.path_z + w.mean_z;
     return 1;
 }
 

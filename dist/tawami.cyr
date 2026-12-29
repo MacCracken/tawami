@@ -174,6 +174,17 @@ struct TawamiWorld {
     # the points have moved since the search, and horizon: how far that looked. turns, stopped: how often the rule
     # that nothing passes had to be enforced.
     each; each_rub: f64;
+    # src/tiles.cyr. tiles: these; tiled: in which each point is, and each patch; tiled_points: how many points there
+    # were when they were made. tile_lists: what is in each: patches, tile_patches of them in all, and then points.
+    # tile_nears: for each the tiles that have to be looked at for it; tile_pairs: those that aren't far from each
+    # other; searched: where every point was at the last search; tile_far: how far it looked for tiles. room,
+    # room_then: how far apart everything is at least that it hasn't found, now and after this small step; path: how
+    # far all have gone since, on the average; tile_way: in which direction the tiles are in order. foreseen: 1 when
+    # the latter comes from the speeds at the beginning of the step; sped: these, when contacts add to them. untiled:
+    # 1 when no cloth counts as smooth, and a search lasts as long as the fastest says (for tests).
+    tiles: TawamiBuf; tiled: TawamiBuf; tiled_points; tile_lists: TawamiBuf; tile_patches; tile_nears: TawamiBuf;
+    tile_pairs: TawamiBuf; searched: TawamiBuf; tile_far: f64; room: f64; room_then: f64; foreseen;
+    path_x: f64; path_y: f64; path_z: f64; tile_way; sped: TawamiBuf; untiled;
     closes: TawamiBuf; awake: TawamiBuf; starts: TawamiBuf; woven: TawamiBuf; owns: TawamiBuf;
     # slacks: for each pair how much nearer it has to come until it is looked at. loaded: the pairs that may know a
     # force, apart from those that are awake; anew: 1 when a search has made that list. busy: those that are worked
@@ -319,6 +330,13 @@ fn tawami_init(w: *TawamiWorld): i64 {
 fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
+    _tawami_buf_drop(_tawami_tiles(w));
+    _tawami_buf_drop(_tawami_tiled(w));
+    _tawami_buf_drop(_tawami_tile_lists(w));
+    _tawami_buf_drop(_tawami_tile_nears(w));
+    _tawami_buf_drop(_tawami_tile_pairs(w));
+    _tawami_buf_drop(_tawami_searched(w));
+    _tawami_buf_drop(_tawami_sped(w));
     _tawami_buf_drop(_tawami_naps(w));
     _tawami_buf_drop(_tawami_isle_row(w));
     _tawami_buf_drop(_tawami_isles(w));
@@ -4348,7 +4366,7 @@ fn _tawami_between_two(row: *TawamiBuf, r: *TawamiClose, l: *TawamiLook, out: *T
 }
 
 # How many pairs a task has at least when it only asks each of them, and when it does something with it.
-const _TAWAMI_MANY = 1024;
+const _TAWAMI_MANY = 256;
 const _TAWAMI_SOME = 64;
 
 # More slack than any pair has: that of one which is awake.
@@ -4641,6 +4659,12 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
     _tawami_for_points(w, &_tawami_start_some, 0);
     _tawami_mean(w);
     _tawami_for_points(w, &_tawami_rush_most, 0);
+    if (w.knows == 1) {
+        var sped: *TawamiBuf = _tawami_sped(w);
+        if (_tawami_buf_room(sped, points, _TAWAMI_ROW) == 0) { return 0; }
+        sped.len = points;
+        _tawami_for_points(w, &_tawami_note_speeds, 0);
+    }
     var far: f64 = 2.0 * w.small * _tawami_most_noted(w) + 0.00002;
     var list: *TawamiBuf = _tawami_awake(w);
     var loaded: *TawamiBuf = _tawami_loaded(w);
@@ -4652,8 +4676,10 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
         loaded.len = list.len;
     }
     var owns: *TawamiBuf = _tawami_owns(w);
-    if (owns.len != tawami_patches(w) || w.horizon - 2.0 * w.gone <= w.thickest + far) {
-        if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far)) == 0) { return 0; }
+    if (owns.len != tawami_patches(w)) { w.horizon = 0.0; }
+    w.foreseen = 0;
+    if (_tawami_lasts(w, far, 0) == 0) {
+        if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far), 0.00002, 0) == 0) { return 0; }
     }
     var again = w.anew == 0;
     w.anew = 0;
@@ -4677,9 +4703,63 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
         c.count = busy.len;
         if (_tawami_sort_out(w, &c, _tawami_close_rounds(w)) == 0) { return 0; }
     }
-    if (w.knows == 1) { _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0); }
+    if (w.knows == 1) {
+        _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0);
+    }
     return 1;
 }
+
+# 1 while the last search has found all that can meet in this small step, in which no two can come nearer to each other
+# than by `far`. When the two that go furthest could, those that are near each other are asked. moved: as for
+# _tawami_tile_room.
+fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
+    if (w.horizon == 0.0) { return 0; }
+    if (w.room > w.thickest + far) { return 1; }
+    if (w.untiled == 1 || tawami_patches(w) == 0) { return 0; }
+    if (moved == 1 && w.foreseen == 1) {
+        # The tiles have been asked with what the speeds said. Has a point ended somewhere else?
+        _tawami_for_points(w, &_tawami_surprise, 0);
+        if (w.room_then > w.thickest + 2.0 * _tawami_most_noted(w)) { return 1; }
+    }
+    _tawami_tile_room(w, moved);
+    w.foreseen = moved == 0;
+    return w.room_then > w.thickest;
+}
+
+# How far one of some points is at most from where its speed would have taken it in this small step, squared, into the
+# note. Its speed is that of when the tiles were asked. A job.
+fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var q: *TawamiFour = _tawami_row(_tawami_starts(w), from);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    if (w.knows == 1) { v = _tawami_row(_tawami_sped(w), from); }              # what contacts know came later
+    var h: f64 = w.small;
+    var most: f64 = 0.0;
+    for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
+        var x: f64 = p.x - q.x - h * v.x;
+        var y: f64 = p.y - q.y - h * v.y;
+        var z: f64 = p.z - q.z - h * v.z;
+        most = _tawami_more(most, x * x + y * y + z * z);
+        p = p + 1;
+        q = q + 1;
+        v = v + 1;
+    }
+    var note: *TawamiNote = _tawami_note(w, k);
+    note.x = most;
+    return 0;
+}
+
+# Notes how fast some points are. A job.
+fn _tawami_note_speeds(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    memcpy(_tawami_row(_tawami_sped(w), from), _tawami_row(_tawami_speed(w), from),
+      (_tawami_first_of(w, k + 1) - from) * _TAWAMI_ROW);
+    return 0;
+}
+
+#inline
+fn _tawami_sped(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, sped); }
 
 # How far a search looks, when `far` is needed at once: for some more small steps, but not so far that it finds what
 # lies side by side in a cloth.
@@ -4958,8 +5038,8 @@ fn _tawami_hold_apart(w: *TawamiWorld, r: *TawamiClose, push): i64 {
 # _tawami_stirred says, or -1.0 when memory is refused.
 fn _tawami_gather(w: *TawamiWorld): f64 {
     var most: f64 = _tawami_stirred(w);
-    if (w.horizon - 2.0 * w.gone <= w.thickest + 2.0 * most) {
-        if (_tawami_search(w, _tawami_starts(w), 2.0 * most + 0.002) == 0) { return -1.0; }
+    if (_tawami_lasts(w, 2.0 * most, 1) == 0) {
+        if (_tawami_search(w, _tawami_starts(w), 2.0 * most + 0.002, 0.00002, 1) == 0) { return -1.0; }
     }
     if (_tawami_wake(w, 2.0 * most, 0) < 0) { return -1.0; }
     return most;
@@ -5129,7 +5209,12 @@ fn _tawami_apart_again(w: *TawamiWorld): i64 {
     if (found > 0 && _tawami_stop_all(w) == 0) { return 0; }
     var list: *TawamiBuf = _tawami_awake(w);
     _tawami_do(w, &_tawami_note_slips, 0, _tawami_tasks(list.len, _TAWAMI_SOME));
-    w.gone = w.gone + _tawami_stirred(w);
+    var most: f64 = _tawami_stirred(w);
+    w.gone = w.gone + most;
+    w.room = w.room - 2.0 * most;
+    w.path_x = w.path_x + w.mean_x;
+    w.path_y = w.path_y + w.mean_y;
+    w.path_z = w.path_z + w.mean_z;
     return 1;
 }
 
@@ -5156,17 +5241,969 @@ fn _tawami_close_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
     return 0;
 }
 
+# --- tiles.cyr ---
+
+# tiles.cyr — where things have to be looked at more closely in a search, and for how long one lasts (ADR 0024).
+#
+# Everything is cut into tiles: a cloth into squares of 2 × 2 meshes, and all else into a few threads and faces that
+# hang together. Who is near whom is asked of the tiles first, and there are three questions.
+#
+# 1. Which tiles are near each other at all? Their boxes tell.
+#
+# 2. Where is a cloth smooth? There, only neighbours are near each other, and nobody has to ask. Let U and V be the
+# threads of a tile along and across, each over its length at rest, and D the matrix with their means in a block of
+# 2 × 2 tiles as its columns. Two places in the block that are s apart along the cloth are the sum of the threads in
+# between apart in space. If no thread is further from its mean than d, both sorts taken together, that sum is at
+# least (l - d)·s long, l being the least that D makes of a length. Parts that have no point in common are at least as
+# far apart along the cloth as a triangle of a mesh is high. So they are (l - d) times that apart, or more, whatever
+# the cloth does elsewhere. While that is further than what touches, nothing in the block does.
+#
+# 3. How long does a search last? A pair that it hasn't found was further apart than it looked, or than the boxes of
+# their tiles were. It can't be near before the two tiles have moved so far against each other: the difference of their
+# mean moves, and as much as any of their points has strayed from these. What the whole cloth does together, or the far
+# ends of it, doesn't matter.
+#
+# How near is near follows from how far things go in the small step that begins, and that is asked in the same way: two
+# tiles that lie side by side move nearly alike, however fast the cloth falls.
+
+# How many meshes a tile of cloth has along each side, and how many threads and faces another one has at most.
+const _TAWAMI_TILE = 2;
+const _TAWAMI_LOOSE = 8;
+
+# The most points a tile has: those of so many faces without a common one.
+const _TAWAMI_TILE_POINTS = 24;
+
+# How many tiles, and how many pairs of them, a task has at least.
+const _TAWAMI_TILES = 16;
+const _TAWAMI_TILE_PAIRS = 512;
+
+# How many times as far as the search itself looks tiles are looked for that may come near.
+#must_use
+#inline
+fn _tawami_tile_sight(): f64 { return 4.0; }
+
+# A tile.
+# - cloth: 1 when it is a square of a cloth. right, down, above: the tiles beside it then, 0 when there is none: how
+#   much further on in the list, or further back. first, wide, high, row: its first point, how many points it has
+#   along and across, and how many there are from one row of the cloth to the next. long, deep: a mesh. least: how
+#   high the triangles in it are.
+# - points, many; faces, face_many; threads, thread_many: its points, what a point can touch, and its threads: where
+#   they begin in the lists of the world, and how many they are.
+# - x to to_z: the box around it at the last search.
+# - mx, my, mz: how far its points have moved since, on the average, and stray: how far one is from that at most. sx,
+#   sy, sz, swing: the same for the small step that is going on.
+# - ux to vz: the means of its threads along and across, over their length at rest; du, dv: how far one is from them.
+# - room: what _tawami_block_room said of the block of which it is the first tile, and block: 1 when that is counted on.
+# - near, near_many: where the numbers of those tiles begin that have to be looked at for it, and how many.
+# - order: no property of this tile, but the number of the one that comes at this place in the order of the boxes.
+struct TawamiTile {
+    mx: f64; my: f64; mz: f64; stray: f64; sx: f64; sy: f64; sz: f64; swing: f64;
+    ux: f64; uy: f64; uz: f64; du: f64; vx: f64; vy: f64; vz: f64; dv: f64;
+    x: f64; y: f64; z: f64; to_x: f64; to_y: f64; to_z: f64;
+    right; down; above; block; room: f64; least: f64;
+    cloth; first; wide; high; row; long: f64; deep: f64;
+    points; many; faces; face_many; threads; thread_many; near; near_many; order;
+}
+
+# Two tiles that aren't far from each other, and how far those of their parts are at least that no search has found.
+# block: at a search, the block that says that they can't touch, or -1.
+struct TawamiTilePair { a; b; room: f64; block; }
+
+# The box around a tile, first in the direction in which all tiles together are longest, and its number.
+struct TawamiTileBox { from: f64; to: f64; low: f64; high: f64; near: f64; far: f64; id; }
+
+# What a search asks of the tiles: how far it looks, how far tiles may be from each other to be worth a note, how near
+# something may be besides its step where nobody asks, and the boxes in their order.
+struct TawamiTiling { far: f64; wide: f64; need: f64; boxes; }
+
+#inline
+fn _tawami_tiles(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tiles); }
+#inline
+fn _tawami_tiled(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tiled); }
+#inline
+fn _tawami_tile_lists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tile_lists); }
+#inline
+fn _tawami_tile_nears(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tile_nears); }
+#inline
+fn _tawami_tile_pairs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tile_pairs); }
+#inline
+fn _tawami_searched(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, searched); }
+#inline
+fn _tawami_as_tiles(p): *TawamiTile { return p; }
+#inline
+fn _tawami_as_tile_pairs(p): *TawamiTilePair { return p; }
+#inline
+fn _tawami_as_tile_boxes(p): *TawamiTileBox { return p; }
+
+# Tile `i`, which is in range.
+#inline
+fn _tawami_tile_at(w: *TawamiWorld, i): *TawamiTile {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    return b.ptr + i * sizeof(TawamiTile);
+}
+
+# ── cutting ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds an empty tile: its number, or -1 when memory is refused.
+fn _tawami_add_tile(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var t = _tawami_buf_add(b, 1, sizeof(TawamiTile));
+    if (t == 0) { return -1; }
+    memset(t, 0, sizeof(TawamiTile));
+    var it: *TawamiTile = _tawami_as_tiles(t);
+    it.order = b.len - 1;
+    w.tile_way = -1;
+    return b.len - 1;
+}
+
+# Cuts cloth c into tiles, and notes for each of its points in which one it is. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tile_cloth(w: *TawamiWorld, c: *TawamiCloth, of: *i64): i64 {
+    var many = (c.m + _TAWAMI_TILE - 1) / _TAWAMI_TILE;
+    var rows = (c.n + _TAWAMI_TILE - 1) / _TAWAMI_TILE;
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var base = b.len;
+    var long: f64 = c.long / f64_from(c.m);
+    var deep: f64 = c.deep / f64_from(c.n);
+    for (var j = 0; j < rows; j = j + 1) {
+        for (var i = 0; i < many; i = i + 1) {
+            var id = _tawami_add_tile(w);
+            if (id < 0) { return 0; }
+            var t: *TawamiTile = _tawami_tile_at(w, id);
+            t.cloth = 1;
+            t.first = c.first + _TAWAMI_TILE * (j * (c.m + 1) + i);
+            t.wide = _TAWAMI_TILE + 1;
+            t.high = _TAWAMI_TILE + 1;
+            if (_TAWAMI_TILE * (i + 1) > c.m) { t.wide = c.m - _TAWAMI_TILE * i + 1; }
+            if (_TAWAMI_TILE * (j + 1) > c.n) { t.high = c.n - _TAWAMI_TILE * j + 1; }
+            t.row = c.m + 1;
+            if (i + 1 < many) { t.right = 1; }
+            if (j + 1 < rows) { t.down = many; }
+            if (j > 0) { t.above = many; }
+            t.long = long;
+            t.deep = deep;
+            t.least = long * deep / f64_sqrt(long * long + deep * deep);
+        }
+    }
+    for (var j = 0; j <= c.n; j = j + 1) {
+        for (var i = 0; i <= c.m; i = i + 1) {
+            var x = i / _TAWAMI_TILE;
+            var y = j / _TAWAMI_TILE;
+            if (x == many) { x = x - 1; }
+            if (y == rows) { y = y - 1; }
+            of[c.first + j * (c.m + 1) + i] = base + y * many + x;
+        }
+    }
+    return 1;
+}
+
+# In which tile patch `e` is, when it lies in one mesh of a cloth: that of its first corner. Or -1.
+fn _tawami_tile_of(w: *TawamiWorld, e: *TawamiPatch, of: *i64): i64 {
+    if (of[e.a] < 0) { return -1; }
+    var woven: *TawamiBuf = _tawami_woven_row(w);
+    var p: *TawamiFour = _tawami_row(woven, e.a);
+    var q: *TawamiFour = _tawami_row(woven, e.b);
+    var r: *TawamiFour = q;
+    if (e.c >= 0) { r = _tawami_row(woven, e.c); }
+    if (p.w != q.w || p.w != r.w) { return -1; }
+    var t: *TawamiTile = _tawami_tile_at(w, of[e.a]);
+    var row = t.row;
+    var first = f64_to(p.w) - 1;
+    var ids: i64[3];
+    ids[0] = e.a - first;
+    ids[1] = e.b - first;
+    ids[2] = ids[1];
+    if (e.c >= 0) { ids[2] = e.c - first; }
+    var x = ids[0] % row;
+    var y = ids[0] / row;
+    var to_x = x;
+    var to_y = y;
+    for (var k = 1; k < 3; k = k + 1) {
+        var i = ids[k] % row;
+        var j = ids[k] / row;
+        if (i < x) { x = i; }
+        if (j < y) { y = j; }
+        if (i > to_x) { to_x = i; }
+        if (j > to_y) { to_y = j; }
+    }
+    if (to_x - x > 1 || to_y - y > 1) { return -1; }
+    return of[first + y * row + x];
+}
+
+# Puts all patches that are in no tile yet into new ones: from one patch to those that have a point in common with it,
+# and on from these, up to _TAWAMI_LOOSE. `at` has the tile of each patch, -1 for none. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tile_loose(w: *TawamiWorld, at: *i64): i64 {
+    var points = tawami_points(w);
+    var b: *TawamiBuf = _tawami_patches(w);
+    # The patches at each point, as chains: 3 links for each patch.
+    var heads: *i64 = _tawami_i64s(fl_alloc(8 * points + 24 * b.len + 8));
+    if (heads == 0) { return 0; }
+    var links: *i64 = heads + points;
+    for (var i = 0; i < points; i = i + 1) { heads[i] = -1; }
+    for (var i = b.len - 1; i >= 0; i = i - 1) {
+        if (at[i] >= 0) { continue; }
+        var ids: *i64 = _tawami_i64s(b.ptr + i * sizeof(TawamiPatch));               # a, b and c
+        for (var k = 0; k < 3; k = k + 1) {
+            if (ids[k] < 0) { continue; }
+            links[3 * i + k] = heads[ids[k]];
+            heads[ids[k]] = 3 * i + k;
+        }
+    }
+    var fine = 1;
+    for (var i = 0; i < b.len && fine == 1; i = i + 1) {
+        if (at[i] >= 0) { continue; }
+        var id = _tawami_add_tile(w);
+        if (id < 0) {
+            fine = 0;
+            break;
+        }
+        var list: i64[8];
+        list[0] = i;
+        at[i] = id;
+        var many = 1;
+        for (var n = 0; n < many; n = n + 1) {
+            var ids: *i64 = _tawami_i64s(b.ptr + list[n] * sizeof(TawamiPatch));
+            for (var k = 0; k < 3; k = k + 1) {
+                if (ids[k] < 0) { continue; }
+                for (var l = heads[ids[k]]; l >= 0 && many < _TAWAMI_LOOSE; l = links[l]) {
+                    if (at[l / 3] >= 0) { continue; }
+                    at[l / 3] = id;
+                    list[many] = l / 3;
+                    many = many + 1;
+                }
+            }
+        }
+    }
+    fl_free(heads);
+    return fine;
+}
+
+# Adds point `id` to the points of tile t, at the end of the lists, unless it is there already. There is room.
+fn _tawami_tile_with(t: *TawamiTile, lists: *TawamiBuf, id): i64 {
+    var list: *i64 = _tawami_i64s(lists.ptr);
+    for (var i = t.points; i < lists.len; i = i + 1) {
+        if (list[i] == id) { return 0; }
+    }
+    list[lists.len] = id;
+    lists.len = lists.len + 1;
+    t.many = t.many + 1;
+    return 0;
+}
+
+# Cuts everything into tiles, if anything has been added since the last time. `tiled` has the tile of each point, and
+# then of each patch. The lists have what points can touch, tile by tile, then all threads in the same way, and then the
+# points. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tile_up(w: *TawamiWorld): i64 {
+    var points = tawami_points(w);
+    var patches = tawami_patches(w);
+    var tiled: *TawamiBuf = _tawami_tiled(w);
+    if (tiled.len == points + patches && w.tiled_points == points) { return 1; }
+    tiled.len = 0;
+    var b: *TawamiBuf = _tawami_tiles(w);
+    b.len = 0;
+    if (_tawami_buf_room(tiled, points + patches, 8) == 0) { return 0; }
+    var of: *i64 = _tawami_i64s(tiled.ptr);
+    for (var i = 0; i < points; i = i + 1) { of[i] = -1; }
+    var cloths: *TawamiBuf = _tawami_cloths(w);
+    for (var i = 0; i < cloths.len; i = i + 1) {
+        if (_tawami_tile_cloth(w, _tawami_as_cloths(cloths.ptr) + i, of) == 0) { return 0; }
+    }
+    var buf: *TawamiBuf = _tawami_patches(w);
+    var e: *TawamiPatch = _tawami_as_patches(buf.ptr);
+    var loose = 0;
+    for (var i = 0; i < patches; i = i + 1) {
+        of[points + i] = _tawami_tile_of(w, e + i, of);
+        if (of[points + i] < 0) { loose = loose + 1; }
+    }
+    if (loose > 0 && _tawami_tile_loose(w, of + points) == 0) { return 0; }
+    # A point that is in no tile of a cloth is in that of its first patch, or else in one of its own.
+    for (var i = 0; i < patches; i = i + 1) {
+        var ids: *i64 = _tawami_i64s(buf.ptr + i * sizeof(TawamiPatch));
+        for (var k = 0; k < 3; k = k + 1) {
+            if (ids[k] >= 0 && of[ids[k]] < 0) { of[ids[k]] = of[points + i]; }
+        }
+    }
+    for (var i = 0; i < points; i = i + 1) {
+        if (of[i] >= 0) { continue; }
+        of[i] = _tawami_add_tile(w);
+        if (of[i] < 0) { return 0; }
+    }
+    # Two lists of patches: first how many each tile has, then where they begin, and then the patches.
+    var lists: *TawamiBuf = _tawami_tile_lists(w);
+    lists.len = 0;
+    if (_tawami_buf_room(lists, 2 * patches + _TAWAMI_TILE_POINTS * b.len, 8) == 0) { return 0; }
+    var list: *i64 = _tawami_i64s(lists.ptr);
+    var owns: *TawamiBuf = _tawami_owns(w);
+    var own: *i64 = _tawami_i64s(owns.ptr);
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = 0; i < patches; i = i + 1) {
+            var p: *TawamiPatch = e + i;
+            var t: *TawamiTile = _tawami_tile_at(w, of[points + i]);
+            if (p.c >= 0 || own[i] != 0) {           # a face, or a thread that is no side of one
+                if (turn == 1) { list[t.faces + t.face_many] = i; }
+                t.face_many = t.face_many + 1;
+            }
+            if (p.c < 0) {
+                if (turn == 1) { list[t.threads + t.thread_many] = i; }
+                t.thread_many = t.thread_many + 1;
+            }
+        }
+        if (turn == 1) { break; }
+        for (var i = 0; i < b.len; i = i + 1) {
+            var t: *TawamiTile = _tawami_tile_at(w, i);
+            t.faces = lists.len;
+            lists.len = lists.len + t.face_many;
+            t.face_many = 0;
+        }
+        for (var i = 0; i < b.len; i = i + 1) {
+            var t: *TawamiTile = _tawami_tile_at(w, i);
+            t.threads = lists.len;
+            lists.len = lists.len + t.thread_many;
+            t.thread_many = 0;
+        }
+    }
+    w.tile_patches = lists.len;
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        t.points = lists.len;
+        for (var k = 0; k < t.wide * t.high; k = k + 1) {
+            _tawami_tile_with(t, lists, t.first + k / t.wide * t.row + k % t.wide);
+        }
+        for (var turn = 0; turn < 2 && t.cloth == 0; turn = turn + 1) {
+            var from = t.faces;
+            var many = t.face_many;
+            if (turn == 1) {
+                from = t.threads;
+                many = t.thread_many;
+            }
+            for (var k = from; k < from + many; k = k + 1) {
+                var ids: *i64 = _tawami_i64s(buf.ptr + list[k] * sizeof(TawamiPatch));
+                for (var c = 0; c < 3; c = c + 1) {
+                    if (ids[c] >= 0) { _tawami_tile_with(t, lists, ids[c]); }
+                }
+            }
+        }
+    }
+    for (var i = 0; i < points; i = i + 1) {         # those with a tile of their own
+        var t: *TawamiTile = _tawami_tile_at(w, of[i]);
+        if (t.many == 0) {
+            t.points = lists.len;
+            _tawami_tile_with(t, lists, i);
+        }
+    }
+    tiled.len = points + patches;
+    w.tiled_points = points;
+    return 1;
+}
+
+# ── measuring ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How far the points of tile t are from where they were, `to` less `from` (or `to` alone, when from is 0), times
+# `part`: the mean, and how far one is from it at most, into the four f64s at `out`.
+fn _tawami_tile_mean(w: *TawamiWorld, t: *TawamiTile, to: *TawamiBuf, from: *TawamiBuf, part: f64, out: *f64): i64 {
+    var lists: *TawamiBuf = _tawami_tile_lists(w);
+    var ids: *i64 = _tawami_i64s(lists.ptr);
+    ids = ids + t.points;
+    var row: f64[72];                                # three for each of _TAWAMI_TILE_POINTS
+    var o: *f64 = &row;
+    var many = t.many;
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var n = 0; n < many; n = n + 1) {
+        var p: *TawamiFour = _tawami_row(to, ids[n]);
+        var u: f64 = p.x;
+        var v: f64 = p.y;
+        var r: f64 = p.z;
+        if (from != 0) {
+            var q: *TawamiFour = _tawami_row(from, ids[n]);
+            u = u - q.x;
+            v = v - q.y;
+            r = r - q.z;
+        }
+        o[0] = u;
+        o[1] = v;
+        o[2] = r;
+        x = x + u;
+        y = y + v;
+        z = z + r;
+        o = o + 3;
+    }
+    var over: f64 = 1.0 / f64_from(many);
+    x = x * over;
+    y = y * over;
+    z = z * over;
+    var most: f64 = 0.0;
+    o = &row;
+    for (var n = many; n > 0; n = n - 1) {
+        var u: f64 = o[0] - x;
+        var v: f64 = o[1] - y;
+        var r: f64 = o[2] - z;
+        most = _tawami_more(most, u * u + v * v + r * r);
+        o = o + 3;
+    }
+    out[0] = x * part;
+    out[1] = y * part;
+    out[2] = z * part;
+    out[3] = f64_sqrt(most) * part;
+    return 0;
+}
+
+# The threads of a tile of cloth in one direction (step from one point to the next, `long` apart at rest): their mean
+# over `long`, and how far one is from it at most, into the four f64s at `out`.
+fn _tawami_tile_way(row: *TawamiBuf, t: *TawamiTile, step, wide, high, next, long: f64, out: *f64): i64 {
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    var over: f64 = 1.0 / long;
+    # From the first to the last of each line: what is between them falls out.
+    var a: *TawamiFour = _tawami_row(row, t.first);
+    for (var j = high; j > 0; j = j - 1) {
+        var q: *TawamiFour = a + step * (wide - 1);
+        x = x + (q.x - a.x);
+        y = y + (q.y - a.y);
+        z = z + (q.z - a.z);
+        a = a + next;
+    }
+    var part: f64 = over / f64_from(high * (wide - 1));
+    x = x * part;
+    y = y * part;
+    z = z * part;
+    var most: f64 = 0.0;
+    a = _tawami_row(row, t.first);
+    for (var j = high; j > 0; j = j - 1) {
+        var p: *TawamiFour = a;
+        for (var i = wide; i > 1; i = i - 1) {
+            var q: *TawamiFour = p + step;
+            var u: f64 = (q.x - p.x) * over - x;
+            var v: f64 = (q.y - p.y) * over - y;
+            var o: f64 = (q.z - p.z) * over - z;
+            most = _tawami_more(most, u * u + v * v + o * o);
+            p = q;
+        }
+        a = a + next;
+    }
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+    out[3] = f64_sqrt(most);
+    return 0;
+}
+
+# How the threads of a tile lie, where the points in `row` are, if it is of cloth.
+fn _tawami_tile_ways(row: *TawamiBuf, t: *TawamiTile): i64 {
+    if (t.cloth == 0) { return 0; }
+    var o = t;
+    _tawami_tile_way(row, t, 1, t.wide, t.high, t.row, t.long, o + offsetof(TawamiTile, ux));
+    return _tawami_tile_way(row, t, t.row, t.high, t.wide, 1, t.deep, o + offsetof(TawamiTile, vx));
+}
+
+# How far parts without a common point are from each other at least, in the block of up to 2 × 2 tiles whose first is
+# number `id`. 0.0: that can't be said.
+fn _tawami_block_room(w: *TawamiWorld, id): f64 {
+    var t: *TawamiTile = _tawami_tile_at(w, id);
+    var ids: i64[4];
+    var many = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        if (((k & 1) == 1 && t.right == 0) || (k >= 2 && t.down == 0)) { continue; }
+        ids[many] = id + (k & 1) * t.right + (k >> 1) * t.down;
+        many = many + 1;
+    }
+    var ux: f64 = 0.0;
+    var uy: f64 = 0.0;
+    var uz: f64 = 0.0;
+    var vx: f64 = 0.0;
+    var vy: f64 = 0.0;
+    var vz: f64 = 0.0;
+    for (var k = 0; k < many; k = k + 1) {
+        var o: *TawamiTile = _tawami_tile_at(w, ids[k]);
+        ux = ux + o.ux;
+        uy = uy + o.uy;
+        uz = uz + o.uz;
+        vx = vx + o.vx;
+        vy = vy + o.vy;
+        vz = vz + o.vz;
+    }
+    var over: f64 = 1.0 / f64_from(many);
+    ux = ux * over;
+    uy = uy * over;
+    uz = uz * over;
+    vx = vx * over;
+    vy = vy * over;
+    vz = vz * over;
+    var most: f64 = 0.0;
+    for (var k = 0; k < many; k = k + 1) {
+        var o: *TawamiTile = _tawami_tile_at(w, ids[k]);
+        var x: f64 = o.ux - ux;
+        var y: f64 = o.uy - uy;
+        var z: f64 = o.uz - uz;
+        var u: f64 = o.du + f64_sqrt(x * x + y * y + z * z);
+        x = o.vx - vx;
+        y = o.vy - vy;
+        z = o.vz - vz;
+        var v: f64 = o.dv + f64_sqrt(x * x + y * y + z * z);
+        most = _tawami_more(most, u * u + v * v);
+    }
+    # The least that the matrix makes of a length: the smaller root of the equation of its square.
+    var uu: f64 = ux * ux + uy * uy + uz * uz;
+    var vv: f64 = vx * vx + vy * vy + vz * vz;
+    var uv: f64 = ux * vx + uy * vy + uz * vz;
+    var low: f64 = 0.5 * (uu + vv - f64_sqrt((uu - vv) * (uu - vv) + 4.0 * uv * uv));
+    if (!(low > most)) { return 0.0; }
+    return (f64_sqrt(low) - f64_sqrt(most)) * t.least;
+}
+
+# How far two points of that block can come nearer to each other in the small step that is going on.
+fn _tawami_block_step(w: *TawamiWorld, id): f64 {
+    var t: *TawamiTile = _tawami_tile_at(w, id);
+    var most: f64 = t.swing;
+    for (var k = 1; k < 4; k = k + 1) {
+        if (((k & 1) == 1 && t.right == 0) || (k >= 2 && t.down == 0)) { continue; }
+        var o: *TawamiTile = _tawami_tile_at(w, id + (k & 1) * t.right + (k >> 1) * t.down);
+        var x: f64 = o.sx - t.sx;
+        var y: f64 = o.sy - t.sy;
+        var z: f64 = o.sz - t.sz;
+        most = _tawami_more(most, f64_sqrt(x * x + y * y + z * z) + o.swing);
+    }
+    return 2.0 * most;
+}
+
+# How far tile t goes in the small step that is going on: what its speeds say, or how far it has come (moved = 1).
+fn _tawami_tile_step(w: *TawamiWorld, t: *TawamiTile, moved): i64 {
+    var o = t;
+    o = o + offsetof(TawamiTile, sx);
+    if (moved == 1) { return _tawami_tile_mean(w, t, _tawami_place(w), _tawami_starts(w), 1.0, o); }
+    return _tawami_tile_mean(w, t, _tawami_speed(w), 0, w.small, o);
+}
+
+# The jobs over some tiles. This one, at a search: the box around each, how its threads lie, and that it hasn't moved.
+# about: the row of places.
+fn _tawami_tile_begin(w: *TawamiWorld, about: *TawamiBuf, k): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var lists: *TawamiBuf = _tawami_tile_lists(w);
+    var ids: *i64 = _tawami_i64s(lists.ptr);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        var p: *TawamiFour = _tawami_row(about, ids[t.points]);
+        t.x = p.x;
+        t.y = p.y;
+        t.z = p.z;
+        t.to_x = p.x;
+        t.to_y = p.y;
+        t.to_z = p.z;
+        for (var n = 1; n < t.many; n = n + 1) {
+            p = _tawami_row(about, ids[t.points + n]);
+            t.x = _tawami_less(t.x, p.x);
+            t.y = _tawami_less(t.y, p.y);
+            t.z = _tawami_less(t.z, p.z);
+            t.to_x = _tawami_more(t.to_x, p.x);
+            t.to_y = _tawami_more(t.to_y, p.y);
+            t.to_z = _tawami_more(t.to_z, p.z);
+        }
+        t.mx = 0.0;
+        t.my = 0.0;
+        t.mz = 0.0;
+        t.stray = 0.0;
+        t.block = 0;
+        t.near_many = 0;
+        _tawami_tile_ways(about, t);
+    }
+    return 0;
+}
+
+# How far each goes in this small step. moved: as for _tawami_tile_step.
+fn _tawami_tile_steps(w: *TawamiWorld, moved, k): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
+        _tawami_tile_step(w, _tawami_tile_at(w, i), moved);
+    }
+    return 0;
+}
+
+# The same, and how far each had moved since the search when the small step began, and how its threads lay then. Into
+# the note: how far one had moved at most (x), and goes at most (y), besides what all have in common, more or less:
+# that is in w.path and w.mean. It may be anything for what follows from it, as it falls out between two tiles.
+fn _tawami_tile_moves(w: *TawamiWorld, moved, k): i64 {
+    var row: *TawamiBuf = _tawami_place(w);
+    var h: f64 = w.small;                            # w.mean is a speed at the beginning, and a way later
+    if (moved == 1) {
+        row = _tawami_starts(w);
+        h = 1.0;
+    }
+    var gone: f64 = 0.0;
+    var goes: f64 = 0.0;
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        _tawami_tile_mean(w, t, row, _tawami_searched(w), 1.0, t);         # mx, my, mz and stray come first in it
+        _tawami_tile_step(w, t, moved);
+        _tawami_tile_ways(row, t);
+        var x: f64 = t.mx - w.path_x;
+        var y: f64 = t.my - w.path_y;
+        var z: f64 = t.mz - w.path_z;
+        gone = _tawami_more(gone, f64_sqrt(x * x + y * y + z * z) + t.stray);
+        x = t.sx - h * w.mean_x;
+        y = t.sy - h * w.mean_y;
+        z = t.sz - h * w.mean_z;
+        goes = _tawami_more(goes, f64_sqrt(x * x + y * y + z * z) + t.swing);
+    }
+    var note: *TawamiNote = _tawami_note(w, k);
+    note.x = gone;
+    note.y = goes;
+    return 0;
+}
+
+# What every block has to say, and 0.0 when that isn't enough: how near something may be, and three times as much as
+# this small step needs, so that it lasts for a while. With w.untiled it never is.
+fn _tawami_tile_blocks(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        t.room = 0.0;
+        if (t.cloth == 0 || w.untiled == 1) { continue; }
+        var room: f64 = _tawami_block_room(w, i);
+        if (room > w.thickest + 3.0 * _tawami_more(g.need, _tawami_block_step(w, i))) { t.room = room; }
+    }
+    return 0;
+}
+
+# ── who is near ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The block in which tiles a and b (numbers, a not after b) of one cloth lie side by side, or the best one, if what it
+# has to say is enough: the number of its first tile. Or -1.
+fn _tawami_block_of(w: *TawamiWorld, a, b): i64 {
+    var t: *TawamiTile = _tawami_tile_at(w, a);
+    if (t.cloth == 0) { return -1; }
+    var best = -1;
+    var room: f64 = 0.0;
+    # The blocks that have a: those that begin with it, one to the left, one above, or both.
+    for (var k = 0; k < 4; k = k + 1) {
+        var first = a;
+        if ((k & 1) == 1) {
+            if (a == 0) { continue; }
+            t = _tawami_tile_at(w, a - 1);
+            if (t.right == 0) { continue; }          # it is the last of its row, or no cloth
+            first = a - 1;
+        }
+        if (k >= 2) {
+            t = _tawami_tile_at(w, a);
+            if (t.above == 0) { continue; }
+            first = first - t.above;
+        }
+        t = _tawami_tile_at(w, first);
+        var there = b == a || b == first + t.right || b == first + t.down;
+        if (t.right > 0 && t.down > 0 && b == first + t.right + t.down) { there = 1; }
+        if (there == 1 && t.room > room) {
+            room = t.room;
+            best = first;
+        }
+    }
+    return best;
+}
+
+# The pairs of tiles that are not far from each other, of some of the first ones in the order, into the note. A job.
+fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    var end = _tawami_part_of(b.len, tasks, k + 1);
+    var wide: f64 = g.wide;
+    var x: *TawamiTileBox = _tawami_as_tile_boxes(g.boxes) + _tawami_part_of(b.len, tasks, k);
+    for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
+        var last: f64 = x.to + wide;
+        var y: *TawamiTileBox = x;
+        for (var left = b.len - i; left > 0; left = left - 1) {
+            if (y.from > last) { break; }
+            var gap: f64 = _tawami_more(x.low - y.high, y.low - x.high);
+            if (gap <= wide) { gap = _tawami_more(gap, _tawami_more(x.near - y.far, y.near - x.far)); }
+            if (gap <= wide) {
+                var p: *TawamiTilePair = _tawami_as_tile_pairs(_tawami_buf_add(list, 1, sizeof(TawamiTilePair)));
+                if (p == 0) {
+                    note.bad = 1;
+                    return 0;
+                }
+                p.a = x.id;
+                p.b = y.id;
+                if (p.a > p.b) {
+                    p.a = y.id;
+                    p.b = x.id;
+                }
+                p.room = _tawami_more(gap, y.from - x.to);
+                p.block = -1;
+                if (p.room <= g.far) { p.block = _tawami_block_of(w, p.a, p.b); }
+            }
+            y = y + 1;
+        }
+        x = x + 1;
+    }
+    return 0;
+}
+
+# The boxes of all tiles, in the order in which they begin in the direction in which all together are longest, into the
+# room for them at `to`. `all` is the box around everything.
+fn _tawami_tile_order(w: *TawamiWorld, all: *TawamiBox, to): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var x: f64 = all.to_x - all.x;
+    var y: f64 = all.to_y - all.y;
+    var z: f64 = all.to_z - all.z;
+    var way = 0;
+    if (y > x && y >= z) { way = 1; }
+    if (z > x && z > y) { way = 2; }
+    var o: *TawamiTileBox = _tawami_as_tile_boxes(to);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        t = _tawami_tile_at(w, t.order);
+        var from: *f64 = _tawami_f64s(t + 0);
+        from = from + offsetof(TawamiTile, x) / 8;
+        var row: *f64 = _tawami_f64s(o + 0);
+        for (var c = 0; c < 3; c = c + 1) {
+            row[2 * c] = from[(way + c) % 3];
+            row[2 * c + 1] = from[3 + (way + c) % 3];
+        }
+        t = _tawami_tile_at(w, i);
+        o.id = t.order;
+        o = o + 1;
+    }
+    # By Shell's method, from the order of the last time, unless that was in another direction. So they nearly are in
+    # order, and it is enough to go through them once.
+    o = _tawami_as_tile_boxes(to);
+    var step = 1;
+    while (3 * step + 1 < b.len && w.tile_way != way) { step = 3 * step + 1; }
+    w.tile_way = way;
+    while (step > 0) {
+        for (var i = step; i < b.len; i = i + 1) {
+            var it: TawamiTileBox;
+            memcpy(&it, o + i, sizeof(TawamiTileBox));
+            var j = i;
+            while (j >= step) {
+                var before: *TawamiTileBox = o + (j - step);
+                if (!(before.from > it.from)) { break; }
+                memcpy(o + j, before, sizeof(TawamiTileBox));
+                j = j - step;
+            }
+            memcpy(o + j, &it, sizeof(TawamiTileBox));
+        }
+        step = step / 3;
+    }
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        t.order = o.id;
+        o = o + 1;
+    }
+    return 0;
+}
+
+# At a search, where the points are in `row`: which tiles have to be looked at for each, as something in them may be
+# within `far`, and what the search counts on. all: gets the box around everything. need, moved: as for _tawami_search.
+# 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tile_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved, all: *TawamiBox): i64 {
+    if (_tawami_tile_up(w) == 0) { return 0; }
+    var points = tawami_points(w);
+    var then: *TawamiBuf = _tawami_searched(w);
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var desk: *TawamiBuf = _tawami_desk(w);
+    if (_tawami_buf_room(then, points, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(desk, b.len * sizeof(TawamiTileBox), 1) == 0) { return 0; }
+    memcpy(then.ptr, row.ptr, points * _TAWAMI_ROW);
+    then.len = points;
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    _tawami_do(w, &_tawami_tile_begin, row, tasks);
+    _tawami_do(w, &_tawami_tile_steps, moved, tasks);
+    var g: TawamiTiling;
+    g.far = far;
+    g.wide = _tawami_tile_sight() * far;
+    g.need = need;
+    g.boxes = desk.ptr;
+    _tawami_do(w, &_tawami_tile_blocks, &g, tasks);
+    var t: *TawamiTile = _tawami_tile_at(w, 0);
+    all.x = t.x;
+    all.y = t.y;
+    all.z = t.z;
+    all.to_x = t.to_x;
+    all.to_y = t.to_y;
+    all.to_z = t.to_z;
+    for (var i = 1; i < b.len; i = i + 1) {
+        t = t + 1;
+        var o = t;
+        _tawami_box_with(all, o + offsetof(TawamiTile, x));
+    }
+    _tawami_tile_order(w, all, desk.ptr);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_tile_near, &g, tasks);
+    var pairs: *TawamiBuf = _tawami_tile_pairs(w);
+    pairs.len = 0;
+    if (_tawami_gather_lists(w, tasks, pairs, sizeof(TawamiTilePair)) == 0) { return 0; }
+
+    # Those that are near each other are looked at, unless a block says that they can't touch. That is counted on then.
+    var room: f64 = g.wide;
+    var kept = 0;
+    var near = 0;
+    var p: *TawamiTilePair = _tawami_as_tile_pairs(pairs.ptr);
+    var to: *TawamiTilePair = p;
+    for (var left = pairs.len; left > 0; left = left - 1) {
+        if (p.room <= far) {
+            if (p.block >= 0) {
+                t = _tawami_tile_at(w, p.block);
+                t.block = 1;
+                room = _tawami_less(room, t.room);
+            } else {
+                p.room = -1.0;
+                t = _tawami_tile_at(w, p.a);
+                t.near_many = t.near_many + 1;
+                near = near + 1;
+                if (p.b != p.a) {
+                    t = _tawami_tile_at(w, p.b);
+                    t.near_many = t.near_many + 1;
+                    near = near + 1;
+                }
+            }
+        }
+        if (p.block < 0) {
+            to.a = p.a;
+            to.b = p.b;
+            to.room = p.room;
+            to = to + 1;
+            kept = kept + 1;
+        }
+        p = p + 1;
+    }
+    pairs.len = kept;
+    var nears: *TawamiBuf = _tawami_tile_nears(w);
+    if (_tawami_buf_room(nears, near, 8) == 0) { return 0; }
+    nears.len = near;
+    var list: *i64 = _tawami_i64s(nears.ptr);
+    near = 0;
+    for (var i = 0; i < b.len; i = i + 1) {
+        t = _tawami_tile_at(w, i);
+        t.near = near;
+        near = near + t.near_many;
+        t.near_many = 0;
+    }
+    p = _tawami_as_tile_pairs(pairs.ptr);
+    for (var left = kept; left > 0; left = left - 1) {
+        if (p.room < 0.0) {
+            t = _tawami_tile_at(w, p.a);
+            list[t.near + t.near_many] = p.b;
+            t.near_many = t.near_many + 1;
+            if (p.b != p.a) {
+                t = _tawami_tile_at(w, p.b);
+                list[t.near + t.near_many] = p.a;
+                t.near_many = t.near_many + 1;
+            }
+            p.room = far;                            # all that is nearer is found
+        }
+        room = _tawami_less(room, p.room);
+        p = p + 1;
+    }
+    w.tile_far = g.wide;
+    w.path_x = 0.0;
+    w.path_y = 0.0;
+    w.path_z = 0.0;
+    w.room = room;
+    return 1;
+}
+
+# ── how long it lasts ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# The least that is left between some pairs of tiles, and in some blocks, into the note: x now, and y after this small
+# step. A job. about: how much room a pair has to have to be left alone, as the address of an f64.
+fn _tawami_tile_room_some(w: *TawamiWorld, about: *f64, k): i64 {
+    var pairs: *TawamiBuf = _tawami_tile_pairs(w);
+    var tiles: *TawamiBuf = _tawami_tiles(w);
+    var tasks = _tawami_tasks(pairs.len + tiles.len, _TAWAMI_TILE_PAIRS);
+    var from = _tawami_part_of(pairs.len, tasks, k);
+    var enough: f64 = about[0];
+    var now: f64 = w.tile_far;
+    var then: f64 = now;
+    var p: *TawamiTilePair = _tawami_as_tile_pairs(pairs.ptr) + from;
+    for (var left = _tawami_part_of(pairs.len, tasks, k + 1) - from; left > 0; left = left - 1) {
+        var room: f64 = p.room;
+        if (room < enough) {
+            var a: *TawamiTile = _tawami_tile_at(w, p.a);
+            var b: *TawamiTile = _tawami_tile_at(w, p.b);
+            var x: f64 = a.mx - b.mx;
+            var y: f64 = a.my - b.my;
+            var z: f64 = a.mz - b.mz;
+            room = room - (f64_sqrt(x * x + y * y + z * z) + a.stray + b.stray);
+            now = _tawami_less(now, room);
+            x = a.sx - b.sx;
+            y = a.sy - b.sy;
+            z = a.sz - b.sz;
+            then = _tawami_less(then, room - (f64_sqrt(x * x + y * y + z * z) + a.swing + b.swing));
+        }
+        p = p + 1;
+    }
+    var end = _tawami_part_of(tiles.len, tasks, k + 1);
+    for (var i = _tawami_part_of(tiles.len, tasks, k); i < end; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        if (t.block == 0) { continue; }
+        var room: f64 = _tawami_block_room(w, i);
+        now = _tawami_less(now, room);
+        then = _tawami_less(then, room - _tawami_block_step(w, i));
+    }
+    var note: *TawamiNote = _tawami_note(w, k);
+    note.x = now;
+    note.y = then;
+    return 0;
+}
+
+# How far apart everything is that the last search hasn't found: into w.room for the beginning of the small step that is
+# going on, and into w.room_then for its end. moved = 0: nothing has moved yet, and the step is what the speeds say.
+# moved = 1: it is how far the points have come. Between two calls of this, w.room shrinks by what the two that moved
+# most could have come nearer to each other (src/close.cyr). It is only called when that isn't enough any more.
+fn _tawami_tile_room(w: *TawamiWorld, moved): i64 {
+    var tiles: *TawamiBuf = _tawami_tiles(w);
+    var tasks = _tawami_tasks(tiles.len, _TAWAMI_TILES);
+    _tawami_do(w, &_tawami_tile_moves, moved, tasks);
+    var gone: f64 = 0.0;
+    var goes: f64 = 0.0;
+    for (var k = 0; k < tasks; k = k + 1) {
+        var note: *TawamiNote = _tawami_note(w, k);
+        gone = _tawami_more(gone, 2.0 * note.x);
+        goes = _tawami_more(goes, note.y);
+    }
+    # Those that were further apart than any two can have come together needn't be looked at. A little more, as gravity
+    # and what pulls add to the speeds.
+    var step: f64 = 1.5 * goes + 0.0001;
+    var enough: f64[1];
+    enough[0] = w.thickest + gone + 2.0 * step;
+    var pairs: *TawamiBuf = _tawami_tile_pairs(w);
+    tasks = _tawami_tasks(pairs.len + tiles.len, _TAWAMI_TILE_PAIRS);
+    _tawami_do(w, &_tawami_tile_room_some, &enough, tasks);
+    var now: f64 = _tawami_less(w.tile_far - gone, w.thickest + 2.0 * step);
+    var then: f64 = _tawami_less(w.tile_far - gone - 2.0 * step, w.thickest + 0.5 * step);
+    for (var k = 0; k < tasks; k = k + 1) {
+        var note: *TawamiNote = _tawami_note(w, k);
+        now = _tawami_less(now, note.x);
+        then = _tawami_less(then, note.y);
+    }
+    w.room = now;
+    w.room_then = then - 0.00002;
+    return 0;
+}
+
 # --- search.cyr ---
 
 # search.cyr — who is near whom, among the threads and faces of a world (src/close.cyr).
 #
-# The search comes with every few small steps, and looks at everything there is. Each thread and each face lies in a
-# grid of cells, once, in the cell of the least corner of the box around it. The cells lie one after the other in
-# memory, and with each box in short: its two corners, three whole numbers of 20 bits in a word each. Whether two
-# boxes meet is then two subtractions. Who asks looks through the cells that a box may begin in, if it is to reach
-# what is asked for.
+# The search comes with every few small steps. The tiles say which of them have to be looked at for each other
+# (src/tiles.cyr). In memory the patches of a tile lie one after the other, each with the box around it in short: its
+# two corners, three whole numbers of 20 bits in a word each. Whether two boxes meet is then two subtractions. Every
+# point and every thread asks, and looks through the tiles that are near its own.
 #
-# What it finds is put in the order of the numbers, so it doesn't depend on the grid.
+# What it finds is put in the order of the numbers, so it doesn't depend on the tiles.
 
 # The bit above each of the three numbers in a word.
 const _TAWAMI_GUARDS = (1 << 20) | (1 << 41) | (1 << 62);
@@ -5174,46 +6211,27 @@ const _TAWAMI_GUARDS = (1 << 20) | (1 << 41) | (1 << 62);
 # The most that one of them can be.
 const _TAWAMI_FINE = (1 << 20) - 1;
 
-# Boxes in a grid. It repeats itself in each direction after wide, high and deep cells, which are powers of two, so
-# places that are far apart may share a cell. starts: where the boxes of each cell begin in `boxes`, and one after the
-# last that is in use. The last cell is not in the grid: what is much larger than the others is there, and everybody
-# looks at it. A box has three words: its largest corner with the guards, its least one, and the number of its patch.
-struct TawamiGrid { wide; high; deep; starts; boxes; }
-
 # A box, in f64s.
 struct TawamiBox { x: f64; y: f64; z: f64; to_x: f64; to_y: f64; to_z: f64; }
 
 # A search that is going on.
-# - row: where the points are. far: how near is near. size: one over the size of a cell.
+# - row: where the points are. far: how near is near.
 # - x, y, z, fine: a place in a word is that far from (x, y, z), times fine. coarse: 1 when that is too coarse to
 #   go by.
-# - long, tall, broad: the largest box in the grid, but for those in the last cell, which are longer than limit.
-# - bounds: the box around each patch, six f64s. words: its two corners in short. cells: in which cell it lies.
+# - bounds: the box around each patch, six f64s. short: three words for each patch in the lists of the tiles: the
+#   largest corner of its box with the guards, the least one, and its number.
 # - old, out: the pairs of the search before, and those of this one.
 # - up: the box around all patches that may move, while others sleep (src/nap.cyr). lively: 1 when there are any.
 struct TawamiSearch {
-    row: *TawamiBuf; far: f64; size: f64;
+    row: *TawamiBuf; far: f64;
     x: f64; y: f64; z: f64; fine: f64; coarse;
-    long: f64; tall: f64; broad: f64; limit: f64;
-    bounds; words; cells;
-    faces: TawamiGrid; threads: TawamiGrid;
+    bounds; short;
     old: *TawamiBuf; out: *TawamiBuf;
     up: TawamiBox; lively;
 }
 
 #inline
 fn _tawami_as_boxes(p): *TawamiBox { return p; }
-fn _tawami_faces_of(s: *TawamiSearch): *TawamiGrid { var p = s; return p + offsetof(TawamiSearch, faces); }
-fn _tawami_threads_of(s: *TawamiSearch): *TawamiGrid { var p = s; return p + offsetof(TawamiSearch, threads); }
-
-# The whole number at or below x.
-#inline
-fn _tawami_floor_of(x: f64): i64 {
-    var i = f64_to(x);
-    if (f64_from(i) > x) { i = i - 1; }
-    return i;
-}
-
 # The box around patch `e`, into `box`.
 fn _tawami_box_of(row: *TawamiBuf, e: *TawamiPatch, box: *TawamiBox): i64 {
     var a: *TawamiFour = _tawami_row(row, e.a);
@@ -5394,13 +6412,6 @@ fn _tawami_pair_with(w: *TawamiWorld, r: *TawamiClose, second): i64 {
     return 1;
 }
 
-# In which cell of an endless grid x lies, along one direction. What is no number, or very far away, is somewhere.
-fn _tawami_cell(x: f64): i64 {
-    if (!(x > -1000000000.0)) { return -1000000000; }
-    if (x > 1000000000.0) { return 1000000000; }
-    return _tawami_floor_of(x);
-}
-
 # x as a whole number of 20 bits. What lies outside of all boxes becomes the nearest one.
 #inline
 fn _tawami_short(x: f64): i64 {
@@ -5417,31 +6428,6 @@ fn _tawami_word(s: *TawamiSearch, x: f64, y: f64, z: f64): i64 {
     return i | (j << 21) | (k << 42);
 }
 
-# The box around the boxes of some patches, and the sum of all their sides, into the list of the note: seven f64s, as
-# there is no other place for so many. A job; s: the search.
-fn _tawami_extent_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
-    var many = tawami_patches(w);
-    var tasks = _tawami_tasks(many, _TAWAMI_BOXES);
-    var from = _tawami_part_of(many, tasks, k);
-    var note: *TawamiNote = _tawami_note(w, k);
-    var list: *TawamiBuf = _tawami_note_list(note);
-    if (_tawami_buf_add(list, 7, 8) == 0) {
-        note.bad = 1;
-        return 0;
-    }
-    var b: *TawamiBox = _tawami_as_boxes(s.bounds + from * sizeof(TawamiBox));
-    var all: *TawamiBox = _tawami_as_boxes(list.ptr);
-    *all = *b;
-    var sum: f64 = 0.0;
-    for (var n = _tawami_part_of(many, tasks, k + 1) - from; n > 0; n = n - 1) {
-        _tawami_box_with(all, b);
-        sum = sum + (b.to_x - b.x) + (b.to_y - b.y) + (b.to_z - b.z);
-        b = b + 1;
-    }
-    note.x = sum;
-    return 0;
-}
-
 # Makes the box `all` so large that b lies in it.
 fn _tawami_box_with(all: *TawamiBox, b: *TawamiBox): i64 {
     all.x = _tawami_less(b.x, all.x);
@@ -5451,107 +6437,6 @@ fn _tawami_box_with(all: *TawamiBox, b: *TawamiBox): i64 {
     all.to_y = _tawami_more(b.to_y, all.to_y);
     all.to_z = _tawami_more(b.to_z, all.to_z);
     return 0;
-}
-
-# The longest sides of the boxes of some patches, but for those that are longer than s.limit, into the note. A job; s:
-# the search.
-fn _tawami_longest_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
-    var many = tawami_patches(w);
-    var tasks = _tawami_tasks(many, _TAWAMI_BOXES);
-    var from = _tawami_part_of(many, tasks, k);
-    var b: *TawamiBox = _tawami_as_boxes(s.bounds + from * sizeof(TawamiBox));
-    var limit: f64 = s.limit;
-    var long: f64 = 0.0;
-    var tall: f64 = 0.0;
-    var broad: f64 = 0.0;
-    for (var n = _tawami_part_of(many, tasks, k + 1) - from; n > 0; n = n - 1) {
-        var x: f64 = b.to_x - b.x;
-        var y: f64 = b.to_y - b.y;
-        var z: f64 = b.to_z - b.z;
-        if (x <= limit && y <= limit && z <= limit) {
-            long = _tawami_more(long, x);
-            tall = _tawami_more(tall, y);
-            broad = _tawami_more(broad, z);
-        }
-        b = b + 1;
-    }
-    var note: *TawamiNote = _tawami_note(w, k);
-    note.x = long;
-    note.y = tall;
-    note.z = broad;
-    return 0;
-}
-
-# How large the grids are and what a word means, from the boxes around all patches. How many cells there may be is up to
-# `most`. How many there are, or 0 when memory is refused.
-fn _tawami_measure(w: *TawamiWorld, s: *TawamiSearch, most): i64 {
-    var many = tawami_patches(w);
-    var tasks = _tawami_tasks(many, _TAWAMI_BOXES);
-    _tawami_notes_clear(w, tasks);
-    _tawami_do(w, &_tawami_extent_some, s, tasks);
-    var all: TawamiBox;
-    all = *_tawami_as_boxes(s.bounds);
-    var sum: f64 = 0.0;
-    for (var k = 0; k < tasks; k = k + 1) {
-        var note: *TawamiNote = _tawami_note(w, k);
-        if (note.bad == 1) { return 0; }
-        _tawami_box_with(&all, _tawami_as_boxes(note.list.ptr));
-        sum = sum + note.x;
-    }
-    var mean: f64 = sum / f64_from(many);
-    var size: f64 = _tawami_more(s.far, 0.5 * mean);
-    # What is longer than this is looked at by everybody. That is a quarter of all at most, as they are the mean.
-    s.limit = _tawami_more(s.far, 4.0 * mean);
-    _tawami_do(w, &_tawami_longest_some, s, tasks);
-    s.long = 0.0;
-    s.tall = 0.0;
-    s.broad = 0.0;
-    for (var k = 0; k < tasks; k = k + 1) {
-        var note: *TawamiNote = _tawami_note(w, k);
-        s.long = _tawami_more(s.long, note.x);
-        s.tall = _tawami_more(s.tall, note.y);
-        s.broad = _tawami_more(s.broad, note.z);
-    }
-    s.x = all.x;
-    s.y = all.y;
-    s.z = all.z;
-    var x: f64 = all.to_x - all.x;
-    var y: f64 = all.to_y - all.y;
-    var z: f64 = all.to_z - all.z;
-    var range: f64 = _tawami_more(_tawami_more(x, _tawami_more(y, z)), size);
-    s.fine = 1048000.0 / range;
-    s.size = 1.0 / size;
-    s.coarse = !(range < 65000.0 * size);
-    # Twice as many cells along the direction in which most of them are missing, until there are enough.
-    var wide = 1;
-    var high = 1;
-    var deep = 1;
-    x = x * s.size;
-    y = y * s.size;
-    z = z * s.size;
-    while (wide * high * deep < most && (x > 1.0 || y > 1.0 || z > 1.0)) {
-        if (x >= y && x >= z) {
-            wide = 2 * wide;
-            x = 0.5 * x;
-        } elif (y >= z) {
-            high = 2 * high;
-            y = 0.5 * y;
-        } else {
-            deep = 2 * deep;
-            z = 0.5 * z;
-        }
-    }
-    for (var k = 0; k < 2; k = k + 1) {
-        var g: *TawamiGrid = _tawami_faces_of(s);
-        if (k == 1) { g = _tawami_threads_of(s); }
-        g.wide = wide;
-        g.high = high;
-        g.deep = deep;
-    }
-    s.long = 1.000001 * s.long;                      # so that rounding hides nobody
-    s.tall = 1.000001 * s.tall;
-    s.broad = 1.000001 * s.broad;
-    return wide * high * deep;
 }
 
 # How many boxes, and how many who ask, a task has at least.
@@ -5573,74 +6458,29 @@ fn _tawami_bound_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
     return 0;
 }
 
-# In which cells some patches lie, and their boxes in short. A job; s: the search.
-fn _tawami_cell_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
-    var buf: *TawamiBuf = _tawami_patches(w);
-    var tasks = _tawami_tasks(buf.len, _TAWAMI_BOXES);
-    var from = _tawami_part_of(buf.len, tasks, k);
-    var to = _tawami_part_of(buf.len, tasks, k + 1);
-    var g: *TawamiGrid = _tawami_faces_of(s);
-    var last = g.wide * g.high * g.deep;
-    var b: *TawamiBox = _tawami_as_boxes(s.bounds + from * sizeof(TawamiBox));
-    for (var i = from; i < to; i = i + 1) {
-        var at = last;
-        if (b.to_x - b.x <= s.long && b.to_y - b.y <= s.tall && b.to_z - b.z <= s.broad) {
-            var x = _tawami_cell(b.x * s.size) & (g.wide - 1);
-            var y = _tawami_cell(b.y * s.size) & (g.high - 1);
-            var z = _tawami_cell(b.z * s.size) & (g.deep - 1);
-            at = (z * g.high + y) * g.wide + x;
-        }
-        store64(s.cells + 8 * i, at);
-        store64(s.words + 16 * i, _tawami_word(s, b.to_x, b.to_y, b.to_z) | _TAWAMI_GUARDS);
-        store64(s.words + 16 * i + 8, _tawami_word(s, b.x, b.y, b.z));
-        b = b + 1;
+# The boxes of some patches in short, as they stand in the lists of the tiles. A job; s: the search.
+fn _tawami_short_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
+    var lists: *TawamiBuf = _tawami_tile_lists(w);
+    var tasks = _tawami_tasks(w.tile_patches, _TAWAMI_BOXES);
+    var end = _tawami_part_of(w.tile_patches, tasks, k + 1);
+    for (var i = _tawami_part_of(w.tile_patches, tasks, k); i < end; i = i + 1) {
+        var id = load64(lists.ptr + 8 * i);
+        var b: *TawamiBox = _tawami_as_boxes(s.bounds + id * sizeof(TawamiBox));
+        var to = s.short + 24 * i;
+        store64(to, _tawami_word(s, b.to_x, b.to_y, b.to_z) | _TAWAMI_GUARDS);
+        store64(to + 8, _tawami_word(s, b.x, b.y, b.z));
+        store64(to + 16, id);
     }
     return 0;
 }
 
-# Lays the patches of one sort into their grid: what points can touch (faces, and threads that are no side of one), or
-# all threads (threads = 1). A job; s: the search.
-fn _tawami_lay(w: *TawamiWorld, s: *TawamiSearch, threads): i64 {
-    var g: *TawamiGrid = _tawami_faces_of(s);
-    if (threads == 1) { g = _tawami_threads_of(s); }
-    var cells = g.wide * g.high * g.deep;
-    var buf: *TawamiBuf = _tawami_patches(w);
-    var own: *TawamiBuf = _tawami_owns(w);
-    memset(g.starts, 0, 8 * (cells + 2));
-    # The word after a cell's own: how many it has, then where it begins, and, as they are laid, where it ends.
-    var after = g.starts + 8;
-    for (var turn = 0; turn < 2; turn = turn + 1) {
-        var e: *TawamiPatch = _tawami_as_patches(buf.ptr);
-        for (var i = 0; i < buf.len; i = i + 1) {
-            var mine = e.c < 0;
-            if (threads == 0) { mine = e.c >= 0 || load64(own.ptr + 8 * i) != 0; }
-            e = e + 1;
-            if (mine == 0) { continue; }
-            var at = after + 8 * load64(s.cells + 8 * i);
-            var place = load64(at);
-            store64(at, place + 1);
-            if (turn == 0) { continue; }
-            var to = g.boxes + 24 * place;
-            store64(to, load64(s.words + 16 * i));
-            store64(to + 8, load64(s.words + 16 * i + 8));
-            store64(to + 16, i);
-        }
-        var sum = 0;
-        for (var c = 0; c <= cells && turn == 0; c = c + 1) {
-            var many = load64(after + 8 * c);
-            store64(after + 8 * c, sum);
-            sum = sum + many;
-        }
-    }
-    return 0;
-}
-
-# Notes in `found` the patches with a number above `after` whose boxes meet the box from `low` to `high` (words, high
-# with the guards), among those of the cells `from` to `to`, which lie side by side. 1, or 0 when memory is refused.
+# Notes in `found` those of `many` patches in the lists of the tiles, from number `from` on, that have a number above
+# `after` and whose boxes meet the box from `low` to `high` (words, high with the guards). 1, or 0 when memory is
+# refused.
 #must_use
-fn _tawami_look_through(g: *TawamiGrid, from, to, low, high, after, found: *TawamiBuf): i64 {
-    var at = g.boxes + 24 * load64(g.starts + 8 * from);
-    var end = g.boxes + 24 * load64(g.starts + 8 * to + 8);
+fn _tawami_look_through(s: *TawamiSearch, from, many, low, high, after, found: *TawamiBuf): i64 {
+    var at = s.short + 24 * from;
+    var end = at + 24 * many;
     while (at < end) {
         # A guard goes when the number below it is less than what is taken away.
         if (((load64(at) - low) & (high - load64(at + 8)) & _TAWAMI_GUARDS) == _TAWAMI_GUARDS) {
@@ -5658,40 +6498,33 @@ fn _tawami_look_through(g: *TawamiGrid, from, to, low, high, after, found: *Tawa
     return 1;
 }
 
-# Notes in `found` the patches in a grid with a number above `after` whose boxes meet `box`, and maybe others. 1, or 0
-# when memory is refused.
+# Notes in `found` the patches with a number above `after` whose boxes meet `box`, and maybe others, in the tiles that
+# are near tile t: threads (threads = 1), or what points can touch. 1, or 0 when memory is refused.
 #must_use
-fn _tawami_ask(s: *TawamiSearch, g: *TawamiGrid, box: *TawamiBox, after, found: *TawamiBuf): i64 {
-    var low = _tawami_word(s, box.x, box.y, box.z);
-    var high = _tawami_word(s, box.to_x, box.to_y, box.to_z) | _TAWAMI_GUARDS;
-    var x = _tawami_cell((box.x - s.long) * s.size);
-    var y = _tawami_cell((box.y - s.tall) * s.size);
-    var z = _tawami_cell((box.z - s.broad) * s.size);
-    var to_x = _tawami_cell(box.to_x * s.size);
-    var to_y = _tawami_cell(box.to_y * s.size);
-    var to_z = _tawami_cell(box.to_z * s.size);
-    # No cell twice.
-    if (to_x - x >= g.wide - 1) {
-        x = 0;
-        to_x = g.wide - 1;
-    }
-    if (to_y - y >= g.high) { to_y = y + g.high - 1; }
-    if (to_z - z >= g.deep) { to_z = z + g.deep - 1; }
-    x = x & (g.wide - 1);
-    to_x = to_x & (g.wide - 1);
-    for (var k = z; k <= to_z; k = k + 1) {
-        for (var j = y; j <= to_y; j = j + 1) {
-            var line = ((k & (g.deep - 1)) * g.high + (j & (g.high - 1))) * g.wide;
-            if (x <= to_x) {
-                if (_tawami_look_through(g, line + x, line + to_x, low, high, after, found) == 0) { return 0; }
-            } else {                                 # over the edge, where the grid begins again
-                if (_tawami_look_through(g, line, line + to_x, low, high, after, found) == 0) { return 0; }
-                if (_tawami_look_through(g, line + x, line + g.wide - 1, low, high, after, found) == 0) { return 0; }
-            }
+fn _tawami_ask(w: *TawamiWorld, s: *TawamiSearch, t: *TawamiTile, threads, box: *TawamiBox, after,
+  found: *TawamiBuf): i64 {
+    var nears: *TawamiBuf = _tawami_tile_nears(w);
+    var near = nears.ptr + 8 * t.near;
+    var low = 0;
+    var high = 0;
+    for (var left = t.near_many; left > 0; left = left - 1) {
+        var o: *TawamiTile = _tawami_tile_at(w, load64(near));
+        near = near + 8;
+        if (o.x > box.to_x || o.y > box.to_y || o.z > box.to_z) { continue; }
+        if (o.to_x < box.x || o.to_y < box.y || o.to_z < box.z) { continue; }
+        if (high == 0) {
+            low = _tawami_word(s, box.x, box.y, box.z);
+            high = _tawami_word(s, box.to_x, box.to_y, box.to_z) | _TAWAMI_GUARDS;
         }
+        var from = o.faces;
+        var many = o.face_many;
+        if (threads == 1) {
+            from = o.threads;
+            many = o.thread_many;
+        }
+        if (_tawami_look_through(s, from, many, low, high, after, found) == 0) { return 0; }
     }
-    var last = g.wide * g.high * g.deep;
-    return _tawami_look_through(g, last, last, low, high, after, found);
+    return 1;
 }
 
 # 1 when two threads are further apart than s.far for certain: along the line between their middles, which is what most
@@ -5757,12 +6590,15 @@ fn _tawami_pair_all(w: *TawamiWorld, s: *TawamiSearch, box: *TawamiBox, out: *Ta
 fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf, found: *TawamiBuf): i64 {
     var points = tawami_points(w);
     var b: *TawamiBuf = _tawami_patches(w);
+    var tiled: *TawamiBuf = _tawami_tiled(w);
+    var of: *i64 = _tawami_i64s(tiled.ptr);
     var r: TawamiClose;
     memset(&r, 0, sizeof(TawamiClose));
     r.hue = -1;
     for (var i = from; i < to; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, of[i]);
+        if (t.near_many == 0) { continue; }
         var box: TawamiBox;
-        var g: *TawamiGrid = _tawami_faces_of(s);
         var after = -1;
         if (i < points) {
             var p: *TawamiFour = _tawami_row(s.row, i);
@@ -5783,7 +6619,6 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
             r.a = e.a;
             r.b = e.b;
             after = r.first;
-            g = _tawami_threads_of(s);
             box = *_tawami_as_boxes(s.bounds + r.first * sizeof(TawamiBox));
         }
         box.x = box.x - s.far;
@@ -5797,7 +6632,7 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         var quiet = w.nappers > 0 && _tawami_nap_quiet(w, r.a) == 1;
         if (quiet == 1 && r.kind == _TAWAMI_THREADS) { quiet = _tawami_nap_quiet(w, r.b); }
         if (quiet == 1 && (s.lively == 0 || _tawami_boxes_meet(&box, _tawami_up_of(s)) == 0)) { continue; }
-        if (_tawami_ask(s, g, &box, after, found) == 0) { return 0; }
+        if (_tawami_ask(w, s, t, r.kind == _TAWAMI_THREADS, &box, after, found) == 0) { return 0; }
         if (quiet == 1) { _tawami_only_lively(w, found); }
         if (found.len > 0 && _tawami_pair_all(w, s, &box, out, found, &r) == 0) { return 0; }
     }
@@ -5915,10 +6750,12 @@ fn _tawami_keep_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
     return 0;
 }
 
-# Finds all pairs that are within the thickest thickness and `far` of each other, where the points in `row` are. What
-# touches keeps its forces. 1, or 0 when memory is refused.
+# Finds all pairs that are within the thickest thickness and `far` of each other, where the points in `row` are; but
+# those in a smooth stretch of a cloth, which can't touch in this small step or come within `need`, are missing
+# (src/tiles.cyr). moved: 1 when the step that counts is how far the points have come since its beginning, and 0 when
+# it is what their speeds say. What touches keeps its forces. 1, or 0 when memory is refused.
 #must_use
-fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64): i64 {
+fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved): i64 {
     var owns: *TawamiBuf = _tawami_owns(w);
     var patches = tawami_patches(w);
     var points = tawami_points(w);
@@ -5933,6 +6770,7 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64): i64 {
     w.horizon = far + w.thickest;
     w.gone = 0.0;
     var old: *TawamiBuf = _tawami_closes(w);
+    w.room = w.horizon;
     if (patches == 0) {
         old.len = 0;
         return 1;
@@ -5941,26 +6779,25 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64): i64 {
     var s: TawamiSearch;
     s.row = row;
     s.far = w.horizon;
-    # Boxes for all patches, their words and cells, and the two grids with three words for a box.
-    var most = 64;
-    while (2 * most < patches) { most = 2 * most; }
+    var all: TawamiBox;
+    if (_tawami_tile_search(w, row, s.far, need, moved, &all) == 0) { return 0; }
+    # What a place in a word means.
+    s.x = all.x;
+    s.y = all.y;
+    s.z = all.z;
+    var range: f64 = _tawami_more(all.to_x - all.x, _tawami_more(all.to_y - all.y, all.to_z - all.z));
+    range = _tawami_more(range, s.far);
+    s.fine = 1048000.0 / range;
+    s.coarse = !(range < 65000.0 * s.far);
+    # The boxes of all patches, and the same in short.
     var desk: *TawamiBuf = _tawami_desk(w);
-    if (_tawami_buf_room(desk, patches * (sizeof(TawamiBox) + 72) + 32 * most + 32, 1) == 0) { return 0; }
+    if (_tawami_buf_room(desk, patches * sizeof(TawamiBox) + 24 * w.tile_patches, 1) == 0) { return 0; }
     s.bounds = desk.ptr;
-    s.words = s.bounds + patches * sizeof(TawamiBox);
-    s.cells = s.words + 16 * patches;
-    var g: *TawamiGrid = _tawami_faces_of(&s);
-    g.boxes = s.cells + 8 * patches;
-    g.starts = g.boxes + 24 * patches;
-    var t: *TawamiGrid = _tawami_threads_of(&s);
-    t.boxes = g.starts + 16 * most + 16;
-    t.starts = t.boxes + 24 * patches;
-    var tasks = _tawami_tasks(patches, _TAWAMI_BOXES);
-    _tawami_do(w, &_tawami_bound_some, &s, tasks);
-    if (_tawami_measure(w, &s, most) == 0) { return 0; }
+    s.short = s.bounds + patches * sizeof(TawamiBox);
+    _tawami_do(w, &_tawami_bound_some, &s, _tawami_tasks(patches, _TAWAMI_BOXES));
+    _tawami_do(w, &_tawami_short_some, &s, _tawami_tasks(w.tile_patches, _TAWAMI_BOXES));
     if (w.nappers > 0) { _tawami_find_lively(w, &s); }
-    _tawami_do(w, &_tawami_cell_some, &s, tasks);
-    _tawami_do(w, &_tawami_lay, &s, 2);
+    var tasks = 0;
     tasks = _tawami_tasks(points + patches, _TAWAMI_ASKERS);
     _tawami_notes_clear(w, tasks);
     _tawami_do(w, &_tawami_ask_some, &s, tasks);

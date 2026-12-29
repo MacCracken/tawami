@@ -465,7 +465,7 @@ fn _tawami_props_look(w: *TawamiWorld, list: *TawamiBuf): i64 {
         }
     }
     if (w.each == 1) {
-        if (_tawami_search(w, place, near) == 0) { return -1; }
+        if (_tawami_search(w, place, near, near, 0) == 0) { return -1; }
         for (var i = 0; i < before; i = i + 1) {
             var r: *TawamiProp = _tawami_prop_at(list, i);
             if (r.kind != _TAWAMI_UNDER_CLOTH) { continue; }
@@ -694,7 +694,7 @@ fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
         if (b.len > 0) { memset(b.ptr, 0, b.len * sizeof(TawamiTouch)); }
     }
     if (w.each == 1) {
-        if (_tawami_search(w, _tawami_place(w), 0.002) == 0) { return 0; }
+        if (_tawami_search(w, _tawami_place(w), 0.002, 0.002, 0) == 0) { return 0; }
         var b: *TawamiBuf = _tawami_closes(w);
         for (var i = 0; i < b.len; i = i + 1) {
             var o: *TawamiClose = _tawami_close_at(w, i);

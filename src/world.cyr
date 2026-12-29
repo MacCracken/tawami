@@ -37,6 +37,17 @@ struct TawamiWorld {
     # the points have moved since the search, and horizon: how far that looked. turns, stopped: how often the rule
     # that nothing passes had to be enforced.
     each; each_rub: f64;
+    # src/tiles.cyr. tiles: these; tiled: in which each point is, and each patch; tiled_points: how many points there
+    # were when they were made. tile_lists: what is in each: patches, tile_patches of them in all, and then points.
+    # tile_nears: for each the tiles that have to be looked at for it; tile_pairs: those that aren't far from each
+    # other; searched: where every point was at the last search; tile_far: how far it looked for tiles. room,
+    # room_then: how far apart everything is at least that it hasn't found, now and after this small step; path: how
+    # far all have gone since, on the average; tile_way: in which direction the tiles are in order. foreseen: 1 when
+    # the latter comes from the speeds at the beginning of the step; sped: these, when contacts add to them. untiled:
+    # 1 when no cloth counts as smooth, and a search lasts as long as the fastest says (for tests).
+    tiles: TawamiBuf; tiled: TawamiBuf; tiled_points; tile_lists: TawamiBuf; tile_patches; tile_nears: TawamiBuf;
+    tile_pairs: TawamiBuf; searched: TawamiBuf; tile_far: f64; room: f64; room_then: f64; foreseen;
+    path_x: f64; path_y: f64; path_z: f64; tile_way; sped: TawamiBuf; untiled;
     closes: TawamiBuf; awake: TawamiBuf; starts: TawamiBuf; woven: TawamiBuf; owns: TawamiBuf;
     # slacks: for each pair how much nearer it has to come until it is looked at. loaded: the pairs that may know a
     # force, apart from those that are awake; anew: 1 when a search has made that list. busy: those that are worked
@@ -182,6 +193,13 @@ fn tawami_init(w: *TawamiWorld): i64 {
 fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
+    _tawami_buf_drop(_tawami_tiles(w));
+    _tawami_buf_drop(_tawami_tiled(w));
+    _tawami_buf_drop(_tawami_tile_lists(w));
+    _tawami_buf_drop(_tawami_tile_nears(w));
+    _tawami_buf_drop(_tawami_tile_pairs(w));
+    _tawami_buf_drop(_tawami_searched(w));
+    _tawami_buf_drop(_tawami_sped(w));
     _tawami_buf_drop(_tawami_naps(w));
     _tawami_buf_drop(_tawami_isle_row(w));
     _tawami_buf_drop(_tawami_isles(w));

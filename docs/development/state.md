@@ -42,7 +42,7 @@
 
 ## Tests
 
-- 28 suites with 747 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 516 numbers, is the same on all of them to
+- 29 suites with 753 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 523 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -51,6 +51,7 @@
 - the resting place with contact, against the equation of a beam for a strip over an edge, and by a judge that takes only the places from the library (`tests/judge.cyr`)
 - the air: plates and cylinders at all angles, a falling sheet and hanging ropes against their formulas and a calculation by statics (`tests/wind.tcyr`), and pavan's axes and profile (`tests/pavan.tcyr`)
 - the decomposition: against a plain one of a full table, 24 systems with a known solution to 2e-15, the same place to stop in 40, and the same bits in six ways of working (`tests/factor.tcyr`)
+- the search: a block of tiles never claims more than is true in 600 shapes, and in 400 small steps nothing is nearer than the last search says, with all pairs asked (`tests/tiles.tcyr`)
 - sleeping: a pendulum falls asleep between two times that a formula gives, what wakes whom, and a pile presses on the floor with its weight while it sleeps (`tests/nap.tcyr`)
 - several threads (`tests/threads.tcyr`): every task is done once, what is done at once has no point in common, and four scenes agree in every word with 1, 2, 4, 8 and changing threads
 - eight fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, the second time by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,

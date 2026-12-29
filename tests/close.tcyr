@@ -146,7 +146,7 @@ fn test_search() {
             tawami_move(&w, i, 0.1 * p[0] + 0.02 * part(), 0.1 * p[1] + 0.02 * part(), 0.1 * p[2] + 0.02 * part());
         }
         tawami_thick(&w, 0, tawami_points(&w), 0.002);
-        assert_eq(_tawami_search(&w, _tawami_place(&w), 0.006), 1, "there is room");
+        assert_eq(_tawami_search(&w, _tawami_place(&w), 0.006, 0.006, 0), 1, "there is room");
         var far: f64 = 0.01;
         var many = 0;
         var r: TawamiClose;
