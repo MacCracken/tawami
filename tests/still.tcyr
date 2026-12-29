@@ -4,6 +4,7 @@
 include "src/lib.cyr"
 include "src/order.cyr"
 include "src/factor.cyr"
+include "src/prop.cyr"
 include "src/still.cyr"
 include "tests/tell.cyr"
 include "tests/newton.cyr"
@@ -255,13 +256,25 @@ fn test_edges() {
     tawami_hold(&w, 1);
     assert(tawami_rest(&w) == 0.0, "a world that is held everywhere rests");
     tawami_let_go(&w, 0);
+    # A kilogram on a soft spring, half a metre above a ball. It has further to go than one call takes it.
     p[0] = 0.0;
     p[1] = -1.0;
     p[2] = 0.0;
     tawami_ball(&w, &p, 0.5, 0.5);
+    var was: f64 = tawami_unrest(&w);
     left = tawami_rest(&w);
+    assert(left > 1.0 && left < was, "what is far from its place comes nearer");
+    var calls = 1;
+    while (left > 0.000000001 && calls < 10) {
+        left = tawami_rest(&w);
+        calls = calls + 1;
+    }
     tawami_where(&w, 0, &p);
-    assert(left > 9.0 && p[0] == 0.0 && p[1] == 0.0, "a world with bodies is not for it yet, and it says what is left");
+    var off: f64 = f64_abs(p[0] - 1.0) + f64_abs(p[1] + 0.5 + 0.981) + f64_abs(p[2]);
+    told("calls until it rests", f64_from(calls));
+    told("  force left, N", left);
+    told("  off the place by, m", off);
+    assert(left < 0.000000001 && off < 0.000000001, "and gets there when it is called again: m·g/k below its length");
     tawami_hold(&w, 7);
     assert(tawami_rest(&w) == -1.0, "a world with an error is left alone");
     tawami_drop(&w);

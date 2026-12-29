@@ -63,6 +63,53 @@ fn resting(name: cstring, w: *TawamiWorld) {
     return 0;
 }
 
+# Times the last calculation with contact, three times over: a cloth of 40 cm with `side` × `side` points on a round
+# table of 30 cm that has settled for two seconds, and touches itself.
+fn resting_on_a_table(name: cstring, side) {
+    var b = bench_new(name);
+    for (var turn = 0; turn < 3; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 40);
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        for (var i = 0; i < 3; i = i + 1) {
+            c[i] = 0.0;
+            s[i] = 0.0;
+            d[i] = 0.0;
+        }
+        c[1] = 0.37;
+        d[1] = 0.4;
+        tawami_disc(&w, &c, &d, 0.15, 0.4);
+        var f: TawamiFabric;
+        f.mass = 0.15;
+        f.along = 1000.0;
+        f.across = 800.0;
+        f.shear = 40.0;
+        f.bend_along = 0.000005;
+        f.bend_across = 0.000005;
+        c[0] = -0.2;
+        c[1] = 0.42;
+        c[2] = -0.2;
+        s[0] = 0.4;
+        d[1] = 0.0;
+        d[2] = 0.4;
+        tawami_cloth(&w, &c, &s, &d, side - 1, side - 1, &f);
+        tawami_thick(&w, 0, side * side, 0.0005);
+        tawami_each_other(&w, 0.4);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        tawami_settle(&w, 2.0);
+        bench_batch_start(b);
+        var left: f64 = tawami_rest(&w);
+        bench_batch_stop(b, 1);
+        if (left > 0.00000001) { println("  not at rest"); }
+        tawami_drop(&w);
+    }
+    bench_report(b);
+    return 0;
+}
+
 # Times how the cloth of `w` becomes a part with a thickness, and how katachi writes that, under two names.
 fn modelling(w: *TawamiWorld) {
     var made = bench_new("model/cloth_32x32_with_a_thickness");
@@ -142,6 +189,8 @@ fn main(): i64 {
     tawami_settle(&w, 4.0);
     resting("rest/cloth_32x32_in_wrinkles", &w);
     modelling(&w);
+    resting_on_a_table("rest/cloth_13x13_on_a_table", 13);
+    resting_on_a_table("rest/cloth_21x21_on_a_table", 21);
     tawami_drop(&w);
     var a: f64[3];
     var b: f64[3];

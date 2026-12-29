@@ -48,6 +48,7 @@ modules = [
     "src/enough.cyr",
     "src/order.cyr",
     "src/factor.cyr",
+    "src/prop.cyr",
     "src/still.cyr",
     "src/katachi.cyr",
 ]

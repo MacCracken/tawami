@@ -40,7 +40,7 @@ cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of 
 - **What is outside of a body stays outside**, at any speed and with any number of small steps.
 - **Nothing passes through anything**, once `tawami_each_other` is on: no cloth through itself or another one, and no rope through a rope.
 - **The same bits** on x86_64, aarch64 and Windows, and with any number of threads.
-- **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. `tawami_rest` goes the last part of the way at once. For what moves,
+- **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. `tawami_rest` goes the last part of the way at once, also for what lies on something or on itself, and says how much force is left where it doesn't get there. For what moves,
   `tawami_steps_wanted` says how many small steps a mistake of 1 % takes, and more are always allowed.
 - **Real numbers.** A fabric has a mass, a stretch, a shear and a bending in SI units, each with a source, and no knobs from 0 to 1.
 

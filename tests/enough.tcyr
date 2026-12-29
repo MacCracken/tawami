@@ -116,12 +116,60 @@ fn test_length() {
     return 0;
 }
 
+# A string of 20 links of a centimetre, with a gram on each point, is pulled tight between two hooks with `pull` newtons
+# and nothing else acts on it. When its springs know that, every second point is moved aside by a micrometre. By how
+# many it is off its line at most in the two seconds after that.
+fn taut(pull: f64, steps, wanted: *i64): f64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    for (var i = 0; i <= 20; i = i + 1) { tawami_point(&w, 0.01 * f64_from(i), 0.0, 0.0, 0.001); }
+    for (var i = 0; i < 20; i = i + 1) { tawami_spring(&w, i, i + 1, 0.009, pull / 0.001); }
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 20);
+    tawami_rate(&w, 60, 200);
+    tawami_settle(&w, 10.0);                         # until they know it: it takes some seconds
+    tawami_rate(&w, 60, steps);
+    wanted[0] = tawami_steps_wanted(&w, 1.0);
+    for (var i = 1; i < 20; i = i + 1) {
+        tawami_move(&w, i, 0.01 * f64_from(i), 0.000001 * f64_from(i % 2), 0.0);
+        tawami_push(&w, i, 0.0, 0.0, 0.0);
+    }
+    var most: f64 = 0.0;
+    for (var f = 0; f < 120; f = f + 1) {
+        tawami_frame(&w);
+        for (var i = 1; i < 20; i = i + 1) { most = worse(most, height(&w, i)); }
+    }
+    tawami_drop(&w);
+    return 1000000.0 * most;
+}
+
+# A chain of points on a tight string swings fastest with every second point the other way, with (2·π·f)² = 4·T/(m·l).
+# Steps that go by where it was before are stable as long as h·2·π·f is below 2: that is T·h²/(m·l) < 1.
+fn test_taut() {
+    test_group("a tight string whose springs know their pull");
+    var limit: f64 = 0.001 * 0.01 * 2400.0 * 2400.0; # newtons, for 40 small steps in 1/60 s
+    var wanted: i64[1];
+    var off: f64 = taut(0.8 * limit, 40, &wanted);
+    told("off by at most, with 0.8 of the limit, um", off);
+    assert(off < 10.0, "below the limit it swings on as it was");
+    off = taut(1.2 * limit, 40, &wanted);
+    told("off by at most, with 1.2 of it, um", off);
+    assert(off > 100.0, "above it, it swings ever wider");
+    assert_eq(wanted[0], 62, "and the library says so: 40·√(1.2 / 0.5) small steps");
+    off = taut(1.2 * limit, wanted[0], &wanted);
+    told("and with as many as it wants, um", off);
+    assert(off < 10.0, "which are enough");
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
     test_bending();
     test_asking();
     test_length();
+    test_taut();
     return verdict();
 }
 

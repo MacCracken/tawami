@@ -61,9 +61,10 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
     return TAWAMI_ERR_NONE;
 }
 
-# Adds up all that pulls at each point, in newtons, in its row of `load`: its weight, the springs and what is bent.
-# Springs that can't be stretched count with the force of the last small step, all others with what their length says.
-fn _tawami_add_up(w: *TawamiWorld): i64 {
+# Adds up all that pulls at each point from within, in newtons, in its row of `load`: its weight, the springs and what
+# is bent. Springs that can't be stretched count with the force of the last small step, all others with what their
+# length says.
+fn _tawami_add_within(w: *TawamiWorld): i64 {
     var n = tawami_points(w);
     var rows: *TawamiBuf = _tawami_load(w);
     for (var i = 0; i < n; i = i + 1) {
@@ -92,6 +93,13 @@ fn _tawami_add_up(w: *TawamiWorld): i64 {
         }
     }
     _tawami_bend_forces(w, rows, 1.0, 0, 1);
+    return 0;
+}
+
+# The same with what bodies do to threads and faces, and these to each other, in the last small step.
+fn _tawami_add_up(w: *TawamiWorld): i64 {
+    var rows: *TawamiBuf = _tawami_load(w);
+    _tawami_add_within(w);
     _tawami_skin_forces(w, rows);
     if (w.each == 1) { _tawami_close_forces(w, rows); }
     return 0;

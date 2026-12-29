@@ -38,3 +38,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0015](0015-threads-and-faces-are-held.md) | Threads and faces are held where they come nearest | — |
 | [0016](0016-a-cloth-in-a-model.md) | A cloth in a model has the triangles that touched, and its layers stay within its thickness | — |
 | [0017](0017-cloth-on-cloth.md) | One direction that separates two parts keeps them from passing | — |
+| [0018](0018-props.md) | What holds a cloth up is a prop, which learns its force | — |

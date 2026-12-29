@@ -1,0 +1,217 @@
+# judge.cyr — whether a world is at rest, judged from outside. The forces within come from the second calculation
+# (tests/newton.cyr), the bodies' distances from formulas of its own. From the library it takes only the places, and
+# what each contact says it does. A suite has src/lib.cyr, tests/tell.cyr, tests/newton.cyr and tests/shared.cyr in
+# front of it.
+
+# What was found: the largest force that is left on a free point, in newtons; how far a contact is from its distance,
+# in metres; by how much one pulls, or holds sideways more than rubbing allows, in newtons; and how many press.
+struct Verdict { left: f64; off: f64; more: f64; many; }
+
+# How far p is from body `s` and the way out of it, into n. A box and a disc by the nearest place on them.
+fn out_of(s: *TawamiBody, p: *f64, n: *f64): f64 {
+    var o: f64[3];
+    o[0] = p[0] - s.x;
+    o[1] = p[1] - s.y;
+    o[2] = p[2] - s.z;
+    var i: f64 = o[0] * s.ax + o[1] * s.ay + o[2] * s.az;
+    var j: f64 = o[0] * s.bx + o[1] * s.by + o[2] * s.bz;
+    var k: f64 = o[0] * s.cx + o[1] * s.cy + o[2] * s.cz;
+    if (s.kind == _TAWAMI_FLOOR) {
+        n[0] = s.ax;
+        n[1] = s.ay;
+        n[2] = s.az;
+        return i;
+    }
+    # The nearest place, in the body's own directions. All that is asked is outside, or on the surface to rounding.
+    var x: f64 = i;
+    var y: f64 = j;
+    var z: f64 = k;
+    var round: f64 = 0.0;                            # how far the surface is from that place
+    if (s.kind == _TAWAMI_BALL || s.kind == _TAWAMI_CAPSULE) {
+        x = 0.0;
+        y = 0.0;
+        z = 0.0;
+        round = s.round;
+        if (s.kind == _TAWAMI_CAPSULE) {
+            x = i;
+            if (x < 0.0) { x = 0.0; }
+            if (x > s.long) { x = s.long; }
+        }
+    }
+    if (s.kind == _TAWAMI_BOX || s.kind == _TAWAMI_DISC) {
+        if (x > s.long) { x = s.long; }
+        if (x < -s.long) { x = -s.long; }
+    }
+    if (s.kind == _TAWAMI_BOX) {
+        if (y > s.wide) { y = s.wide; }
+        if (y < -s.wide) { y = -s.wide; }
+        if (z > s.deep) { z = s.deep; }
+        if (z < -s.deep) { z = -s.deep; }
+    }
+    if (s.kind == _TAWAMI_DISC) {
+        var side: f64 = f64_sqrt(y * y + z * z);
+        if (side > s.round) {
+            y = y * s.round / side;
+            z = z * s.round / side;
+        }
+    }
+    i = i - x;
+    j = j - y;
+    k = k - z;
+    var far: f64 = f64_sqrt(i * i + j * j + k * k);
+    if (!(far > 0.0)) {                              # on it: no way out can be told
+        n[0] = 0.0;
+        n[1] = 0.0;
+        n[2] = 0.0;
+        return 0.0;
+    }
+    n[0] = (i * s.ax + j * s.bx + k * s.cx) / far;
+    n[1] = (i * s.ay + j * s.by + k * s.cy) / far;
+    n[2] = (i * s.az + j * s.bz + k * s.cz) / far;
+    return far - round;
+}
+
+# Takes a contact into account: its force f on something `far` away, which should be `keep` away, along n.
+fn hear(v: *Verdict, f: *f64, n: *f64, far: f64, keep: f64, rub: f64) {
+    var push: f64 = f[0] * n[0] + f[1] * n[1] + f[2] * n[2];
+    var side: f64 = f64_sqrt(f64_abs(f[0] * f[0] + f[1] * f[1] + f[2] * f[2] - push * push));
+    v.many = v.many + 1;
+    v.off = _tawami_more(v.off, f64_abs(far - keep));
+    v.more = _tawami_more(v.more, -push);
+    v.more = _tawami_more(v.more, side - rub * push);
+    return 0;
+}
+
+# How far two parts of cloth are from each other, and into n the way from the second to the first. Where they press, the
+# places that hold each other by rubbing may have shifted a little against each other, so the distance between those,
+# `far`, and the way n between them say too much. It is that of a point from the plane of a face (kind 0), or of the
+# lines of two threads (kind 1), unless a part ends there.
+fn apart(row: *TawamiBuf, ids: *i64, parts: *f64, kind, n: *f64, far: f64): f64 {
+    for (var i = kind == 0; i < 4; i = i + 1) { if (f64_abs(parts[i]) < 0.0001) { return far; } }
+    var u: f64[3];
+    var v: f64[3];
+    var o: f64[3];
+    var p: *f64 = _tawami_row(row, ids[0]);
+    var q: *f64 = _tawami_row(row, ids[1]);
+    var r: *f64 = _tawami_row(row, ids[2]);
+    var s: *f64 = _tawami_row(row, ids[3]);
+    for (var k = 0; k < 3; k = k + 1) {
+        if (kind == 0) { u[k] = r[k] - q[k]; } else { u[k] = q[k] - p[k]; }
+        if (kind == 0) { v[k] = s[k] - q[k]; } else { v[k] = s[k] - r[k]; }
+    }
+    nw_cross(&u, &v, &o);
+    var size: f64 = f64_sqrt(nw_dot(&o, &o));
+    if (!(size > 0.000001 * f64_sqrt(nw_dot(&u, &u) * nw_dot(&v, &v)))) { return far; }
+    if (nw_dot(&o, n) < 0.0) { size = -size; }
+    var gap: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        n[k] = o[k] / size;
+        if (kind == 0) { gap = gap + n[k] * (p[k] - q[k]); } else { gap = gap + n[k] * (p[k] - r[k]); }
+    }
+    return gap;
+}
+
+# Judges `w`. Every body has a thickness kept from it, so that there is a way out of it.
+fn judge(w: *TawamiWorld, v: *Verdict) {
+    v.left = 0.0;
+    v.off = 0.0;
+    v.more = 0.0;
+    v.many = 0;
+    var points = tawami_points(w);
+    var t: Newton;
+    copy(w, &t);
+    var sum = fl_alloc(24 * points);
+    memset(sum, 0, 24 * points);
+    var room = fl_alloc(72 * points * points);
+    nw_slopes(&t, nw_f64s(sum), nw_f64s(room));      # the slope of the energy: the force is its opposite
+    fl_free(room);
+    var g: *f64 = nw_f64s(sum);
+    var n: f64[3];
+    var p: f64[3];
+    var row: *TawamiBuf = _tawami_place(w);
+    var keep: *f64 = _tawami_row(_tawami_was(w), 0);
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, i);
+        for (var id = 0; id < points; id = id + 1) {
+            var c: *TawamiTouch = _tawami_touches_of(w, i) + id;
+            var f: *f64 = nw_f64s(c + 0);
+            f = f + 3;
+            if (f[0] == 0.0 && f[1] == 0.0 && f[2] == 0.0) { continue; }
+            var far: f64 = out_of(s, _tawami_row(row, id), &n);
+            hear(v, f, &n, far, keep[4 * id + 3], s.rub);
+            for (var k = 0; k < 3; k = k + 1) { g[3 * id + k] = g[3 * id + k] - f[k]; }
+        }
+    }
+    var b: *TawamiBuf = _tawami_holds(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var h: *TawamiHold = _tawami_hold_at(w, i);
+        var f: f64[3];
+        f[0] = h.force;
+        f[1] = h.force_y;
+        f[2] = h.force_z;
+        if (f[0] == 0.0 && f[1] == 0.0 && f[2] == 0.0) { continue; }
+        var x: *f64 = _tawami_row(row, h.a);
+        var y: *f64 = _tawami_row(row, h.b);
+        var z: *f64 = _tawami_row(row, h.c);
+        for (var k = 0; k < 3; k = k + 1) {
+            p[k] = h.wa * x[k] + h.wb * y[k] + h.wc * z[k];
+            g[3 * h.a + k] = g[3 * h.a + k] - h.wa * f[k];
+            g[3 * h.b + k] = g[3 * h.b + k] - h.wb * f[k];
+            g[3 * h.c + k] = g[3 * h.c + k] - h.wc * f[k];
+        }
+        var s: *TawamiBody = _tawami_body_at(w, h.body);
+        var far: f64 = out_of(s, &p, &n);
+        hear(v, &f, &n, far, keep[4 * h.a + 3], s.rub);
+    }
+    b = _tawami_closes(w);
+    for (var i = 0; i < b.len && w.each == 1; i = i + 1) {
+        var o: *TawamiClose = _tawami_close_at(w, i);
+        var f: f64[3];
+        f[0] = o.force;
+        f[1] = o.force_y;
+        f[2] = o.force_z;
+        if (o.awake == 0 || (f[0] == 0.0 && f[1] == 0.0 && f[2] == 0.0)) { continue; }
+        # Between two places of cloth, the way is the line from the one to the other.
+        var ids: *i64 = nw_i64s(o + 0);
+        ids = ids + 3;
+        var parts: f64[4];
+        parts[0] = o.wa;
+        parts[1] = o.wb;
+        parts[2] = o.wc;
+        parts[3] = o.wd;
+        var far: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            n[k] = 0.0;
+            for (var x = 0; x < 4; x = x + 1) {
+                var q: *f64 = _tawami_row(row, ids[x]);
+                n[k] = n[k] + parts[x] * q[k];
+                g[3 * ids[x] + k] = g[3 * ids[x] + k] - parts[x] * f[k];
+            }
+            far = far + n[k] * n[k];
+        }
+        far = f64_sqrt(far);
+        for (var k = 0; k < 3; k = k + 1) { n[k] = n[k] / far; }
+        far = apart(row, ids, &parts, o.kind, &n, far);
+        hear(v, &f, &n, far, o.thick, w.each_rub);
+    }
+    for (var id = 0; id < points; id = id + 1) {
+        var q: *f64 = _tawami_row(row, id);
+        var f: *f64 = g + 3 * id;
+        if (q[3] > 0.0) { v.left = _tawami_more(v.left, f64_sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2])); }
+    }
+    fl_free(sum);
+    nw_drop(&t);
+    return 0;
+}
+
+# The address `p` as a pointer to words.
+fn nw_i64s(p): *i64 { return p; }
+
+# Prints a verdict.
+fn told_verdict(v: *Verdict) {
+    told("  places that press", f64_from(v.many));
+    told("  force left on a point, by the second calculation, N", v.left);
+    told("  a contact is off its distance by at most, m", v.off);
+    told("  and does more than it may by, N", v.more);
+    return 0;
+}

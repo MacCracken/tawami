@@ -1,0 +1,242 @@
+# held.tcyr — the resting place with contact (tawami_rest): against a formula for a strip that sticks out over an edge,
+# and by a judge that knows nothing of how it was found (tests/judge.cyr).
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/surface.cyr"
+include "tests/cross.cyr"
+include "tests/judge.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# A level strip of n links lies on a table that ends at x = 0 and sticks out over its edge by `over`. Where it lies, a
+# point is at the table's height. By the equation of a beam it lifts off behind the edge, by √2 times as far as it
+# sticks out, and its end sinks by q·over⁴/(8·B)·(1 + 2·√2/3), q being its weight for each metre and B its E·I. The
+# table is smooth: rubbing could keep the strip under a push or a pull along itself, which the formula doesn't know.
+fn test_strip() {
+    test_group("a strip over the edge of a table");
+    var last: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        tawami_init(&w);
+        set(&a, -0.5, -0.05, 0.0);
+        set(&b, 0.5, 0.0, 0.0);
+        set(&c, 0.0, 0.05, 0.0);
+        tawami_box(&w, &a, &b, &c, 0.1, 0.0);
+        var n = 10 << k;                             # links for each 10 cm
+        set(&a, -0.3, 0.0, 0.0);
+        set(&b, 0.1, 0.0, 0.0);
+        tawami_rope(&w, &a, &b, 4 * n, 0.0004, 1000.0);
+        tawami_stiffen(&w, 0, 4 * n, 0.001);         # N·m²: its end sinks by a quarter of a millimetre
+        tawami_hold(&w, 0);
+        var left: f64 = tawami_rest(&w);             # from where it is straight: near enough
+        var sag: f64 = -height(&w, 4 * n);
+        var right: f64 = 0.001 * 9.81 * 0.0001 / 0.008 * (1.0 + 0.9428090415820634);
+        # How far behind the edge it is still in the air, by a nanometre at least: that is true but for a link.
+        var lift: f64 = 0.0;
+        for (var i = 0; i < 3 * n; i = i + 1) {
+            if (height(&w, i) > 0.000000001) { lift = _tawami_more(lift, 0.3 - 0.4 * f64_from(i) / f64_from(4 * n)); }
+        }
+        var off: f64 = sag / right - 1.0;
+        told("links", f64_from(4 * n));
+        told("  force left, N", left);
+        told("  its end sinks by, over the formula", sag / right);
+        told("  it lifts off behind the edge by, over the formula", lift / 0.14142135623730950);
+        assert(left >= 0.0 && left < 0.00000001, "it finds the place");
+        assert(f64_abs(off) < 0.02, "the end is as low as the formula says, to 2 %");
+        assert(lift < 0.1415 && lift > 0.1395 - 0.4 / f64_from(4 * n), "and it lifts off where it should, to a link");
+        if (k > 0) { assert(f64_abs(off) < 0.5 * f64_abs(last), "with links half as long it is twice as near"); }
+        last = off;
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Judges what has just come to rest.
+fn judged(w: *TawamiWorld, left: f64, what: cstring) {
+    var v: Verdict;
+    judge(w, &v);
+    told(what, left);
+    told_verdict(&v);
+    assert(left >= 0.0 && left < 0.0000001, "no more than a ten-millionth of a newton is left");
+    assert(v.left < 0.0000001, "and the second calculation agrees");
+    assert(v.many > 0 && v.more < 0.00000001, "every contact pushes, and rubs within its limits");
+    assert(v.off < 0.00000001, "at its distance, to a hundredth of a micrometre");
+    return 0;
+}
+
+# A rope over a bar, and a cloth over a table, a box and a ball, that have settled for only a second.
+fn test_bodies() {
+    test_group("on bodies");
+    for (var k = 0; k < 4; k = k + 1) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        var f: TawamiFabric;
+        cotton(&f);
+        tawami_init(&w);
+        tawami_rate(&w, 60, 40);
+        var weight: f64 = 0.15 * 0.18 * 0.18 * 9.81;
+        if (k == 0) {
+            set(&a, 0.0, 0.0, -1.0);
+            set(&b, 0.0, 0.0, 1.0);
+            tawami_capsule(&w, &a, &b, 0.05, 0.3);
+            set(&a, -0.2, 0.06, 0.0);
+            set(&b, 0.22, 0.06, 0.0);
+            tawami_rope(&w, &a, &b, 42, 0.1, 100.0);
+            weight = 0.981;
+        } else {
+            set(&a, 0.0, -0.03, 0.0);
+            set(&b, 0.0, 0.0, 0.0);
+            if (k == 1) { tawami_disc(&w, &a, &b, 0.05, 0.4); }
+            set(&a, 0.0, -0.06, 0.0);
+            set(&b, 0.06, 0.0, 0.3 * 0.06);
+            set(&c, 0.0, 0.06, 0.0);
+            if (k == 2) { tawami_box(&w, &a, &b, &c, 0.06, 0.4); }
+            set(&a, 0.0, -0.07, 0.0);
+            if (k == 3) { tawami_ball(&w, &a, 0.07, 0.4); }
+            set(&c, -0.1, 0.01, -0.09);
+            set(&a, 0.18, 0.0, 0.0);
+            set(&b, 0.0, 0.0, 0.18);
+            tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
+        }
+        tawami_thick(&w, 0, tawami_points(&w), 0.001);
+        for (var i = 0; i < 40 && k > 0; i = i + 1) { tawami_frame(&w); }
+        tawami_settle(&w, 1.0);
+        var before: f64 = tawami_unrest(&w);
+        var left: f64 = tawami_rest(&w);
+        told("before, N", before);
+        judged(&w, left, "after, N");
+        var deep: f64 = deepest_patch(&w, 24);
+        tawami_pressure(&w, 0, &a);
+        told("  too deep by, m", deep);
+        told("  carried, over its weight", -a[1] / weight);
+        assert(before > 0.0005, "it was far from rest");
+        assert(deep < 0.00000001, "nothing is in the body");
+        assert(f64_abs(-a[1] / weight - 1.0) < 0.000001, "and it carries all of the weight");
+        var x: f64[3];
+        var y: f64[3];
+        tawami_where(&w, 0, &x);
+        for (var i = 0; i < 15; i = i + 1) { tawami_frame(&w); }
+        tawami_where(&w, 0, &y);
+        told("  in a quarter of a second it moves on by, m", _tawami_between_places(&x, &y));
+        assert(_tawami_between_places(&x, &y) < 0.00005, "and there it stays, but for some hundredths of a millimetre");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Cloth on cloth: a stack, a fold, and a heap that has just fallen.
+fn test_cloths() {
+    test_group("cloth on cloth");
+    for (var k = 0; k < 3; k = k + 1) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        var f: TawamiFabric;
+        cotton(&f);
+        tawami_init(&w);
+        tawami_rate(&w, 60, 40);
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &b, 0.4);
+        set(&a, 0.06, 0.0, 0.0);
+        set(&b, 0.0, 0.0, 0.06);
+        for (var j = 0; j < 3 && k == 0; j = j + 1) {
+            set(&c, 0.0083 * f64_from(j % 2), 0.003 + 0.004 * f64_from(j), 0.0057 * f64_from(j));
+            tawami_cloth(&w, &c, &a, &b, 2, 2, &f);
+        }
+        if (k == 1) {
+            set(&c, 0.0, 0.002, 0.0);
+            set(&a, 0.12, 0.0, 0.0);
+            set(&b, 0.0, 0.0, 0.12);
+            tawami_cloth(&w, &c, &a, &b, 4, 4, &f);
+            for (var i = 0; i < 25; i = i + 1) {
+                var x = i % 5;
+                if (x > 2) {
+                    var across: f64 = 0.03 * f64_from(4 - x) + 0.002;
+                    tawami_move(&w, i, across, 0.007 + 0.001 * f64_from(x), 0.03 * f64_from(i / 5));
+                }
+            }
+        }
+        if (k == 2) {
+            set(&c, 0.0, 0.03, 0.0);
+            set(&a, 0.0, 0.15, 0.02);
+            set(&b, 0.15, 0.0, 0.0);
+            tawami_cloth(&w, &c, &a, &b, 6, 6, &f);
+        }
+        tawami_thick(&w, 0, tawami_points(&w), 0.001);
+        tawami_each_other(&w, 0.4);
+        for (var i = 0; i < 40; i = i + 1) { tawami_frame(&w); }
+        tawami_settle(&w, 0.5);
+        var before: f64 = tawami_unrest(&w);
+        var left: f64 = tawami_rest(&w);
+        told("before, N", before);
+        judged(&w, left, "after, N");
+        assert_eq(crossings(&w), 0, "nothing goes through anything");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# What can't come to rest says how much is left: a point on a slope that rubs too little, and a cloth in the air.
+fn test_no_rest() {
+    test_group("where there is no rest");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    tawami_init(&w);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.6, 0.8, 0.0);
+    tawami_floor(&w, &a, &b, 0.25);
+    tawami_point(&w, 0.0, 0.0, 0.0, 0.2);
+    tawami_settle(&w, 0.1);
+    var p: f64[3];
+    var q: f64[3];
+    tawami_where(&w, 0, &p);
+    var left: f64 = tawami_rest(&w);
+    tawami_where(&w, 0, &q);
+    told("on a slope of 3 in 4 with a rubbing of 0.25, N", left);
+    var right: f64 = 0.2 * 9.81 * (0.6 - 0.25 * 0.8);
+    assert(f64_abs(left - right) < 0.00000001, "what the slope takes less what rubbing holds");
+    assert(p[0] == q[0] && p[1] == q[1] && p[2] == q[2], "and it is where it was");
+    tawami_drop(&w);
+    tawami_init(&w);
+    tawami_floor(&w, &a, &b, 0.25);
+    tawami_point(&w, 0.0, 1.0, 0.0, 0.2);
+    left = tawami_rest(&w);
+    assert(f64_abs(left - 1.962) < 0.0000000001, "what hangs in the air has its weight left");
+    assert(height(&w, 0) == 1.0, "and stays there");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_strip();
+    test_bodies();
+    test_cloths();
+    test_no_rest();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

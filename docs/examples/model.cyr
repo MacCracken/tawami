@@ -50,6 +50,10 @@ fn main(): i64 {
     tawami_thick(&w, cloth, 13 * 13, 0.0005);        # it keeps half its thickness away from bodies
     for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }       # it falls for a second
     tawami_settle(&w, 2.0);
+    if (!(tawami_rest(&w) < 0.00000001)) {           # newtons that nothing holds
+        println("the cloth doesn't come to rest");
+        return 1;
+    }
 
     var m: KatachiMesh;
     katachi_init(&m);

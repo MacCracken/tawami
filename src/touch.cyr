@@ -312,6 +312,40 @@ fn _tawami_left_by(f: *f64, a: *f64, b, c, out: *f64): f64 {
     return out[0] * out[0] + out[1] * out[1] + out[2] * out[2];
 }
 
+# At a sharp edge of a body, a point without a thickness has two ways out, and at a corner three. Adds to the `many`
+# directions at n those that body s has within a thousandth of a millimetre of p, besides the first one, up to eight in
+# all. How many there are then.
+fn _tawami_edges(s: *TawamiBody, p: *f64, n: *f64, many): i64 {
+    if (s.kind != _TAWAMI_BOX && s.kind != _TAWAMI_DISC) { return many; }
+    var axes: f64[9];
+    axes[0] = s.ax;
+    axes[1] = s.ay;
+    axes[2] = s.az;
+    axes[3] = s.bx;
+    axes[4] = s.by;
+    axes[5] = s.bz;
+    axes[6] = s.cx;
+    axes[7] = s.cy;
+    axes[8] = s.cz;
+    var first = many - 1;
+    for (var i = 0; i < 6 && many < 8; i = i + 1) {
+        var q: f64[3];
+        var out: f64[3];
+        var by: f64 = _tawami_touching();
+        if (i % 2 == 1) { by = -by; }
+        for (var k = 0; k < 3; k = k + 1) { q[k] = p[k] + by * axes[3 * (i / 2) + k]; }
+        if (_tawami_gap(s, &q, &out) < 0.5 * _tawami_touching()) { continue; }
+        var known = 0;
+        for (var j = first; j < many; j = j + 1) {
+            if (out[0] * n[3 * j] + out[1] * n[3 * j + 1] + out[2] * n[3 * j + 2] > 0.99) { known = 1; }
+        }
+        if (known == 1) { continue; }
+        for (var k = 0; k < 3; k = k + 1) { n[3 * many + k] = out[k]; }
+        many = many + 1;
+    }
+    return many;
+}
+
 # Takes from the force f (three f64s) on point `id` what the bodies that it touches hold: all that presses into one,
 # and sideways up to `rub` times that. Between several bodies there are two ways to find out: they take turns, which
 # counts their rubbing but gets nowhere in a narrow wedge; or as if they were smooth, exactly, as three of them carry
@@ -325,8 +359,10 @@ fn _tawami_held_back(w: *TawamiWorld, id, f: *f64): i64 {
     for (var i = 0; i < tawami_bodies(w) && many < 8; i = i + 1) {
         var s: *TawamiBody = _tawami_body_at(w, i);
         if (_tawami_gap(s, p, &n + 24 * many) - q[3] <= _tawami_touching()) {
-            rub[many] = s.rub;
+            var from = many;
             many = many + 1;
+            if (q[3] <= _tawami_touching()) { many = _tawami_edges(s, p, &n, many); }
+            for (var k = from; k < many; k = k + 1) { rub[k] = s.rub; }
         }
     }
     if (many == 0) { return 0; }

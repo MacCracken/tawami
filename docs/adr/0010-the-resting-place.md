@@ -1,6 +1,6 @@
 # 0010 — A last calculation finds the resting place
 
-**Status**: Accepted; without contact it is done since phase 1.3 (`tawami_rest`), with contact it is phase 2.2
+**Status**: Accepted; done without contact since phase 1.3 (`tawami_rest`), and with it since phase 2.2 ([ADR 0018](0018-props.md))
 **Date**: 2026-12-28
 
 ## Context
@@ -35,6 +35,7 @@ the seat or by rubbing. The largest force that isn't is reported.
 - [ADR 0011](0011-springs-learn.md) reaches the same place for much of what hangs. What only this reaches: strips with points a millimetre apart, very stiff ones, and cloths in wrinkles
   ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
 - It has a solver of its own ([ADR 0013](0013-a-solver-of-its-own.md)), so the second bundle doesn't need hisab for it.
+- **With contact** it finds a place next to the one that the steps had found, with a ten-billionth of a newton left, for most cloths and not for all ([ADR 0018](0018-props.md)). Where it doesn't, there is no error: it says how much is left, and the world is no worse than before.
 - Afterwards every spring knows what it has to hold, so the world stays where it is when it moves on, if the small steps are short enough for its wrinkles.
 
 ## Alternatives considered

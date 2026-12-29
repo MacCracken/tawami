@@ -1,0 +1,145 @@
+# held.fcyr — random cloths and ropes that have fallen on something, and on each other, and then go to their resting
+# place (tawami_rest): nothing crashes, nothing passes through anything, a judge from outside agrees with what is said
+# to be left, and the same world rests in the same place twice.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/judge.cyr"
+include "tests/random.cyr"
+include "tests/cross.cyr"
+
+# A floor, on it a body of any kind or none, and above it one or two cloths or ropes, flat or a little tilted.
+fn scene(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 20 + below(20));
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = 0.0;
+        c[k] = 0.0;
+    }
+    b[1] = 1.0;
+    tawami_floor(w, &a, &b, 0.1 + 0.1 * f64_from(below(6)));
+    var rub: f64 = 0.1 + 0.1 * f64_from(below(6));
+    var kind = below(5);
+    if (kind == 1) { tawami_ball(w, &a, 0.05, rub); }
+    if (kind == 2) {
+        b[1] = 0.05;                                 # half its height, so that its lower half is in the floor
+        c[0] = 0.04;
+        tawami_box(w, &a, &c, &b, 0.03, rub);
+    }
+    if (kind == 3) {
+        b[1] = 0.05;
+        tawami_disc(w, &a, &b, 0.04, rub);
+    }
+    if (kind == 4) {
+        a[0] = -0.1;
+        a[1] = 0.04;
+        b[0] = 0.1;
+        b[1] = 0.04;
+        tawami_capsule(w, &a, &b, 0.01, rub);
+    }
+    var many = 1 + below(2);
+    for (var i = 0; i < many; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.01 * part();
+            b[k] = 0.1 * part();
+            c[k] = 0.0;
+        }
+        var high: f64 = 0.056 + 0.012 * f64_from(i);
+        b[1] = 0.02 * b[1];
+        var first = tawami_points(w);
+        if (below(4) == 0) {
+            var links = 4 + below(12);
+            var long: f64 = 0.01 * f64_from(links) / f64_sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+            for (var k = 0; k < 3; k = k + 1) {
+                a[k] = a[k] - 0.5 * long * b[k];
+                b[k] = a[k] + long * b[k];
+            }
+            a[1] = high;
+            b[1] = high;
+            tawami_rope(w, &a, &b, links, 0.0003 * f64_from(links), 100.0);
+            if (below(2) == 0) { tawami_stiffen(w, first, links, 0.0000001 * f64_from(1 + below(100))); }
+        } else {
+            var f: TawamiFabric;
+            random_fabric(&f);
+            var m = 3 + below(4);
+            var n = 3 + below(4);
+            var mesh: f64 = 0.02;
+            var wide: f64 = f64_sqrt(b[0] * b[0] + b[2] * b[2]) + 0.000001;
+            c[0] = -b[2] * mesh * f64_from(n) / wide;
+            c[2] = b[0] * mesh * f64_from(n) / wide;
+            wide = mesh * f64_from(m) / f64_sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+            for (var k = 0; k < 3; k = k + 1) {
+                b[k] = b[k] * wide;
+                a[k] = a[k] - 0.5 * (b[k] + c[k]);
+            }
+            a[1] = high;
+            tawami_cloth(w, &a, &b, &c, m, n, &f);
+        }
+    }
+    tawami_thick(w, 0, tawami_points(w), 0.0005 + 0.0005 * f64_from(below(3)));
+    if (many > 1 || below(2) == 0) { tawami_each_other(w, 0.1 + 0.1 * f64_from(below(5))); }
+    return tawami_error(w);
+}
+
+# `worlds` random scenes, every third one twice. How many don't get to where nothing pulls.
+fn rests(worlds): i64 {
+    var missed = 0;
+    for (var turn = 0; turn < worlds; turn = turn + 1) {
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 1 + (turn % 3 == 0); again = again + 1) {
+            var w: TawamiWorld;
+            seed = from;
+            if (scene(&w) != TAWAMI_ERR_NONE) { broken("a scene was refused", turn); }
+            tawami_settle(&w, 2.0);
+            var before = 0;
+            if (again == 0 && w.each == 1) { before = crossings(&w); }
+            var left: f64 = tawami_rest(&w);
+            if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken("an error at rest", turn); }
+            if (f64_is_finite(left) == 0 || left < 0.0) { broken("what is left is no number", turn); }
+            if (_tawami_all_there(&w) == 0) { broken("a point was lost at rest", turn); }
+            if (again == 0) {
+                if (w.each == 1 && crossings(&w) > before) { broken("something passed through something", turn); }
+                if (left > 0.00000001) {
+                    missed = missed + 1;
+                } else {
+                    var v: Verdict;
+                    judge(&w, &v);
+                    if (!(v.left < 0.0000001)) { broken("the judge finds more force left", turn); }
+                    if (!(v.off < 0.000000002)) { broken("a contact isn't at its distance", turn); }
+                    if (!(v.more < 0.0000001)) { broken("a contact pulls, or holds too much", turn); }
+                }
+                sum = digest(&w);
+            }
+            if (again == 1 && digest(&w) != sum) { broken("the same world rests elsewhere", turn); }
+            tawami_drop(&w);
+        }
+    }
+    return missed;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var missed = rests(16);
+    var what = "fuzz: 16 random scenes with bodies brought to rest, some twice; not reached: ";
+    var t: u8[32];
+    fmt_int_buf(missed, &t);
+    print(what, strlen(what));
+    println(&t);
+    if (missed > 4) { broken("too many worlds don't come to rest", missed); }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

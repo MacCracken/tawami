@@ -10,6 +10,10 @@
 # terms of a rule that is a sixth of h² times how fast its force alone would bring its points back; for the twist of a
 # mesh, an eighth. Lengths have to be seen first: tawami_too_long is taken from the last small step, and goes with h².
 # So ask again when the world has moved for a while.
+#
+# What a spring has learned is there from the start of a small step, along the line that it has then. With a force T
+# between points of mass m that lie l apart, that builds up sideways when T·h²/(m·l) is above 1 (note 011). So where
+# springs have learned, by tawami_settle or tawami_rest, there are at least so many small steps that it is a half.
 #must_use
 fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     if (!(part > 0.0)) { return 0; }
@@ -35,6 +39,17 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     # h² · most = part, and h is one over frames times steps.
     var want: f64 = f64_sqrt(most / part) / f64_from(w.frames);
     var long: f64 = f64_sqrt(tawami_too_long(w) / part) * f64_from(w.steps);
+    if (long > want) { want = long; }
+    most = 0.0;
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        var a: *f64 = _tawami_row(row, s.a);
+        var b: *f64 = _tawami_row(row, s.b);
+        var far: f64 = _tawami_apart(w, s.a, s.b);
+        var quick: f64 = f64_abs(s.knows) * (a[3] + b[3]);
+        if (far > 0.0 && quick > most * far) { most = quick / far; }
+    }
+    long = f64_sqrt(most) / f64_from(w.frames);
     if (long > want) { want = long; }
     if (!(want < 10000.0)) { return 10000; }
     var n = f64_to(want);

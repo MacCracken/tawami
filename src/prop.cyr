@@ -1,0 +1,717 @@
+# prop.cyr — what holds things up in the last calculation (src/still.cyr): bodies under points, threads and faces, and
+# cloth under cloth.
+#
+# Each place where something touches is a prop. For Newton's method it is a stiff spring with a memory: it pushes with
+# the force it knows, and `press` newtons more for each metre that its two sides are too near. It never pulls, and
+# sideways it holds up to a limit, its rubbing times the push it knew before. So it has an energy, and the calculation
+# can go down it as it does with springs.
+#
+# When everything is in balance, each prop learns the force it had, looks anew where it is and which way is out, and
+# the calculation goes on from there, until nothing changes any more: the method of multipliers (Hestenes 1969, Powell
+# 1969), with rubbing as Simo and Laursen have it ("An Augmented Lagrangian Treatment of Contact Problems Involving
+# Friction", Computers & Structures 42, 1992). In the end two sides are as far apart as they have to be, and only the
+# forces that hold are left. Where rubbing holds something doesn't matter, so its place counts from where it is.
+#
+# What sticks, sticks at a place of the cloth. If the prop moved along to whatever place is the lowest now, its lever
+# would change, that would turn the thread, and the lowest place would run away. So it stays, and another place that
+# gets lower has a prop of its own. And what slides rubs a tenth less than what sticks. So it comes to a stop with
+# something in reserve, and not just at the limit, where the next change would set it off again.
+
+const _TAWAMI_UNDER_POINT = 0;                       # a body and a point
+const _TAWAMI_UNDER_PATCH = 1;                       # a body and a thread or a face
+const _TAWAMI_UNDER_CLOTH = 2;                       # two parts of cloth or rope: a pair of src/close.cyr
+
+# A prop.
+# - kind; body, or -1; patch: which, for _TAWAMI_UNDER_PATCH; sort, first, second: which pair, for _TAWAMI_UNDER_CLOTH.
+# - a to d, and wa to wd: its points, and how near the place is to each. What it does to the place, it does to each by
+#   that much. A thread under a body has c = a, and a free thread in a pair d = c, both with a part of 0.0.
+# - x, y, z: where the place was when the prop learned last (of two parts, how far they were from each other). nx, ny,
+#   nz: the way out, and gap: how far it was out, both then.
+# - rub: how it rubs. push: the force it knows along the way out; fx, fy, fz: that sideways; most: its limit. loose: 1
+#   when it has just begun to slide. soon: what the step that is planned counts on already, though it isn't so yet: 1
+#   that it pushes, 2 that it holds sideways, 3 both.
+struct TawamiProp {
+    kind; body; patch; sort; first; second;
+    a; b; c; d; wa: f64; wb: f64; wc: f64; wd: f64;
+    x: f64; y: f64; z: f64; nx: f64; ny: f64; nz: f64; gap: f64;
+    rub: f64; push: f64; fx: f64; fy: f64; fz: f64; most: f64; loose; soon;
+}
+
+# The address `p` as a pointer to props.
+fn _tawami_as_props(p): *TawamiProp { return p; }
+
+# Prop `i` of the list, which is in range.
+fn _tawami_prop_at(b: *TawamiBuf, i): *TawamiProp { return b.ptr + i * sizeof(TawamiProp); }
+
+# The four points of a prop, as words, and their parts.
+fn _tawami_prop_points(r: *TawamiProp): *i64 { var p = r; return p + offsetof(TawamiProp, a); }
+
+# See _tawami_prop_points.
+fn _tawami_prop_parts(r: *TawamiProp): *f64 { var p = r; return p + offsetof(TawamiProp, wa); }
+
+# How many points a prop has, each counted once. Any of them may have a part of 0.0 now and another one later.
+fn _tawami_prop_many(r: *TawamiProp): i64 {
+    if (r.kind == _TAWAMI_UNDER_POINT) { return 1; }
+    if (r.kind == _TAWAMI_UNDER_PATCH) { return 2 + (r.c != r.a); }
+    return 3 + (r.d != r.c);
+}
+
+# Where the place of a prop is when the points are in `row`.
+fn _tawami_prop_place(r: *TawamiProp, row: *TawamiBuf, out: *f64): i64 {
+    var ids: *i64 = _tawami_prop_points(r);
+    var parts: *f64 = _tawami_prop_parts(r);
+    out[0] = 0.0;
+    out[1] = 0.0;
+    out[2] = 0.0;
+    for (var i = 0; i < _tawami_prop_many(r); i = i + 1) { _tawami_add(out, _tawami_row(row, ids[i]), parts[i]); }
+    return 0;
+}
+
+# What a prop would do if it could do anything, with its points in `row`: the push into `pull[3]`, below 0 when it
+# would have to pull, and sideways into the first three. Returns how large that is.
+fn _tawami_prop_asks(r: *TawamiProp, row: *TawamiBuf, press: f64, pull: *f64): f64 {
+    var p: f64[3];
+    _tawami_prop_place(r, row, &p);
+    p[0] = p[0] - r.x;
+    p[1] = p[1] - r.y;
+    p[2] = p[2] - r.z;
+    var out: f64 = p[0] * r.nx + p[1] * r.ny + p[2] * r.nz;
+    pull[3] = r.push - press * (r.gap + out);
+    pull[0] = r.fx - press * (p[0] - out * r.nx);
+    pull[1] = r.fy - press * (p[1] - out * r.ny);
+    pull[2] = r.fz - press * (p[2] - out * r.nz);
+    var size: f64 = f64_sqrt(pull[0] * pull[0] + pull[1] * pull[1] + pull[2] * pull[2]);
+    return size;
+}
+
+# The force of a prop on its place, into the three f64s at `f`: 1 when it slides, else 0.
+fn _tawami_prop_force(r: *TawamiProp, row: *TawamiBuf, press: f64, f: *f64): i64 {
+    var pull: f64[4];
+    var side: f64 = _tawami_prop_asks(r, row, press, &pull);
+    var part: f64 = 1.0;
+    if (side > r.most) { part = r.most / side; }
+    var push: f64 = _tawami_more(pull[3], 0.0);
+    f[0] = part * pull[0] + push * r.nx;
+    f[1] = part * pull[1] + push * r.ny;
+    f[2] = part * pull[2] + push * r.nz;
+    return part < 1.0;
+}
+
+# The energy of a prop, whose slope is that force.
+fn _tawami_prop_energy(r: *TawamiProp, row: *TawamiBuf, press: f64): f64 {
+    var pull: f64[4];
+    var side: f64 = _tawami_prop_asks(r, row, press, &pull);
+    var e: f64 = 0.0;
+    if (pull[3] > 0.0) { e = 0.5 * pull[3] * pull[3]; }
+    if (side > r.most) { e = e + r.most * (side - 0.5 * r.most); } else { e = e + 0.5 * side * side; }
+    return e / press;
+}
+
+# How stiff a prop is where the points are now: a block of 9 for its place into `h`.
+fn _tawami_prop_stiff(r: *TawamiProp, row: *TawamiBuf, press: f64, h: *f64): i64 {
+    var pull: f64[4];
+    var side: f64 = _tawami_prop_asks(r, row, press, &pull);
+    var n: f64[3];
+    n[0] = r.nx;
+    n[1] = r.ny;
+    n[2] = r.nz;
+    var straight: f64 = 0.0;
+    if (pull[3] > 0.0 || (r.soon & 1) == 1) { straight = press; }
+    # Sideways: as stiff while it holds. When it slides, it only turns, as its force has the same size either way.
+    var along: f64 = press;
+    var turn: f64 = 0.0;
+    if (side > r.most && r.soon < 2) {
+        along = press * r.most / side;
+        turn = along / (side * side);
+    }
+    for (var i = 0; i < 9; i = i + 1) {
+        var x = i / 3;
+        var y = i % 3;
+        h[i] = (straight - along) * n[x] * n[y] - turn * pull[x] * pull[y];
+        if (x == y) { h[i] = h[i] + along; }
+    }
+    return 0;
+}
+
+# What the step that is planned counts on, besides the force that a prop has now, into the three f64s at `f`. A prop
+# that doesn't touch yet is taken to pull its place to where it will touch, and one that slides to hold with all that
+# this takes: then the step ends where it really does push, or hold.
+fn _tawami_prop_early(r: *TawamiProp, row: *TawamiBuf, press: f64, f: *f64): i64 {
+    var pull: f64[4];
+    var side: f64 = _tawami_prop_asks(r, row, press, &pull);
+    var push: f64 = 0.0;
+    var part: f64 = 0.0;
+    if ((r.soon & 1) == 1 && pull[3] < 0.0) { push = pull[3]; }
+    if (r.soon >= 2 && side > r.most) { part = 1.0 - r.most / side; }
+    f[0] = part * pull[0] + push * r.nx;
+    f[1] = part * pull[1] + push * r.ny;
+    f[2] = part * pull[2] + push * r.nz;
+    return 0;
+}
+
+# Gives a prop, which has just looked where it is, the force f (three f64s): what of it pushes and what holds sideways,
+# within its limits.
+fn _tawami_prop_learn(r: *TawamiProp, f: *f64): i64 {
+    var push: f64 = f[0] * r.nx + f[1] * r.ny + f[2] * r.nz;
+    if (!(push > 0.0)) {
+        r.push = 0.0;
+        r.most = 0.0;
+        r.fx = 0.0;
+        r.fy = 0.0;
+        r.fz = 0.0;
+        return 0;
+    }
+    r.push = push;
+    r.most = r.rub * push;
+    if (r.loose == 1) { r.most = 0.9 * r.most; }
+    r.fx = f[0] - push * r.nx;
+    r.fy = f[1] - push * r.ny;
+    r.fz = f[2] - push * r.nz;
+    var side: f64 = f64_sqrt(r.fx * r.fx + r.fy * r.fy + r.fz * r.fz);
+    if (side > r.most) {
+        r.fx = r.fx * r.most / side;
+        r.fy = r.fy * r.most / side;
+        r.fz = r.fz * r.most / side;
+    }
+    return 0;
+}
+
+# ── finding them ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds an empty prop: its address, or 0 when memory is refused.
+fn _tawami_prop_new(list: *TawamiBuf, kind, body, rub: f64): *TawamiProp {
+    var r: *TawamiProp = _tawami_as_props(_tawami_buf_add(list, 1, sizeof(TawamiProp)));
+    if (r == 0) { return 0; }
+    r.kind = kind;
+    r.body = body;
+    r.rub = rub;
+    return r;
+}
+
+# Which way is out for a prop where it is now, and how far it is. For _tawami_prop_look.
+fn _tawami_prop_gauge(w: *TawamiWorld, r: *TawamiProp, move): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var n: f64[3];
+    if (r.kind == _TAWAMI_UNDER_POINT) {
+        var q: *f64 = _tawami_row(_tawami_was(w), r.a);
+        r.gap = _tawami_gap(_tawami_body_at(w, r.body), _tawami_row(place, r.a), &n) - q[3];
+        if (n[0] * r.nx + n[1] * r.ny + n[2] * r.nz > 0.9 || (r.nx == 0.0 && r.ny == 0.0 && r.nz == 0.0)) {
+            r.nx = n[0];
+            r.ny = n[1];
+            r.nz = n[2];
+        }
+        return 0;
+    }
+    if (r.kind == _TAWAMI_UNDER_PATCH) {
+        var h: TawamiHold;
+        var low: TawamiHold;
+        memset(&h, 0, sizeof(TawamiHold));
+        h.patch = r.patch;
+        h.body = r.body;
+        h.a = r.a;
+        h.b = r.b;
+        h.c = r.c;
+        h.wa = r.wa;
+        h.wb = r.wb;
+        h.wc = r.wc;
+        h.nx = r.nx;
+        h.ny = r.ny;
+        h.nz = r.nz;
+        memcpy(&low, &h, sizeof(TawamiHold));
+        w.reach = 1.0;
+        var there = 0;
+        if (move == 1) { there = _tawami_lie_now(w, &low); }
+        _tawami_follow(w, place, &h, &low, there);
+        r.wa = h.wa;
+        r.wb = h.wb;
+        r.wc = h.wc;
+        r.nx = h.nx;
+        r.ny = h.ny;
+        r.nz = h.nz;
+        r.gap = h.gap;
+        return 0;
+    }
+    var o: TawamiClose;
+    memset(&o, 0, sizeof(TawamiClose));
+    o.kind = r.sort;
+    o.a = r.a;
+    o.b = r.b;
+    o.c = r.c;
+    o.d = r.d;
+    o.thick = _tawami_room_of(w, &o);
+    _tawami_look_at(&o, place);
+    var same: f64 = o.nx * r.nx + o.ny * r.ny + o.nz * r.nz;
+    if (same < 0.0) {                                # which side the first one is on is what it was
+        o.nx = -o.nx;
+        o.ny = -o.ny;
+        o.nz = -o.nz;
+    }
+    var off: f64 = _tawami_more(f64_abs(o.wa - r.wa), _tawami_more(f64_abs(o.wb - r.wb), f64_abs(o.wc - r.wc)));
+    if (off < 0.1 && move == 1) {
+        r.wa = o.wa;
+        r.wb = o.wb;
+        r.wc = o.wc;
+        r.wd = o.wd;
+    }
+    if (f64_abs(same) > 0.9) {
+        r.nx = o.nx;
+        r.ny = o.ny;
+        r.nz = o.nz;
+    }
+    _tawami_prop_place(r, place, &n);
+    r.gap = n[0] * r.nx + n[1] * r.ny + n[2] * r.nz - o.thick;
+    return 0;
+}
+
+# Looks where a prop is now, which way is out, and how far it is. move = 1: it goes to the lowest or nearest place of
+# its patch or pair, if that is close by.
+#
+# What lies on the very surface of a body, without a thickness, has no direction out of it but rounding. Then the one it
+# had is the better one.
+fn _tawami_prop_look(w: *TawamiWorld, r: *TawamiProp, move): i64 {
+    var p: f64[3];
+    p[0] = r.nx;
+    p[1] = r.ny;
+    p[2] = r.nz;
+    _tawami_prop_gauge(w, r, move);
+    if (r.body >= 0 && (p[0] != 0.0 || p[1] != 0.0 || p[2] != 0.0)) {
+        var keep: *f64 = _tawami_row(_tawami_was(w), r.a);
+        if (f64_abs(r.gap + keep[3]) < 0.0000001) {
+            r.nx = p[0];
+            r.ny = p[1];
+            r.nz = p[2];
+        }
+    }
+    _tawami_prop_place(r, _tawami_place(w), &p);
+    r.x = p[0];
+    r.y = p[1];
+    r.z = p[2];
+    return 0;
+}
+
+# Makes a prop of a contact between body `body` and point `id`, or of the pair `o`. 0 when memory is refused.
+fn _tawami_prop_point(w: *TawamiWorld, list: *TawamiBuf, body, id): *TawamiProp {
+    var s: *TawamiBody = _tawami_body_at(w, body);
+    var r: *TawamiProp = _tawami_prop_new(list, _TAWAMI_UNDER_POINT, body, s.rub);
+    if (r == 0) { return 0; }
+    r.a = id;
+    r.wa = 1.0;
+    _tawami_prop_look(w, r, 1);
+    return r;
+}
+
+# See _tawami_prop_point.
+fn _tawami_prop_pair(w: *TawamiWorld, list: *TawamiBuf, o: *TawamiClose): *TawamiProp {
+    var r: *TawamiProp = _tawami_prop_new(list, _TAWAMI_UNDER_CLOTH, -1, w.each_rub);
+    if (r == 0) { return 0; }
+    r.sort = o.kind;
+    r.first = o.first;
+    r.second = o.second;
+    r.a = o.a;
+    r.b = o.b;
+    r.c = o.c;
+    r.d = o.d;
+    r.wa = o.wa;
+    r.wb = o.wb;
+    r.wc = o.wc;
+    r.wd = o.wd;
+    r.nx = o.nx;
+    r.ny = o.ny;
+    r.nz = o.nz;
+    _tawami_prop_look(w, r, 1);
+    return r;
+}
+
+# Makes a prop of a hold (src/skin.cyr): the same.
+fn _tawami_prop_hold(w: *TawamiWorld, list: *TawamiBuf, h: *TawamiHold): *TawamiProp {
+    var s: *TawamiBody = _tawami_body_at(w, h.body);
+    var r: *TawamiProp = _tawami_prop_new(list, _TAWAMI_UNDER_PATCH, h.body, s.rub);
+    if (r == 0) { return 0; }
+    r.patch = h.patch;
+    r.a = h.a;
+    r.b = h.b;
+    r.c = h.c;
+    r.wa = h.wa;
+    r.wb = h.wb;
+    r.wc = h.wc;
+    r.nx = h.nx;
+    r.ny = h.ny;
+    r.nz = h.nz;
+    _tawami_prop_look(w, r, 1);
+    return r;
+}
+
+# The force that a contact has learned, or if it never has, that of the last small step, both three f64s, into f: 1
+# when there is one.
+fn _tawami_prop_known(knows: *f64, force: *f64, f: *f64): i64 {
+    for (var k = 0; k < 3; k = k + 1) { f[k] = knows[k]; }
+    if (f[0] == 0.0 && f[1] == 0.0 && f[2] == 0.0) { for (var k = 0; k < 3; k = k + 1) { f[k] = force[k]; } }
+    return f[0] != 0.0 || f[1] != 0.0 || f[2] != 0.0;
+}
+
+# What presses now, with its forces, into the empty list. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_props_begin(w: *TawamiWorld, list: *TawamiBuf): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var f: f64[3];
+    if (tawami_bodies(w) > 0) {
+        if (_tawami_touch_ready(w) == 0) { return 0; }
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+            for (var id = 0; id < tawami_points(w); id = id + 1) {
+                var p: *f64 = _tawami_row(place, id);
+                var t = _tawami_touches_of(w, i) + id;
+                var t0 = t;
+                if (p[3] == 0.0) { continue; }
+                var last = t0 + offsetof(TawamiTouch, force);
+                var there = _tawami_prop_known(t0 + offsetof(TawamiTouch, knows), last, &f);
+                if (there == 0) { continue; }
+                var r: *TawamiProp = _tawami_prop_point(w, list, i, id);
+                if (r == 0) { return 0; }
+                _tawami_prop_learn(r, &f);
+            }
+        }
+        var b: *TawamiBuf = _tawami_holds(w);
+        for (var i = 0; i < b.len; i = i + 1) {
+            var h: *TawamiHold = _tawami_hold_at(w, i);
+            var h0 = h;
+            var there = _tawami_prop_known(h0 + offsetof(TawamiHold, knows), h0 + offsetof(TawamiHold, force), &f);
+            if (there == 0) { continue; }
+            var r: *TawamiProp = _tawami_prop_hold(w, list, h);
+            if (r == 0) { return 0; }
+            _tawami_prop_learn(r, &f);
+        }
+        b.len = 0;                                   # they are made anew in the end
+    }
+    if (w.each == 1) {
+        var b: *TawamiBuf = _tawami_closes(w);
+        for (var i = 0; i < b.len; i = i + 1) {
+            var o: *TawamiClose = _tawami_close_at(w, i);
+            var o0 = o;
+            var there = _tawami_prop_known(o0 + offsetof(TawamiClose, knows), o0 + offsetof(TawamiClose, force), &f);
+            if (there == 0) { continue; }
+            var r: *TawamiProp = _tawami_prop_pair(w, list, o);
+            if (r == 0) { return 0; }
+            _tawami_prop_learn(r, &f);
+        }
+    }
+    return 1;
+}
+
+# How near something has to be to become a prop, in metres. It then does nothing as long as it doesn't touch, but it is
+# there when it does.
+fn _tawami_prop_near(): f64 { return 0.00002; }
+
+# 1 when the lowest place of a patch, `low`, needs no prop: there is one very close by, or one close by while the place
+# isn't in the body, or one that is as low.
+fn _tawami_prop_there(w: *TawamiWorld, list: *TawamiBuf, low: *TawamiHold): i64 {
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        if (r.kind != _TAWAMI_UNDER_PATCH || r.body != low.body || r.patch != low.patch) { continue; }
+        var off: f64 = _tawami_more(f64_abs(r.wa - low.wa), f64_abs(r.wb - low.wb));
+        off = _tawami_more(off, f64_abs(r.wc - low.wc));
+        if (off < 0.003 || (off < 0.1 && low.gap > -0.000000001)) { return 1; }
+        var o: TawamiProp;
+        memcpy(&o, r, sizeof(TawamiProp));
+        _tawami_prop_look(w, &o, 0);
+        if (o.gap < low.gap + 0.000000002) { return 1; }
+    }
+    return 0;
+}
+
+# Adds what has come near since. How many, or -1 when memory is refused.
+fn _tawami_props_look(w: *TawamiWorld, list: *TawamiBuf): i64 {
+    var before = list.len;
+    var place: *TawamiBuf = _tawami_place(w);
+    var near: f64 = _tawami_prop_near();
+    if (tawami_bodies(w) > 0) {
+        _tawami_feel(w);
+        # The points that have a prop already.
+        var many = tawami_bodies(w) * tawami_points(w);
+        var seen = fl_alloc(many + 8);
+        if (seen == 0) { return -1; }
+        memset(seen, 0, many);
+        for (var i = 0; i < before; i = i + 1) {
+            var r: *TawamiProp = _tawami_prop_at(list, i);
+            if (r.kind == _TAWAMI_UNDER_POINT) { store8(seen + r.body * tawami_points(w) + r.a, 1); }
+        }
+        var fine = 1;
+        for (var i = 0; i < many && fine == 1; i = i + 1) {
+            var id = i % tawami_points(w);
+            var body = i / tawami_points(w);
+            var p: *f64 = _tawami_row(place, id);
+            var q: *f64 = _tawami_row(_tawami_was(w), id);
+            var f: *f64 = _tawami_felt(w, body, id);
+            if (load8(seen + i) == 0 && p[3] > 0.0 && f[3] - q[3] < near) {
+                fine = _tawami_prop_point(w, list, body, id) != 0;
+            }
+        }
+        fl_free(seen);
+        if (fine == 0 || _tawami_pair_up(w, place, near) == 0) { return -1; }
+        var b: *TawamiBuf = _tawami_pairs(w);
+        var e: *TawamiPair = _tawami_as_pairs(b.ptr);
+        for (var left = b.len; left > 0; left = left - 1) {
+            var low: TawamiHold;
+            memset(&low, 0, sizeof(TawamiHold));
+            low.patch = e.patch;
+            low.body = e.body;
+            low.a = e.a;
+            low.b = e.b;
+            low.c = e.c;
+            if (_tawami_lie_in(w, place, &low, near) == 1 && low.gap < near && _tawami_light(w, &low) > 0.0) {
+                if (_tawami_prop_there(w, list, &low) == 0 && _tawami_prop_hold(w, list, &low) == 0) { return -1; }
+            }
+            e = e + 1;
+        }
+    }
+    if (w.each == 1) {
+        if (_tawami_search(w, place, near) == 0) { return -1; }
+        for (var i = 0; i < before; i = i + 1) {
+            var r: *TawamiProp = _tawami_prop_at(list, i);
+            if (r.kind != _TAWAMI_UNDER_CLOTH) { continue; }
+            var o: *TawamiClose = _tawami_close_of(_tawami_closes(w), r.sort, r.first, r.second);
+            if (o != 0) { o.awake = 1; }             # it is a prop already
+        }
+        var b: *TawamiBuf = _tawami_closes(w);
+        for (var i = 0; i < b.len; i = i + 1) {
+            var o: *TawamiClose = _tawami_close_at(w, i);
+            if (o.awake == 1 || o.inner == 0 || o.dist >= o.thick + near || !(_tawami_lights(w, o) > 0.0)) { continue; }
+            if (_tawami_prop_pair(w, list, o) == 0) { return -1; }
+        }
+    }
+    return list.len - before;
+}
+
+# How many props from number `first` on are nearer than they may be.
+fn _tawami_props_pressed(list: *TawamiBuf, first): i64 {
+    var many = 0;
+    for (var i = first; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        many = many + (r.gap < 0.0);
+    }
+    return many;
+}
+
+# The props from number `first` on were found where a step would end. The points are back where it starts: each looks
+# from there which way is out of its body, and how far it still has to go.
+fn _tawami_props_back(w: *TawamiWorld, list: *TawamiBuf, first): i64 {
+    for (var i = first; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        r.soon = r.gap < 0.0;
+        if (r.body >= 0) {
+            var p: f64[3];
+            var n: f64[3];
+            _tawami_prop_place(r, _tawami_place(w), &p);
+            _tawami_gap(_tawami_body_at(w, r.body), &p, &n);
+            r.nx = n[0];
+            r.ny = n[1];
+            r.nz = n[2];
+        }
+        _tawami_prop_look(w, r, 0);
+    }
+    return 0;
+}
+
+# ── what they do ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds what the props do to the points to the forces in the row `load`.
+fn _tawami_props_push(w: *TawamiWorld, list: *TawamiBuf, press: f64): i64 {
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var ids: *i64 = _tawami_prop_points(r);
+        var parts: *f64 = _tawami_prop_parts(r);
+        var f: f64[3];
+        _tawami_prop_force(r, _tawami_place(w), press, &f);
+        for (var k = 0; k < _tawami_prop_many(r); k = k + 1) {
+            _tawami_add(_tawami_row(_tawami_load(w), ids[k]), &f, parts[k]);
+        }
+    }
+    return 0;
+}
+
+# A step has been tried from the row `was` to where the points are now. How many props would push there, or hold what
+# slid before, that it wasn't planned with. From now on it counts on them.
+fn _tawami_props_soon(w: *TawamiWorld, list: *TawamiBuf, press: f64): i64 {
+    var new = 0;
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var pull: f64[4];
+        var old: f64[4];
+        var side: f64 = _tawami_prop_asks(r, _tawami_place(w), press, &pull);
+        var before: f64 = _tawami_prop_asks(r, _tawami_was(w), press, &old);
+        var soon = r.soon;
+        if (pull[3] > 0.0 && !(old[3] > 0.0)) { soon = soon | 1; }
+        # Sliding ends when less is asked than it can hold, or something in the other direction.
+        var same: f64 = pull[0] * old[0] + pull[1] * old[1] + pull[2] * old[2];
+        if (before > r.most && r.most > 0.0 && (side <= r.most || same < 0.0)) { soon = soon | 2; }
+        new = new + (soon != r.soon);
+        r.soon = soon;
+    }
+    return new;
+}
+
+# The next step is planned with what is.
+fn _tawami_props_now(list: *TawamiBuf): i64 {
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        r.soon = 0;
+    }
+    return 0;
+}
+
+# Drops the props that do nothing and won't soon: those that are far from touching, and of a thread or a face those that
+# aren't its lowest place. They know nothing, so if they are needed again, nothing is lost.
+fn _tawami_props_drop(list: *TawamiBuf): i64 {
+    var kept = 0;
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var need = r.push > 0.0 || r.gap < 2.0 * _tawami_prop_near();
+        if (need == 1 && !(r.push > 0.0) && r.kind == _TAWAMI_UNDER_PATCH) {
+            for (var k = 0; k < list.len && need == 1; k = k + 1) {
+                if (k >= kept && k <= i) { continue; }       # gone, or it itself
+                var o: *TawamiProp = _tawami_prop_at(list, k);
+                if (o.kind != r.kind || o.body != r.body || o.patch != r.patch) { continue; }
+                if (o.gap < r.gap) { need = 0; }
+            }
+        }
+        if (need == 0) { continue; }
+        if (kept < i) { memcpy(_tawami_prop_at(list, kept), r, sizeof(TawamiProp)); }
+        kept = kept + 1;
+    }
+    list.len = kept;
+    return 0;
+}
+
+# Every prop learns the force it has now, and looks where it is. How far the worst one that pushes is off its distance,
+# in metres.
+fn _tawami_props_learn(w: *TawamiWorld, list: *TawamiBuf, press: f64): f64 {
+    var worst: f64 = 0.0;
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        var f: f64[3];
+        var slid = _tawami_prop_force(r, _tawami_place(w), press, &f);
+        _tawami_prop_look(w, r, slid);
+        # What begins to slide goes on with less. When that has come to a balance it stands still, and sticks again.
+        r.loose = slid == 1 && r.loose == 0 && r.push > 0.0;
+        _tawami_prop_learn(r, &f);
+        # Two props in the same place, one of a point and one of a thread, may be at odds by less than a nanometre, and
+        # would hand their load to and fro for ever.
+        if (r.push > 0.0 && f64_abs(r.gap) < 0.000000001) { r.gap = 0.0; }
+        if (r.push > 0.0 || r.gap < 0.0) { worst = _tawami_more(worst, f64_abs(r.gap)); }
+    }
+    _tawami_props_drop(list);
+    return worst;
+}
+
+# How much of the way from the row `was` to where the points are now they may go, so that nothing passes through
+# anything and no point gets deeper into a body than a tenth of a millimetre: from 0.0 to 1.0, or -1.0 when memory is
+# refused.
+fn _tawami_props_room(w: *TawamiWorld): f64 {
+    var part: f64 = 1.0;
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        for (var id = 0; id < tawami_points(w); id = id + 1) {
+            var p: *f64 = _tawami_row(place, id);
+            var q: *f64 = _tawami_row(was, id);
+            var n: f64[3];
+            if (p[3] == 0.0) { continue; }
+            var gap: f64 = _tawami_more(_tawami_gap(_tawami_body_at(w, i), q, &n) - q[3], 0.0) + 0.0001;
+            var into: f64 = -((p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1] + (p[2] - q[2]) * n[2]);
+            if (into > gap && gap < part * into) { part = gap / into; }
+        }
+    }
+    if (w.each == 0) { return part; }
+    var starts: *TawamiBuf = _tawami_starts(w);
+    if (_tawami_buf_room(starts, tawami_points(w), _TAWAMI_ROW) == 0) { return -1.0; }
+    memcpy(starts.ptr, was.ptr, tawami_points(w) * _TAWAMI_ROW);
+    starts.len = tawami_points(w);
+    w.horizon = 0.0;
+    var most: f64 = _tawami_gather(w);
+    if (most < 0.0) { return -1.0; }
+    var list: *TawamiBuf = _tawami_awake(w);
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
+        var least: f64 = _tawami_apart_at_least(r);
+        if (!(r.dist > 0.0) || r.dist - 2.0 * most >= least) { continue; }
+        var ids: i64[4];
+        var ones = _tawami_sides_of(r, &ids);
+        var n: f64[3];
+        n[0] = r.nx;
+        n[1] = r.ny;
+        n[2] = r.nz;
+        for (var x = 0; x < ones; x = x + 1) {
+            for (var y = ones; y < 4; y = y + 1) {
+                var from: f64 = _tawami_how_far(starts, ids[x], &n) - _tawami_how_far(starts, ids[y], &n);
+                var to: f64 = _tawami_how_far(place, ids[x], &n) - _tawami_how_far(place, ids[y], &n);
+                if (to < least && (from - least) < part * (from - to)) {
+                    part = _tawami_more(from - least, 0.0) / (from - to);
+                }
+            }
+        }
+    }
+    return part;
+}
+
+# In the end: what the props know becomes what the contacts of the world know. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_props_end(w: *TawamiWorld, list: *TawamiBuf): i64 {
+    if (tawami_bodies(w) > 0) {
+        var b: *TawamiBuf = _tawami_touches(w);
+        if (b.len > 0) { memset(b.ptr, 0, b.len * sizeof(TawamiTouch)); }
+    }
+    if (w.each == 1) {
+        if (_tawami_search(w, _tawami_place(w), 0.002) == 0) { return 0; }
+        var b: *TawamiBuf = _tawami_closes(w);
+        for (var i = 0; i < b.len; i = i + 1) {
+            var o: *TawamiClose = _tawami_close_at(w, i);
+            var o0 = o;
+            memset(o0 + offsetof(TawamiClose, knows), 0, 80);    # what it knows, its force, its slip
+        }
+    }
+    for (var i = 0; i < list.len; i = i + 1) {
+        var r: *TawamiProp = _tawami_prop_at(list, i);
+        if (!(r.push > 0.0)) { continue; }
+        var x: f64 = r.fx + r.push * r.nx;
+        var y: f64 = r.fy + r.push * r.ny;
+        var z: f64 = r.fz + r.push * r.nz;
+        var to = 0;                                  # where the six numbers go: knows and force
+        if (r.kind == _TAWAMI_UNDER_POINT) {
+            to = _tawami_touches_of(w, r.body) + r.a;
+        } elif (r.kind == _TAWAMI_UNDER_PATCH) {
+            var h: *TawamiHold = _tawami_as_holds(_tawami_buf_add(_tawami_holds(w), 1, sizeof(TawamiHold)));
+            if (h == 0) { return 0; }
+            h.patch = r.patch;
+            h.body = r.body;
+            h.next = -1;
+            h.a = r.a;
+            h.b = r.b;
+            h.c = r.c;
+            h.wa = r.wa;
+            h.wb = r.wb;
+            h.wc = r.wc;
+            h.nx = r.nx;
+            h.ny = r.ny;
+            h.nz = r.nz;
+            var h0 = h;
+            to = h0 + offsetof(TawamiHold, knows);
+        } else {
+            var o: *TawamiClose = _tawami_close_of(_tawami_closes(w), r.sort, r.first, r.second);
+            if (o == 0) { continue; }
+            o.wa = r.wa;
+            o.wb = r.wb;
+            o.wc = r.wc;
+            o.wd = r.wd;
+            o.awake = 1;                             # so that tawami_unrest counts it
+            var o0 = o;
+            to = o0 + offsetof(TawamiClose, knows);
+        }
+        var out: *f64 = _tawami_f64s(to);
+        out[0] = x;
+        out[1] = y;
+        out[2] = z;
+        out[3] = x;
+        out[4] = y;
+        out[5] = z;
+    }
+    return 1;
+}
