@@ -145,9 +145,14 @@ fn _tawami_blow(w: *TawamiWorld, height: f64, out: *TawamiFour): i64 {
     return 0;
 }
 
-# 1 when patch `i` feels the air by itself: a face, or a thread that is no side of one.
-#inline
-fn _tawami_airy(e: *TawamiPatch, owns, i): i64 { return e.c >= 0 || load64(owns + 8 * i) != 0; }
+# 1 when patch `i` feels the air by itself: a face, or a thread that is no side of one. Those of a solid don't: they
+# are no plates with air on both sides.
+fn _tawami_airy(w: *TawamiWorld, e: *TawamiPatch, owns, i): i64 {
+    var a: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.a);
+    var b: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.b);
+    if (a.w < 0.0 && b.w < 0.0) { return 0; }
+    return e.c >= 0 || load64(owns + 8 * i) != 0;
+}
 
 # Notes for each point which patches it belongs to that feel the air, times 4, and as which of their points; and for
 # each of these patches the mass it carries: a share of each of its points, as many as there are such patches at it.
@@ -171,7 +176,7 @@ fn _tawami_air_ready(w: *TawamiWorld): i64 {
     for (var turn = 0; turn < 2; turn = turn + 1) {
         var e: *TawamiPatch = _tawami_as_patches(b.ptr);
         for (var i = 0; i < many; i = i + 1) {
-            if (_tawami_airy(e, owns.ptr, i) == 1) {
+            if (_tawami_airy(w, e, owns.ptr, i) == 1) {
                 var ids: i64[3];
                 ids[0] = e.a;
                 ids[1] = e.b;
@@ -197,7 +202,7 @@ fn _tawami_air_ready(w: *TawamiWorld): i64 {
     var e: *TawamiPatch = _tawami_as_patches(b.ptr);
     var d: *TawamiDraft = _tawami_as_drafts(drafts.ptr);
     for (var i = 0; i < many; i = i + 1) {
-        d.airy = _tawami_airy(e, owns.ptr, i);
+        d.airy = _tawami_airy(w, e, owns.ptr, i);
         if (d.airy == 1) {
             d.wa = _tawami_part_of_mass(w, e.a);
             d.wb = _tawami_part_of_mass(w, e.b);

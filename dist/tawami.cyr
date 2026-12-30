@@ -167,14 +167,16 @@ fn _tawami_fours(p): *TawamiFour { return p; }
 # - skin: how the air rubs along either side of a face, and around a rope: 0.001 to 0.01, or 0.
 struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64; skin: f64; }
 
-# Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the list
-# each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how many
-# contacts.
-struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; }
+# Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the
+# list each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how
+# many contacts, with those of riders. riding: these, which are done one after the other: there and back
+# (src/ride.cyr).
+struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; riding: TawamiBuf; }
 
 # What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
 # - place: x, y, z, and one over its mass, or 0 while it is held fast;
-# - was: where it was before the small step that is going on, and how far it keeps away from bodies;
+# - was: where it was before the small step that is going on, and how far it keeps away from bodies. That is far below
+#   0 for a point of a lattice that can't touch anything (src/coat.cyr);
 # - speed: in m/s, and its mass;
 # - load: a scratch row for forces. While a small step goes on it has how far a point has come in it (x), and whether
 #   that belongs to something that touches (w).
@@ -183,13 +185,22 @@ struct TawamiWorld {
     bends: TawamiBuf; twists: TawamiBuf;
     cloths: TawamiBuf;                               # src/cloth.cyr
     solids: TawamiBuf; cubes: TawamiBuf; spots: TawamiBuf;                      # src/solid.cyr
+    # src/ride.cyr. riders: the corners of solids that ride in their cubes; rides: for each point the number of the
+    # rider that it is, and 1 more, or 0. It ends with the last rider. ride_touches: what each body does to each rider,
+    # body by body, for ride_wide riders.
+    riders: TawamiBuf; rides: TawamiBuf; ride_touches: TawamiBuf; ride_wide;
+    # src/coat.cyr. rims: for each corner of a coat how many others a side joins it to, and then which; rim_of: for
+    # each point where that begins, or 0.
+    rims: TawamiBuf; rim_of: TawamiBuf;
+    kins: TawamiBuf;                                 # src/search.cyr: where each patch lies in its solid, in 3 words
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
     # src/dips.cyr. nexts: how far each point is from each body at the end of the small step. sunk: the pairs that have
-    # dipped in; moved: for each point the last turn in which it was put right, and dip_turns: which turn that is. dips,
-    # dip_stops: how often something was put right, and how often it had to stop on its way.
-    nexts: TawamiBuf; sunk: TawamiBuf; moved: TawamiBuf; dip_turns; dips; dip_stops;
+    # dipped in; moved: for each point the last turn in which it was put right, and dip_turns: which turn that is.
+    # dips, dip_stops: how often something was put right, and how often it had to stop on its way. nudged: the turn in
+    # which solids have been moved apart without a force in this small step, or 0.
+    nexts: TawamiBuf; sunk: TawamiBuf; moved: TawamiBuf; dip_turns; dips; dip_stops; nudged;
     reach: f64;                                      # how far a point may go before the next search
     # src/close.cyr. each: 1 when threads and faces touch each other, and how they rub. closes: the pairs; awake: the
     # numbers of those that are near; starts: where every point was at the beginning of the small step; woven: where
@@ -234,6 +245,7 @@ struct TawamiWorld {
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
     crew; notes;                                     # src/crew.cyr: the threads, and what each task has to say
     teach: f64; keep: f64;                           # what the small step going on teaches, and what drag leaves
+    teach_cubes: f64; keep_cubes: f64;               # what it teaches cubes, and what is left of that for solids
     pressing;                                        # how many contacts press, in the pass over them that is going on
     quick: f64;                                      # how far a point has come in the small step going on, at most
     ahead;                                           # which jobs have been done with the one before (src/step.cyr)
@@ -415,6 +427,12 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_solids(w));
     _tawami_buf_drop(_tawami_cubes(w));
     _tawami_buf_drop(_tawami_spots(w));
+    _tawami_buf_drop(_tawami_riders(w));
+    _tawami_buf_drop(_tawami_rides(w));
+    _tawami_buf_drop(_tawami_ride_touches(w));
+    _tawami_buf_drop(_tawami_rims(w));
+    _tawami_buf_drop(_tawami_kins(w));
+    _tawami_buf_drop(_tawami_rim_of(w));
     _tawami_buf_drop(_tawami_bodies(w));
     _tawami_buf_drop(_tawami_touches(w));
     _tawami_buf_drop(_tawami_patches(w));
@@ -553,11 +571,13 @@ fn _tawami_weave(w: *TawamiWorld, id, first, x: f64, y: f64): i64 {
     return 0;
 }
 
-# 1 when the world is well and has a point `id`; else 0, and the error is noted.
+# 1 when the world is well and has a point `id` that somebody may do something to; else 0, and the error is noted. A
+# rider isn't one: it goes where its cube goes.
 #must_use
 fn _tawami_has(w: *TawamiWorld, id): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return 0; }
     if (id < 0 || id >= tawami_points(w)) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
+    if (_tawami_rides_as(w, id) != 0) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
     _tawami_wake_point(w, id);                       # whoever asks here is going to do something to it
     return 1;
 }
@@ -10525,7 +10545,8 @@ fn _tawami_stirred_all_fours(from, desk): i64 {
     return left;
 }
 
-# _tawami_rush_most, for the speeds. desk: the largest square that is found, and the mean; then `to`.
+# _tawami_rush_most, for the speeds. desk: the largest square that is found, and the mean; then `to`. At the end 0, and
+# behind the others the row of `was`.
 fn _tawami_rush_fours(from, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -10535,13 +10556,16 @@ fn _tawami_rush_fours(from, desk): i64 {
     }
     #endif
     asm {
-        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x40;0x77;0x72;0xC5;
-        0xFD;0x10;0x06;0xC5;0xFD;0x5C;0x42;0x20;0xC5;0xFD;0x10;0x4E;0x20;0xC5;0xF5;0x5C;0x4A;0x20;0xC5;0xFD;0x10;0x56;
-        0x40;0xC5;0xED;0x5C;0x52;0x20;0xC5;0xFD;0x10;0x5E;0x60;0xC5;0xE5;0x5C;0x5A;0x20;0xC5;0xFD;0x14;0xE1;0xC5;0xED;
-        0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;
-        0xC4;0xE3;0x5D;0x06;0xCD;0x31;0xC5;0xFD;0x10;0x1A;0xC5;0xED;0x59;0xD2;0xC5;0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;
-        0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;0xC5;0xE5;0x5F;0xC0;0xC5;0xFD;0x11;0x02;0x48;0x81;0xC6;0x80;0x00;0x00;
-        0x00;0xEB;0x81;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x60;0x0F;0x87;0xAC;
+        0x00;0x00;0x00;0x4C;0x8B;0x42;0x68;0xC5;0xFD;0x10;0x06;0xC5;0xFD;0x5C;0x42;0x20;0xC5;0xFD;0x10;0x4E;0x20;0xC5;
+        0xF5;0x5C;0x4A;0x20;0xC5;0xFD;0x10;0x56;0x40;0xC5;0xED;0x5C;0x52;0x20;0xC5;0xFD;0x10;0x5E;0x60;0xC5;0xE5;0x5C;
+        0x5A;0x20;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x5D;0x06;
+        0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;0x31;0xC5;0xFD;0x10;0x1A;0xC5;0xED;0x59;0xD2;
+        0xC5;0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;0xC4;0xA1;0x7D;0x10;0x0C;0x06;
+        0xC4;0xA1;0x7D;0x10;0x54;0x06;0x20;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x40;0xC4;0xA1;0x7D;0x10;0x6C;0x06;0x60;0xC5;
+        0xF5;0x15;0xCA;0xC5;0xDD;0x15;0xD5;0xC4;0xE3;0x75;0x06;0xCA;0x31;0xC5;0xF5;0xC2;0x4A;0x40;0x1D;0xC5;0xFD;0x54;
+        0xC1;0xC5;0xE5;0x5F;0xC0;0xC5;0xFD;0x11;0x02;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0x43;0xFF;0xFF;0xFF;0xC5;
+        0xF8;0x77;0x48;0x89;0x75;0xE8;
     }
     #ifdef CYRIUS_TARGET_WIN
     asm {
@@ -10552,7 +10576,8 @@ fn _tawami_rush_fours(from, desk): i64 {
     return left;
 }
 
-# _tawami_stirred_most. desk: the largest square, and the mean; then `to` and the row of `starts`.
+# _tawami_stirred_most. desk: the largest square, and the mean; then `to` and the row of `starts`. At the end 0, and
+# behind the others the row of `was`.
 fn _tawami_stirred_most_fours(from, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -10562,15 +10587,18 @@ fn _tawami_stirred_most_fours(from, desk): i64 {
     }
     #endif
     asm {
-        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x40;0x0F;0x87;0xA4;
-        0x00;0x00;0x00;0x4C;0x8B;0x42;0x48;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;0x10;0x0C;0x06;0xC5;0xFD;0x5C;0xC1;0xC5;
-        0xFD;0x5C;0x42;0x20;0xC5;0xFD;0x10;0x4E;0x20;0xC4;0xA1;0x7D;0x10;0x54;0x06;0x20;0xC5;0xF5;0x5C;0xCA;0xC5;0xF5;
-        0x5C;0x4A;0x20;0xC5;0xFD;0x10;0x56;0x40;0xC4;0xA1;0x7D;0x10;0x5C;0x06;0x40;0xC5;0xED;0x5C;0xD3;0xC5;0xED;0x5C;
-        0x52;0x20;0xC5;0xFD;0x10;0x5E;0x60;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x60;0xC5;0xE5;0x5C;0xDC;0xC5;0xE5;0x5C;0x5A;
-        0x20;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x5D;0x06;0xD5;
-        0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;0x31;0xC5;0xFD;0x10;0x1A;0xC5;0xED;0x59;0xD2;0xC5;
-        0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;0xC5;0xE5;0x5F;0xC0;0xC5;0xFD;0x11;
-        0x02;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0x4B;0xFF;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x60;0x0F;0x87;0xDB;
+        0x00;0x00;0x00;0x4C;0x8B;0x42;0x68;0x4C;0x8B;0x4A;0x70;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;0x10;0x0C;0x06;0xC5;
+        0xFD;0x5C;0xC1;0xC5;0xFD;0x5C;0x42;0x20;0xC5;0xFD;0x10;0x4E;0x20;0xC4;0xA1;0x7D;0x10;0x54;0x06;0x20;0xC5;0xF5;
+        0x5C;0xCA;0xC5;0xF5;0x5C;0x4A;0x20;0xC5;0xFD;0x10;0x56;0x40;0xC4;0xA1;0x7D;0x10;0x5C;0x06;0x40;0xC5;0xED;0x5C;
+        0xD3;0xC5;0xED;0x5C;0x52;0x20;0xC5;0xFD;0x10;0x5E;0x60;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x60;0xC5;0xE5;0x5C;0xDC;
+        0xC5;0xE5;0x5C;0x5A;0x20;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;
+        0xE3;0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;0x31;0xC5;0xFD;0x10;0x1A;0xC5;
+        0xED;0x59;0xD2;0xC5;0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;0xC4;0xA1;0x7D;
+        0x10;0x0C;0x0E;0xC4;0xA1;0x7D;0x10;0x54;0x0E;0x20;0xC4;0xA1;0x7D;0x10;0x64;0x0E;0x40;0xC4;0xA1;0x7D;0x10;0x6C;
+        0x0E;0x60;0xC5;0xF5;0x15;0xCA;0xC5;0xDD;0x15;0xD5;0xC4;0xE3;0x75;0x06;0xCA;0x31;0xC5;0xF5;0xC2;0x4A;0x40;0x1D;
+        0xC5;0xFD;0x54;0xC1;0xC5;0xE5;0x5F;0xC0;0xC5;0xFD;0x11;0x02;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0x14;0xFF;
+        0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
     }
     #ifdef CYRIUS_TARGET_WIN
     asm {
@@ -10582,6 +10610,7 @@ fn _tawami_stirred_most_fours(from, desk): i64 {
 }
 
 # _tawami_surprise. desk: the largest square, and a small step; then `to` and the rows of `starts` and of the speeds.
+# At the end 0, and behind the others the row of `was`.
 fn _tawami_surprise_fours(from, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -10591,18 +10620,20 @@ fn _tawami_surprise_fours(from, desk): i64 {
     }
     #endif
     asm {
-        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x40;0x0F;0x87;0xD3;
-        0x00;0x00;0x00;0x4C;0x8B;0x42;0x48;0x4C;0x8B;0x4A;0x50;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;0x10;0x0C;0x06;0xC5;
-        0xFD;0x5C;0xC1;0xC4;0xA1;0x7D;0x10;0x0C;0x0E;0xC5;0xF5;0x59;0x4A;0x20;0xC5;0xFD;0x5C;0xC1;0xC5;0xFD;0x10;0x4E;
-        0x20;0xC4;0xA1;0x7D;0x10;0x54;0x06;0x20;0xC5;0xF5;0x5C;0xCA;0xC4;0xA1;0x7D;0x10;0x54;0x0E;0x20;0xC5;0xED;0x59;
-        0x52;0x20;0xC5;0xF5;0x5C;0xCA;0xC5;0xFD;0x10;0x56;0x40;0xC4;0xA1;0x7D;0x10;0x5C;0x06;0x40;0xC5;0xED;0x5C;0xD3;
-        0xC4;0xA1;0x7D;0x10;0x5C;0x0E;0x40;0xC5;0xE5;0x59;0x5A;0x20;0xC5;0xED;0x5C;0xD3;0xC5;0xFD;0x10;0x5E;0x60;0xC4;
-        0xA1;0x7D;0x10;0x64;0x06;0x60;0xC5;0xE5;0x5C;0xDC;0xC4;0xA1;0x7D;0x10;0x64;0x0E;0x60;0xC5;0xDD;0x59;0x62;0x20;
-        0xC5;0xE5;0x5C;0xDC;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;
-        0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;0x31;0xC5;0xFD;0x10;0x1A;0xC5;0xED;
-        0x59;0xD2;0xC5;0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;0xC5;0xE5;0x5F;0xC0;
-        0xC5;0xFD;0x11;0x02;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0x1C;0xFF;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;
-        0xE8;
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x60;0x0F;0x87;0x0A;
+        0x01;0x00;0x00;0x4C;0x8B;0x42;0x68;0x4C;0x8B;0x4A;0x70;0x4C;0x8B;0x52;0x78;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;
+        0x10;0x0C;0x06;0xC5;0xFD;0x5C;0xC1;0xC4;0xA1;0x7D;0x10;0x0C;0x0E;0xC5;0xF5;0x59;0x4A;0x20;0xC5;0xFD;0x5C;0xC1;
+        0xC5;0xFD;0x10;0x4E;0x20;0xC4;0xA1;0x7D;0x10;0x54;0x06;0x20;0xC5;0xF5;0x5C;0xCA;0xC4;0xA1;0x7D;0x10;0x54;0x0E;
+        0x20;0xC5;0xED;0x59;0x52;0x20;0xC5;0xF5;0x5C;0xCA;0xC5;0xFD;0x10;0x56;0x40;0xC4;0xA1;0x7D;0x10;0x5C;0x06;0x40;
+        0xC5;0xED;0x5C;0xD3;0xC4;0xA1;0x7D;0x10;0x5C;0x0E;0x40;0xC5;0xE5;0x59;0x5A;0x20;0xC5;0xED;0x5C;0xD3;0xC5;0xFD;
+        0x10;0x5E;0x60;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x60;0xC5;0xE5;0x5C;0xDC;0xC4;0xA1;0x7D;0x10;0x64;0x0E;0x60;0xC5;
+        0xDD;0x59;0x62;0x20;0xC5;0xE5;0x5C;0xDC;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;
+        0x15;0xCB;0xC4;0xE3;0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;0x31;0xC5;0xFD;
+        0x10;0x1A;0xC5;0xED;0x59;0xD2;0xC5;0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;
+        0xC4;0xA1;0x7D;0x10;0x0C;0x16;0xC4;0xA1;0x7D;0x10;0x54;0x16;0x20;0xC4;0xA1;0x7D;0x10;0x64;0x16;0x40;0xC4;0xA1;
+        0x7D;0x10;0x6C;0x16;0x60;0xC5;0xF5;0x15;0xCA;0xC5;0xDD;0x15;0xD5;0xC4;0xE3;0x75;0x06;0xCA;0x31;0xC5;0xF5;0xC2;
+        0x4A;0x40;0x1D;0xC5;0xFD;0x54;0xC1;0xC5;0xE5;0x5F;0xC0;0xC5;0xFD;0x11;0x02;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;
+        0xE9;0xE5;0xFE;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
     }
     #ifdef CYRIUS_TARGET_WIN
     asm {
@@ -10613,37 +10644,41 @@ fn _tawami_surprise_fours(from, desk): i64 {
     return left;
 }
 
-# _tawami_come. desk: how far they have come at most, and in this small step; -0; then `to` and the rows of `marks`,
-# `was` and `load`.
+# _tawami_come. desk: how far they have come at most, and in this small step; -0 and 0; then `to` and the rows of
+# `marks`, `was` and `load`.
 fn _tawami_come_fours(from, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
     #ifdef CYRIUS_TARGET_WIN
     asm {
-        0x56;0x57;0x48;0x8B;0x55;0xF0;0xC5;0xF8;0x11;0xB2;0x80;0x00;0x00;0x00;
+        0x56;0x57;0x48;0x8B;0x55;0xF0;0xC5;0xF8;0x11;0xB2;0xA0;0x00;0x00;0x00;0xC5;0xF8;0x11;0xBA;0xB0;0x00;0x00;0x00;
     }
     #endif
     asm {
-        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x42;0x60;0x0F;0x87;0x40;
-        0x01;0x00;0x00;0x4C;0x8B;0x42;0x68;0x4C;0x8B;0x4A;0x70;0x4C;0x8B;0x52;0x78;0xC5;0xFD;0x10;0x02;0xC5;0xFD;0x10;
-        0x0E;0xC4;0xA1;0x7D;0x10;0x14;0x06;0xC5;0xF5;0x5C;0xCA;0xC5;0xFD;0x10;0x56;0x20;0xC4;0xA1;0x7D;0x10;0x5C;0x06;
-        0x20;0xC5;0xED;0x5C;0xD3;0xC5;0xFD;0x10;0x5E;0x40;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x40;0xC5;0xE5;0x5C;0xDC;0xC5;
-        0xFD;0x10;0x66;0x60;0xC4;0xA1;0x7D;0x10;0x6C;0x06;0x60;0xC5;0xDD;0x5C;0xE5;0xC5;0xF5;0x14;0xEA;0xC5;0xE5;0x14;
-        0xF4;0xC5;0xF5;0x15;0xCA;0xC5;0xE5;0x15;0xD4;0xC4;0xE3;0x55;0x06;0xDE;0x20;0xC4;0xE3;0x75;0x06;0xCA;0x20;0xC4;
-        0xE3;0x55;0x06;0xD6;0x31;0xC5;0xFD;0x10;0x62;0x40;0xC5;0xDD;0x55;0xDB;0xC5;0xDD;0x55;0xC9;0xC5;0xDD;0x55;0xD2;
-        0xC5;0xE5;0x58;0xC9;0xC5;0xF5;0x58;0xCA;0xC5;0xFD;0x5F;0xC1;0xC5;0xFD;0x11;0x02;0xC5;0xFD;0x10;0x06;0xC4;0xA1;
-        0x7D;0x10;0x0C;0x0E;0xC5;0xFD;0x5C;0xC1;0xC5;0xFD;0x10;0x4E;0x20;0xC4;0xA1;0x7D;0x10;0x54;0x0E;0x20;0xC5;0xF5;
-        0x5C;0xCA;0xC5;0xFD;0x10;0x56;0x40;0xC4;0xA1;0x7D;0x10;0x5C;0x0E;0x40;0xC5;0xED;0x5C;0xD3;0xC5;0xFD;0x10;0x5E;
-        0x60;0xC4;0xA1;0x7D;0x10;0x6C;0x0E;0x60;0xC5;0xE5;0x5C;0xDD;0xC5;0xFD;0x14;0xE9;0xC5;0xED;0x14;0xF3;0xC5;0xFD;
-        0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x55;0x06;0xD6;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x55;0x06;
-        0xCE;0x31;0xC5;0xDD;0x55;0xD2;0xC5;0xDD;0x55;0xC0;0xC5;0xDD;0x55;0xC9;0xC5;0xED;0x58;0xC0;0xC5;0xFD;0x58;0xC1;
-        0xC5;0xFD;0x10;0x4A;0x20;0xC5;0xF5;0x5F;0xC8;0xC5;0xFD;0x11;0x4A;0x20;0xC4;0xA1;0x79;0x13;0x04;0x16;0xC4;0xA1;
-        0x79;0x17;0x44;0x16;0x20;0xC4;0xE3;0x7D;0x19;0xC0;0x01;0xC4;0xA1;0x79;0x13;0x44;0x16;0x40;0xC4;0xA1;0x79;0x17;
-        0x44;0x16;0x60;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0xAF;0xFE;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x82;0x80;0x00;0x00;0x00;
+        0x0F;0x87;0x80;0x01;0x00;0x00;0x4C;0x8B;0x82;0x88;0x00;0x00;0x00;0x4C;0x8B;0x8A;0x90;0x00;0x00;0x00;0x4C;0x8B;
+        0x92;0x98;0x00;0x00;0x00;0xC4;0xA1;0x7D;0x10;0x04;0x0E;0xC4;0xA1;0x7D;0x10;0x4C;0x0E;0x20;0xC4;0xA1;0x7D;0x10;
+        0x54;0x0E;0x40;0xC4;0xA1;0x7D;0x10;0x5C;0x0E;0x60;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x7D;0x06;
+        0xC1;0x31;0xC5;0xFD;0xC2;0x42;0x60;0x1D;0xC5;0xFD;0x10;0x0A;0xC5;0xFD;0x10;0x16;0xC4;0xA1;0x7D;0x10;0x1C;0x06;
+        0xC5;0xED;0x5C;0xD3;0xC5;0xFD;0x10;0x5E;0x20;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x20;0xC5;0xE5;0x5C;0xDC;0xC5;0xFD;
+        0x10;0x66;0x40;0xC4;0xA1;0x7D;0x10;0x6C;0x06;0x40;0xC5;0xDD;0x5C;0xE5;0xC5;0xFD;0x10;0x6E;0x60;0xC4;0xA1;0x7D;
+        0x10;0x74;0x06;0x60;0xC5;0xD5;0x5C;0xEE;0xC5;0xED;0x14;0xF3;0xC5;0xDD;0x14;0xFD;0xC5;0xED;0x15;0xD3;0xC5;0xDD;
+        0x15;0xDD;0xC4;0xE3;0x4D;0x06;0xE7;0x20;0xC4;0xE3;0x6D;0x06;0xD3;0x20;0xC4;0xE3;0x4D;0x06;0xDF;0x31;0xC5;0xFD;
+        0x10;0x6A;0x40;0xC5;0xD5;0x55;0xE4;0xC5;0xD5;0x55;0xD2;0xC5;0xD5;0x55;0xDB;0xC5;0xDD;0x58;0xD2;0xC5;0xED;0x58;
+        0xD3;0xC5;0xED;0x54;0xD0;0xC5;0xF5;0x5F;0xCA;0xC5;0xFD;0x11;0x0A;0xC5;0xFD;0x10;0x0E;0xC4;0xA1;0x7D;0x10;0x14;
+        0x0E;0xC5;0xF5;0x5C;0xCA;0xC5;0xFD;0x10;0x56;0x20;0xC4;0xA1;0x7D;0x10;0x5C;0x0E;0x20;0xC5;0xED;0x5C;0xD3;0xC5;
+        0xFD;0x10;0x5E;0x40;0xC4;0xA1;0x7D;0x10;0x64;0x0E;0x40;0xC5;0xE5;0x5C;0xDC;0xC5;0xFD;0x10;0x66;0x60;0xC4;0xA1;
+        0x7D;0x10;0x74;0x0E;0x60;0xC5;0xDD;0x5C;0xE6;0xC5;0xF5;0x14;0xF2;0xC5;0xE5;0x14;0xFC;0xC5;0xF5;0x15;0xCA;0xC5;
+        0xE5;0x15;0xD4;0xC4;0xE3;0x4D;0x06;0xDF;0x20;0xC4;0xE3;0x75;0x06;0xCA;0x20;0xC4;0xE3;0x4D;0x06;0xD7;0x31;0xC5;
+        0xD5;0x55;0xDB;0xC5;0xD5;0x55;0xC9;0xC5;0xD5;0x55;0xD2;0xC5;0xE5;0x58;0xC9;0xC5;0xF5;0x58;0xCA;0xC5;0xFD;0x10;
+        0x52;0x20;0xC5;0xF5;0x54;0xC0;0xC5;0xED;0x5F;0xC0;0xC5;0xFD;0x11;0x42;0x20;0xC4;0xA1;0x79;0x13;0x0C;0x16;0xC4;
+        0xA1;0x79;0x17;0x4C;0x16;0x20;0xC4;0xE3;0x7D;0x19;0xC8;0x01;0xC4;0xA1;0x79;0x13;0x44;0x16;0x40;0xC4;0xA1;0x79;
+        0x17;0x44;0x16;0x60;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0x6C;0xFE;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;
+        0xE8;
     }
     #ifdef CYRIUS_TARGET_WIN
     asm {
-        0xC5;0xF8;0x10;0xB2;0x80;0x00;0x00;0x00;0x5F;0x5E;
+        0xC5;0xF8;0x10;0xB2;0xA0;0x00;0x00;0x00;0xC5;0xF8;0x10;0xBA;0xB0;0x00;0x00;0x00;0x5F;0x5E;
     }
     #endif
     #endif
@@ -13034,6 +13069,158 @@ fn _tawami_cube_remember_fours(from, places, desk): i64 {
     return left;
 }
 
+# _tawami_carry for riders, which come one after the other from `from` on. desk: 0; then `to`, and the row that they
+# are carried in.
+fn _tawami_carry_fours(from, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x02;0x00;0x00;0x48;0x3B;0x42;0x20;0x0F;0x87;0x9C;
+        0x04;0x00;0x00;0x4C;0x8B;0x42;0x28;0x48;0x8B;0x46;0x20;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x04;0x00;0xC4;
+        0xE2;0x7D;0x19;0x4E;0x60;0xC5;0xF5;0x59;0xC0;0xC5;0xFD;0x58;0x02;0x48;0x8B;0x86;0xC0;0x00;0x00;0x00;0x48;0xC1;
+        0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x0C;0x00;0xC4;0xE2;0x7D;0x19;0x96;0x00;0x01;0x00;0x00;0xC5;0xED;0x59;0xC9;0xC5;
+        0xF5;0x58;0x0A;0x48;0x8B;0x86;0x60;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x14;0x00;0xC4;0xE2;
+        0x7D;0x19;0x9E;0xA0;0x01;0x00;0x00;0xC5;0xE5;0x59;0xD2;0xC5;0xED;0x58;0x12;0x48;0x8B;0x86;0x00;0x02;0x00;0x00;
+        0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x1C;0x00;0xC4;0xE2;0x7D;0x19;0xA6;0x40;0x02;0x00;0x00;0xC5;0xDD;0x59;
+        0xDB;0xC5;0xE5;0x58;0x1A;0x48;0x8B;0x46;0x28;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;
+        0x19;0x6E;0x68;0xC5;0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xC8;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;
+        0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x08;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;
+        0xCC;0x48;0x8B;0x86;0x68;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;
+        0xAE;0xA8;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x08;0x02;0x00;0x00;0x48;0xC1;
+        0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x48;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;
+        0xE5;0x58;0xDC;0x48;0x8B;0x46;0x30;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0x6E;
+        0x70;0xC5;0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xD0;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;
+        0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x10;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;0xCC;0x48;
+        0x8B;0x86;0x70;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0xB0;
+        0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x10;0x02;0x00;0x00;0x48;0xC1;0xE0;0x05;
+        0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x50;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xE5;0x58;
+        0xDC;0x48;0x8B;0x46;0x38;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0x6E;0x78;0xC5;
+        0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xD8;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;
+        0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x18;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;0xCC;0x48;0x8B;0x86;
+        0x78;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0xB8;0x01;0x00;
+        0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x18;0x02;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;
+        0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x58;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xE5;0x58;0xDC;0x48;
+        0x8B;0x46;0x40;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x80;0x00;0x00;0x00;
+        0xC5;0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xE0;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;
+        0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x20;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;0xCC;0x48;0x8B;
+        0x86;0x80;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0xC0;0x01;
+        0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x20;0x02;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;
+        0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x60;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xE5;0x58;0xDC;
+        0x48;0x8B;0x46;0x48;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x88;0x00;0x00;
+        0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xE8;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;
+        0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x28;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;0xCC;0x48;
+        0x8B;0x86;0x88;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0xC8;
+        0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x28;0x02;0x00;0x00;0x48;0xC1;0xE0;0x05;
+        0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x68;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xE5;0x58;
+        0xDC;0x48;0x8B;0x46;0x50;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x90;0x00;
+        0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xF0;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;
+        0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x30;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;0xCC;
+        0x48;0x8B;0x86;0x90;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;
+        0xD0;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x30;0x02;0x00;0x00;0x48;0xC1;0xE0;
+        0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x70;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xE5;
+        0x58;0xDC;0x48;0x8B;0x46;0x58;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x98;
+        0x00;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xFD;0x58;0xC4;0x48;0x8B;0x86;0xF8;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;
+        0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x38;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xF5;0x58;
+        0xCC;0x48;0x8B;0x86;0x98;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;
+        0xAE;0xD8;0x01;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;0xED;0x58;0xD4;0x48;0x8B;0x86;0x38;0x02;0x00;0x00;0x48;0xC1;
+        0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE2;0x7D;0x19;0xAE;0x78;0x02;0x00;0x00;0xC5;0xD5;0x59;0xE4;0xC5;
+        0xE5;0x58;0xDC;0x48;0x8B;0x06;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x24;0x00;0xC4;0xE3;0x7D;0x0D;0xC4;0x08;
+        0xC4;0xC1;0x7D;0x11;0x04;0x00;0x48;0x8B;0x86;0xA0;0x00;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x04;
+        0x00;0xC4;0xE3;0x75;0x0D;0xC0;0x08;0xC4;0xC1;0x7D;0x11;0x04;0x00;0x48;0x8B;0x86;0x40;0x01;0x00;0x00;0x48;0xC1;
+        0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x04;0x00;0xC4;0xE3;0x6D;0x0D;0xC0;0x08;0xC4;0xC1;0x7D;0x11;0x04;0x00;0x48;0x8B;
+        0x86;0xE0;0x01;0x00;0x00;0x48;0xC1;0xE0;0x05;0xC4;0xC1;0x7D;0x10;0x04;0x00;0xC4;0xE3;0x65;0x0D;0xC0;0x08;0xC4;
+        0xC1;0x7D;0x11;0x04;0x00;0x48;0x81;0xC6;0x80;0x02;0x00;0x00;0xE9;0x53;0xFB;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;
+        0x75;0xE8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
+# _tawami_ride_turn_ones, one contact after the other, each with x, y and z side by side. desk: 0, -0, one over h², 1,
+# and how far one has moved at most; then `to`.
+fn _tawami_ride_turn_fours(from, places, was, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;0x48;0x8B;0x55;0xE0;0xC5;0xF8;0x11;0xB2;0xC0;0x00;0x00;0x00;0xC5;0xF8;0x11;0xBA;0xD0;0x00;0x00;0x00;
+        0xC5;0x78;0x11;0x82;0xE0;0x00;0x00;0x00;0xC5;0x78;0x11;0x8A;0xF0;0x00;0x00;0x00;0xC5;0x78;0x11;0x92;0x00;0x01;
+        0x00;0x00;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x7D;0xF0;0x48;0x8B;0x4D;0xE8;0x48;0x8B;0x55;0xE0;0x48;0x3B;0xB2;0xA0;0x00;0x00;
+        0x00;0x0F;0x83;0x29;0x04;0x00;0x00;0x4C;0x8B;0x06;0x4C;0x8B;0x4E;0x08;0x4C;0x8B;0x56;0x10;0x4D;0x8B;0x18;0x49;
+        0xC1;0xE3;0x05;0xC4;0xA2;0x7D;0x19;0x44;0x1F;0x18;0xC5;0xFD;0xC2;0x0A;0x1E;0xC5;0xFD;0x50;0xC1;0x85;0xC0;0x0F;
+        0x84;0xF6;0x03;0x00;0x00;0x49;0x8B;0x40;0x20;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;
+        0x50;0x60;0xC5;0xED;0x59;0xC9;0xC5;0xF5;0x58;0x0A;0x49;0x8B;0x40;0x28;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;
+        0x07;0xC4;0xC2;0x7D;0x19;0x58;0x68;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;0x40;0x30;0x48;0xC1;0xE0;
+        0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x70;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;
+        0x40;0x38;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x78;0xC5;0xE5;0x59;0xD2;0xC5;
+        0xF5;0x58;0xCA;0x49;0x8B;0x40;0x40;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x80;
+        0x00;0x00;0x00;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;0x40;0x48;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;
+        0x14;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x88;0x00;0x00;0x00;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;0x40;
+        0x50;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x90;0x00;0x00;0x00;0xC5;0xE5;0x59;
+        0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;0x40;0x58;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;
+        0x98;0x98;0x00;0x00;0x00;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0xC4;0xA1;0x7D;0x10;0x14;0x19;0xC4;0xC1;0x7D;
+        0x10;0x1A;0xC4;0xC1;0x7D;0x10;0x61;0x18;0xC5;0xFD;0x10;0x2A;0xC4;0xE3;0x5D;0x0D;0xF5;0x08;0xC4;0xE3;0xFD;0x01;
+        0xFB;0xFF;0xC4;0x63;0xFD;0x01;0xC2;0xFF;0xC4;0xC1;0x45;0x5C;0xF8;0xC5;0xC5;0x5F;0xFD;0xC5;0xC5;0x57;0x7A;0x20;
+        0xC5;0xF5;0x5C;0xCA;0xC5;0xF5;0x59;0xD3;0xC4;0x63;0xFD;0x01;0xC2;0x55;0xC4;0x41;0x6D;0x58;0xC0;0xC4;0xE3;0xFD;
+        0x01;0xD2;0xAA;0xC5;0xBD;0x58;0xD2;0xC4;0xE3;0xFD;0x01;0xD2;0x00;0xC5;0x4D;0x59;0xC3;0xC4;0x43;0xFD;0x01;0xC8;
+        0x55;0xC4;0x41;0x3D;0x58;0xC9;0xC4;0x43;0xFD;0x01;0xC0;0xAA;0xC4;0x41;0x35;0x58;0xC0;0xC4;0x43;0xFD;0x01;0xC0;
+        0x00;0xC5;0x7D;0x10;0x4A;0x40;0xC5;0x35;0x5E;0xC8;0xC5;0xC5;0x5C;0xFA;0xC5;0xB5;0x59;0xFF;0xC5;0xBD;0x58;0xFF;
+        0xC5;0x45;0xC2;0xD5;0x1E;0xC5;0xCD;0xC2;0xED;0x04;0xC5;0xAD;0x56;0xED;0xC5;0xFD;0x50;0xC5;0x85;0xC0;0x0F;0x84;
+        0x6B;0x02;0x00;0x00;0xC5;0xBD;0x59;0xEB;0xC5;0xCD;0x5C;0xED;0xC5;0xED;0x59;0xD3;0xC5;0xF5;0x5C;0xCA;0xC5;0xB5;
+        0x59;0xC9;0xC5;0xD5;0x5C;0xC9;0xC4;0xE2;0x7D;0x19;0x56;0x18;0xC5;0xED;0x59;0xD7;0xC5;0xF5;0x59;0xE9;0xC4;0x63;
+        0xFD;0x01;0xC5;0x55;0xC4;0x41;0x55;0x58;0xC0;0xC4;0xE3;0xFD;0x01;0xED;0xAA;0xC5;0xBD;0x58;0xED;0xC4;0xE3;0xFD;
+        0x01;0xED;0x00;0xC5;0x6D;0x59;0xC2;0xC4;0x41;0x55;0xC2;0xC0;0x1E;0xC5;0xFD;0x51;0xED;0xC5;0xED;0x5E;0xD5;0xC5;
+        0xFD;0x10;0x6A;0x60;0xC4;0xE3;0x55;0x4B;0xD2;0x80;0xC5;0xF5;0x59;0xCA;0xC5;0xC5;0x59;0xD3;0xC5;0xF5;0x58;0xCA;
+        0xC4;0xC1;0x75;0x54;0xCA;0xC5;0xF5;0x5C;0xD6;0xC4;0xC1;0x6D;0x5E;0xD1;0xC4;0xE3;0x75;0x0D;0xCC;0x08;0xC4;0xC1;
+        0x7D;0x11;0x49;0x18;0xC5;0xFD;0x10;0x8A;0x80;0x00;0x00;0x00;0xC5;0xFD;0x10;0x5A;0x20;0xC5;0xE5;0x55;0xDA;0xC4;
+        0xE3;0xFD;0x01;0xE3;0x55;0xC5;0xE5;0x58;0xE4;0xC4;0xE3;0xFD;0x01;0xDB;0xAA;0xC5;0xDD;0x58;0xDB;0xC4;0xE3;0xFD;
+        0x01;0xDB;0x00;0xC5;0xF5;0x5F;0xCB;0xC5;0xFD;0x11;0x8A;0x80;0x00;0x00;0x00;0xC5;0xD5;0x5E;0xC0;0x49;0x8B;0x40;
+        0x20;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x60;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;
+        0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;
+        0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x28;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;
+        0x58;0x68;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;
+        0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x30;0x48;0xC1;0xE0;0x05;0xC5;
+        0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x70;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;
+        0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;
+        0x8B;0x40;0x38;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x78;0xC5;0xFD;0x59;0xDB;
+        0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;
+        0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x40;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;
+        0x7D;0x19;0x98;0x80;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;
+        0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x48;
+        0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x88;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;
+        0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;
+        0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x50;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;
+        0x7D;0x19;0x98;0x90;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;
+        0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x58;
+        0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x98;0x00;0x00;0x00;0xC5;0xFD;0x59;0xC3;
+        0xC4;0xE3;0xFD;0x01;0xD9;0xFF;0xC5;0xFD;0x59;0xC3;0xC5;0xFD;0x59;0xC2;0xC5;0xF5;0x58;0xC0;0xC4;0xE3;0x7D;0x0D;
+        0xC1;0x08;0xC5;0xFD;0x11;0x04;0x07;0x48;0x83;0xC6;0x20;0xE9;0xCA;0xFB;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;
+        0xD8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0xC5;0xF8;0x10;0xB2;0xC0;0x00;0x00;0x00;0xC5;0xF8;0x10;0xBA;0xD0;0x00;0x00;0x00;0xC5;0x78;0x10;0x82;0xE0;0x00;
+        0x00;0x00;0xC5;0x78;0x10;0x8A;0xF0;0x00;0x00;0x00;0xC5;0x78;0x10;0x92;0x00;0x01;0x00;0x00;0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
 # --- plan.cyr ---
 
 # plan.cyr — how springs, bends and twists are cut into strips and seams, so that several threads can work on them
@@ -13678,10 +13865,13 @@ fn _tawami_as_guests(p): *TawamiGuest { return p; }
 fn _tawami_rounds_list(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, list); }
 fn _tawami_rounds_cuts(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, cuts); }
 
-# Frees both lists.
+fn _tawami_rounds_riding(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, riding); }
+
+# Frees the lists.
 fn _tawami_rounds_drop(r: *TawamiRounds): i64 {
     r.many = 0;
     _tawami_buf_drop(_tawami_rounds_list(r));
+    _tawami_buf_drop(_tawami_rounds_riding(r));
     return _tawami_buf_drop(_tawami_rounds_cuts(r));
 }
 
@@ -13737,12 +13927,21 @@ fn _tawami_give_rounds(guests: *TawamiGuest, many, taken: *i64): i64 {
 # stands in for those that are missing, with _TAWAMI_AGAIN added. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_sort_out(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
+    var all = c.count;
+    if (_tawami_ride_apart(w, c, r) == 0) { return 0; }
+    var fine = _tawami_sort_rest(w, c, r);
+    r.count = all;
+    return fine;
+}
+
+# The same for contacts without riders.
+#must_use
+fn _tawami_sort_rest(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
     var list: *TawamiBuf = _tawami_rounds_list(r);
     var cuts: *TawamiBuf = _tawami_rounds_cuts(r);
     var taken: *TawamiBuf = _tawami_takens(w);
     var desk: *TawamiBuf = _tawami_seats(w);
     r.many = 0;
-    r.count = c.count;
     list.len = 0;
     cuts.len = 0;
     if (c.count == 0) { return 1; }
@@ -14765,8 +14964,13 @@ fn tawami_fabric_text(which): cstring {
 struct TawamiShape { places: *f64; corners; faces: *i64; triangles; }
 
 # A solid. first, points: the points of its lattice. cube, cubes, spot, spots: which cubes, and which corners of the
-# shape, are its own. long, high, deep: the sides of its cubes, in metres. volume: of all that is filled.
-struct TawamiSolid { first; points; cube; cubes; spot; spots; long: f64; high: f64; deep: f64; volume: f64; }
+# shape, are its own. corner, corners, rider: which points and which riders are the corners of its coat that are no
+# points of the lattice; patch, patches: its threads and faces (src/coat.cyr). long, high, deep: the sides of its
+# cubes, in metres. volume: of all that is filled. x, y, z: where its lattice begins in the shape.
+struct TawamiSolid {
+    first; points; cube; cubes; spot; spots; corner; corners; rider; patch; patches;
+    long: f64; high: f64; deep: f64; volume: f64; x: f64; y: f64; z: f64;
+}
 
 # A cube of a lattice. In its own measure it goes from -1 to 1 along each side.
 # - a to h: its points. Point number i, from 0, is at 1 in x when i has bit 0, in y with bit 1, and in z with bit 2.
@@ -15125,6 +15329,7 @@ fn _tawami_weigh(l: *TawamiLaying, density: f64): i64 {
 
 # Adds the points, in rows along z, and the cubes. There is room for them.
 fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying, stuff: *TawamiStuff): i64 {
+    var solids: *TawamiBuf = _tawami_solids(w);
     var at = 0;
     for (var x = 0; x <= l.nx; x = x + 1) {
         for (var y = 0; y <= l.ny; y = y + 1) {
@@ -15141,13 +15346,13 @@ fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying, stuff: *TawamiStuff): 
                     r.x = a;
                     r.y = b;
                     r.z = c;
+                    r.w = -f64_from(solids.len + 1);
                 }
                 at = at + 1;
             }
         }
     }
     var cubes: *TawamiBuf = _tawami_cubes(w);
-    var solids: *TawamiBuf = _tawami_solids(w);
     for (var x = 0; x < l.nx; x = x + 1) {
         for (var y = 0; y < l.ny; y = y + 1) {
             for (var z = 0; z < l.nz; z = z + 1) {
@@ -15356,7 +15561,13 @@ fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, stuff: *Tawam
     n.long = l.long;
     n.high = l.high;
     n.deep = l.deep;
+    n.x = l.x;
+    n.y = l.y;
+    n.z = l.z;
     n.volume = 0.125 * volume * l.long * l.high * l.deep;
+    var riders: *TawamiBuf = _tawami_riders(w);
+    n.rider = riders.len;
+    if (_tawami_coat_on(w, n, l, s, solids.len - 1) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
     return first;
 }
 
@@ -15405,6 +15616,8 @@ fn tawami_solid_put(w: *TawamiWorld, solid, at: *f64, side: *f64, up: *f64): i64
             v.z = 0.0;
         }
     }
+    _tawami_carry_solid(w, s, _tawami_place(w));
+    _tawami_carry_solid(w, s, _tawami_speed(w));
     return TAWAMI_ERR_NONE;
 }
 
@@ -16121,7 +16334,7 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
     if (remember == 1) { ones = &_tawami_cube_remember_ones; }
     if (w.fours == 0) { return fncall3(ones, w, from, end); }
     var kernel = &_tawami_cube_hold_fours;
-    if (w.teach > 0.0) { kernel = &_tawami_cube_hold_learn; }
+    if (w.teach_cubes > 0.0) { kernel = &_tawami_cube_hold_learn; }
     var much: f64 = w.small * w.small;
     if (remember == 1) {
         kernel = &_tawami_cube_remember_fours;
@@ -16142,7 +16355,7 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
     x[9] = 0.01;
     x[10] = 0.005;
     x[11] = much;
-    x[12] = w.teach;
+    x[12] = w.teach_cubes;
     _tawami_put_all(desk, 0, &x, 13);
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
@@ -16173,7 +16386,7 @@ fn _tawami_cube_hold(w: *TawamiWorld, c: *TawamiCube): i64 {
     _tawami_cube_form(c, place.ptr, &f, &q);
     _tawami_columns(&f, knows, &old);
     _tawami_cube_obey(c, &f, &old, &tf, &r);
-    var learn: f64 = w.teach;
+    var learn: f64 = w.teach_cubes;
     if (learn > 0.0) { _tawami_cube_learn(&f, &r, &tf, knows, learn); }
 
     # The ways to buckle, one pattern after the other. Each has a slope t = firm·(q·r), and moves q by that along r.
@@ -16315,6 +16528,1248 @@ fn _tawami_cube_energy(w: *TawamiWorld): f64 {
         }
     }
     return e;
+}
+
+# --- coat.cyr ---
+
+# coat.cyr — what of a soft solid can touch: its surface, cut as finely as its cubes (ADR 0030).
+#
+# The surface that a shape comes with may have a long side in one piece, which stays flat while the solid under it
+# bends. What presses on its middle would then be felt at its far corners. So the coat has edges no longer than one and
+# a half cubes, and each of its corners is where the solid is.
+#
+# When the shape fills all of its cubes, as a box does, the coat is made of their sides, and its corners are points of
+# the lattice. Else it is the shape's own surface, whose long edges are cut in halves, and all its corners ride in the
+# cubes (src/ride.cyr). Either way they are threads and faces like those of a cloth (src/skin.cyr). The other points of
+# a lattice lie inside of the solid, or in the air beside it, and touch nothing.
+
+# While a coat is being cut. places: three f64s for each corner, where the shape has it. faces: three corners for each
+# triangle, from outside counter-clockwise. ids: the point that each corner has become, or -1.
+struct TawamiCoat { places: TawamiBuf; faces: TawamiBuf; ids: TawamiBuf; }
+
+fn _tawami_coat_places(c: *TawamiCoat): *TawamiBuf { var p = c; return p + offsetof(TawamiCoat, places); }
+fn _tawami_coat_faces(c: *TawamiCoat): *TawamiBuf { var p = c; return p + offsetof(TawamiCoat, faces); }
+fn _tawami_coat_ids(c: *TawamiCoat): *TawamiBuf { var p = c; return p + offsetof(TawamiCoat, ids); }
+
+#inline
+fn _tawami_rims(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, rims); }
+#inline
+fn _tawami_rim_of(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, rim_of); }
+
+# How far what touches nothing keeps away from bodies: so little that none is ever near.
+#inline
+fn _tawami_bare(): f64 { return -1000000000000.0; }
+
+# How long an edge of a coat may be, in sides of a cube. The side of a cube is cut in two triangles, and what is
+# between them is 1.41 long.
+#inline
+fn _tawami_coat_edge(): f64 { return 1.5; }
+
+# Adds a triangle: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_face(c: *TawamiCoat, i, j, k): i64 {
+    var to: *i64 = _tawami_i64s(_tawami_buf_add(_tawami_coat_faces(c), 1, 24));
+    if (to == 0) { return 0; }
+    to[0] = i;
+    to[1] = j;
+    to[2] = k;
+    return 1;
+}
+
+# Adds a corner at p: its number, or -1 when memory is refused.
+fn _tawami_coat_corner(c: *TawamiCoat, p: *f64): i64 {
+    var b: *TawamiBuf = _tawami_coat_places(c);
+    var to: *f64 = _tawami_f64s(_tawami_buf_add(b, 1, 24));
+    if (to == 0) { return -1; }
+    for (var k = 0; k < 3; k = k + 1) { to[k] = p[k]; }
+    return b.len - 1;
+}
+
+# 1 when every cube that has something in it is full.
+fn _tawami_all_full(l: *TawamiLaying): i64 {
+    for (var i = 0; i < l.nx * l.ny * l.nz; i = i + 1) {
+        var c: *f64 = l.cells + _TAWAMI_CELL * i;
+        if (c[0] != 0.0 && c[0] != 8.0) { return 0; }
+    }
+    return 1;
+}
+
+# Adds the sides of a lattice's cubes that have no other cube behind them, two triangles for each, cut one way in one
+# and the other way in the next. Their corners are numbers of points. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_sides(c: *TawamiCoat, l: *TawamiLaying): i64 {
+    var many: i64[3];
+    many[0] = l.nx;
+    many[1] = l.ny;
+    many[2] = l.nz;
+    for (var i = 0; i < l.nx * l.ny * l.nz; i = i + 1) {
+        if (l.cube[i] < 0) { continue; }
+        var at: i64[3];
+        at[0] = i / (l.ny * l.nz);
+        at[1] = i / l.nz % l.ny;
+        at[2] = i % l.nz;
+        for (var side = 0; side < 6; side = side + 1) {
+            var k = side / 2;                        # along which axis, and at which end
+            var up = side % 2;
+            var next: i64[3];
+            for (var j = 0; j < 3; j = j + 1) { next[j] = at[j]; }
+            next[k] = at[k] + 2 * up - 1;
+            if (next[k] >= 0 && next[k] < many[k]) {
+                if (l.cube[(next[0] * l.ny + next[1]) * l.nz + next[2]] >= 0) { continue; }
+            }
+            # Its corners, as they lie from outside.
+            var u = (k + 1) % 3;
+            var v = (k + 2) % 3;
+            var ids: i64[4];
+            for (var j = 0; j < 4; j = j + 1) {
+                var there = j;
+                if (up == 0) { there = 3 - j; }
+                var bits = up << k;
+                if (there == 1 || there == 2) { bits = bits | (1 << u); }
+                if (there >= 2) { bits = bits | (1 << v); }
+                ids[j] = l.number[_tawami_knot(l, at[0], at[1], at[2], bits)];
+            }
+            var turn = (at[u] + at[v] + up) % 2;
+            if (_tawami_coat_face(c, ids[turn], ids[1 + turn], ids[(2 + turn) % 4]) == 0) { return 0; }
+            if (_tawami_coat_face(c, ids[turn], ids[(2 + turn) % 4], ids[(3 + turn) % 4]) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# How long the edge between two corners is, squared: the same bits either way round.
+fn _tawami_coat_long(places: *f64, a, b): f64 {
+    if (a > b) { return _tawami_coat_long(places, b, a); }
+    var x: f64 = places[3 * b] - places[3 * a];
+    var y: f64 = places[3 * b + 1] - places[3 * a + 1];
+    var z: f64 = places[3 * b + 2] - places[3 * a + 2];
+    return x * x + y * y + z * z;
+}
+
+# Which edge of a triangle is its longest: 0 for that from its first corner to the second, and so on. Of two that are
+# as long, all triangles take the same one.
+fn _tawami_coat_longest(places: *f64, f: *i64): i64 {
+    var best = 0;
+    for (var k = 1; k < 3; k = k + 1) {
+        var a = f[k];
+        var b = f[(k + 1) % 3];
+        var c = f[best];
+        var d = f[(best + 1) % 3];
+        var one: f64 = _tawami_coat_long(places, a, b);
+        var two: f64 = _tawami_coat_long(places, c, d);
+        var later = a + b > c + d || (a + b == c + d && a * b > c * d);
+        if (one > two || (one == two && later == 1)) { best = k; }
+    }
+    return best;
+}
+
+# Where the edge a-b stands in a table of `size` places, or where there is room for it. from, to: its two ends in it.
+fn _tawami_coat_seat(from: *i64, to: *i64, size, a, b): i64 {
+    if (a > b) { return _tawami_coat_seat(from, to, size, b, a); }
+    var at = _tawami_place_of(a, b, 0, size);
+    while (from[at] >= 0 && (from[at] != a || to[at] != b)) { at = (at + 1) & (size - 1); }
+    from[at] = a;
+    to[at] = b;
+    return at;
+}
+
+# Cuts edges that are longer than `most`, squared, in halves, each time those that are the longest of all triangles at
+# them. The longest one of all is always one of these, so in the end none is left, and what two triangles share is cut
+# in both. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_cut(c: *TawamiCoat, most: f64): i64 {
+    var faces: *TawamiBuf = _tawami_coat_faces(c);
+    var places: *TawamiBuf = _tawami_coat_places(c);
+    while (1 == 1) {
+        var size = 16;
+        while (size < 6 * faces.len) { size = 2 * size; }
+        # For each edge its ends, how many triangles have it, less those for which it is the longest, and its middle.
+        var desk: *i64 = _tawami_i64s(fl_alloc(8 * (4 * size + faces.len)));
+        if (desk == 0) { return 0; }
+        var from: *i64 = desk;
+        var to: *i64 = desk + size;
+        var need: *i64 = desk + 2 * size;
+        var middle: *i64 = desk + 3 * size;
+        var cut: *i64 = desk + 4 * size;             # for each triangle its longest edge, or -1 when it isn't too long
+        for (var i = 0; i < size; i = i + 1) {
+            from[i] = -1;
+            need[i] = 0;
+            middle[i] = -1;
+        }
+        var long = 0;
+        for (var i = 0; i < faces.len; i = i + 1) {
+            var f: *i64 = _tawami_i64s(faces.ptr) + 3 * i;
+            var p: *f64 = _tawami_f64s(places.ptr);
+            var best = _tawami_coat_longest(p, f);
+            cut[i] = -1;
+            if (_tawami_coat_long(p, f[best], f[(best + 1) % 3]) <= most) { continue; }
+            cut[i] = best;
+            long = long + 1;
+            for (var k = 0; k < 3; k = k + 1) {
+                var at = _tawami_coat_seat(from, to, size, f[k], f[(k + 1) % 3]);
+                need[at] = need[at] + (k != best);
+            }
+        }
+        var fine = 1;
+        var many = faces.len;
+        for (var i = 0; i < many && long > 0 && fine == 1; i = i + 1) {
+            if (cut[i] < 0) { continue; }
+            var f: *i64 = _tawami_i64s(faces.ptr) + 3 * i;
+            var a = f[cut[i]];
+            var b = f[(cut[i] + 1) % 3];
+            var o = f[(cut[i] + 2) % 3];
+            var at = _tawami_coat_seat(from, to, size, a, b);
+            if (need[at] > 0) { continue; }          # another triangle has a longer one, which comes first
+            if (middle[at] < 0) {
+                var p: *f64 = _tawami_f64s(places.ptr);
+                var m: f64[3];
+                for (var k = 0; k < 3; k = k + 1) { m[k] = 0.5 * (p[3 * from[at] + k] + p[3 * to[at] + k]); }
+                middle[at] = _tawami_coat_corner(c, &m);
+                if (middle[at] < 0) { fine = 0; }
+            }
+            if (fine == 1) { fine = _tawami_coat_face(c, middle[at], b, o); }
+            f = _tawami_i64s(faces.ptr) + 3 * i;     # the list may have moved
+            f[0] = a;
+            f[1] = middle[at];
+            f[2] = o;
+        }
+        fl_free(desk);
+        if (fine == 0) { return 0; }
+        if (long == 0) { return 1; }
+    }
+    return 1;
+}
+
+# Takes over the surface of a shape, corners at the same place as one, without triangles that have shrunk to a line. 1,
+# or 0 when memory is refused.
+#must_use
+fn _tawami_coat_shape(c: *TawamiCoat, s: *TawamiShape): i64 {
+    var size = 16;
+    while (size < 2 * s.corners) { size = 2 * size; }
+    var same: *i64 = _tawami_i64s(fl_alloc(8 * (size + s.corners)));
+    if (same == 0) { return 0; }
+    var table: *i64 = same + s.corners;
+    for (var i = 0; i < size; i = i + 1) { table[i] = -1; }
+    _tawami_weld(s, same, table, size);
+    var fine = 1;
+    for (var i = 0; i < s.corners && fine == 1; i = i + 1) {
+        fine = _tawami_coat_corner(c, s.places + 3 * i) >= 0;
+    }
+    for (var i = 0; i < s.triangles && fine == 1; i = i + 1) {
+        var x = same[s.faces[3 * i]];
+        var y = same[s.faces[3 * i + 1]];
+        var z = same[s.faces[3 * i + 2]];
+        if (x == y || y == z || z == x) { continue; }
+        fine = _tawami_coat_face(c, x, y, z);
+    }
+    fl_free(same);
+    return fine;
+}
+
+# Makes points of the corners that the triangles have, and puts their numbers in place of the corners'. 1, or 0 when
+# memory is refused.
+#must_use
+fn _tawami_coat_points(w: *TawamiWorld, c: *TawamiCoat, l: *TawamiLaying, solid): i64 {
+    var places: *TawamiBuf = _tawami_coat_places(c);
+    var faces: *TawamiBuf = _tawami_coat_faces(c);
+    var ids: *TawamiBuf = _tawami_coat_ids(c);
+    if (_tawami_buf_add(ids, places.len, 8) == 0) { return 0; }
+    var id: *i64 = _tawami_i64s(ids.ptr);
+    for (var i = 0; i < ids.len; i = i + 1) { id[i] = -1; }
+    var f: *i64 = _tawami_i64s(faces.ptr);
+    for (var i = 0; i < 3 * faces.len; i = i + 1) {
+        if (id[f[i]] < 0) {
+            id[f[i]] = _tawami_ride_at(w, l, _tawami_f64s(places.ptr) + 3 * f[i], solid);
+            if (id[f[i]] < 0) { return 0; }
+        }
+        f[i] = id[f[i]];
+    }
+    return 1;
+}
+
+# Adds the threads and faces of a coat whose corners are points: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_sew(w: *TawamiWorld, c: *TawamiCoat): i64 {
+    var faces: *TawamiBuf = _tawami_coat_faces(c);
+    var size = 16;
+    while (size < 6 * faces.len) { size = 2 * size; }
+    var from: *i64 = _tawami_i64s(fl_alloc(24 * size));
+    if (from == 0) { return 0; }
+    var to: *i64 = from + size;
+    var seen: *i64 = to + size;
+    for (var i = 0; i < size; i = i + 1) {
+        from[i] = -1;
+        seen[i] = 0;
+    }
+    var fine = _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + 4 * faces.len, sizeof(TawamiPatch));
+    var f: *i64 = _tawami_i64s(faces.ptr);
+    for (var i = 0; i < faces.len && fine == 1; i = i + 1) {
+        if (f[0] != f[1] && f[1] != f[2] && f[2] != f[0]) {
+            for (var k = 0; k < 3; k = k + 1) {
+                var a = f[k];
+                var b = f[(k + 1) % 3];
+                var at = _tawami_coat_seat(from, to, size, a, b);
+                if (seen[at] == 0 && _tawami_patch(w, a, b, -1) < 0) { fine = 0; }
+                seen[at] = 1;
+                var q: *TawamiFour = _tawami_row(_tawami_was(w), a);
+                q.w = 0.0;                           # it can touch
+            }
+            if (_tawami_patch(w, f[0], f[1], f[2]) < 0) { fine = 0; }
+        }
+        f = f + 3;
+    }
+    fl_free(from);
+    return fine;
+}
+
+# Notes for each corner of a coat, whose threads begin with patch `patch`, which others a side joins it to. 1, or 0
+# when memory is refused.
+#must_use
+fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
+    var rims: *TawamiBuf = _tawami_rims(w);
+    var of: *TawamiBuf = _tawami_rim_of(w);
+    var points = tawami_points(w);
+    if (rims.len == 0 && _tawami_buf_add(rims, 1, 8) == 0) { return 0; }     # so that no list begins at 0
+    if (_tawami_buf_add(of, points - of.len, 8) == 0) { return 0; }
+    var at: *i64 = _tawami_i64s(of.ptr);
+    var b: *TawamiBuf = _tawami_patches(w);
+    # First how many each has, then where its list begins, and then who is in it.
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var list: *i64 = _tawami_i64s(rims.ptr);
+        for (var i = patch; i < b.len; i = i + 1) {
+            var e: *TawamiPatch = _tawami_as_patches(b.ptr) + i;
+            if (e.c >= 0) { continue; }
+            var ids: i64[3];
+            ids[0] = e.a;
+            ids[1] = e.b;
+            ids[2] = e.a;
+            for (var k = 0; k < 2; k = k + 1) {
+                if (turn == 0) {
+                    at[ids[k]] = at[ids[k]] + 1;
+                } else {
+                    var from = at[ids[k]];
+                    list[from] = list[from] + 1;
+                    list[from + list[from]] = ids[k + 1];
+                }
+            }
+        }
+        for (var i = 0; i < points && turn == 0; i = i + 1) {
+            var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), i);
+            var solids: *TawamiBuf = _tawami_solids(w);
+            if (woven.w != -f64_from(solids.len) || at[i] == 0) { continue; }
+            var many = at[i];
+            at[i] = rims.len;
+            if (_tawami_buf_add(rims, many + 1, 8) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# Lets all of a solid that can touch keep `far` metres away from what it touches, from 0, as it is made, to 1000: from
+# a body that far, and from another part twice that. An error code.
+fn tawami_solid_thick(w: *TawamiWorld, solid, far: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
+    tawami_thick(w, s.first, s.points, far);
+    return tawami_thick(w, s.corner, s.corners, far);
+}
+
+# Gives the solid `n`, whose lattice has just been laid, its coat. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_on(w: *TawamiWorld, n: *TawamiSolid, l: *TawamiLaying, s: *TawamiShape, solid): i64 {
+    for (var i = n.first; i < n.first + n.points; i = i + 1) {
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), i);
+        q.w = _tawami_bare();
+    }
+    n.patch = tawami_patches(w);
+    n.corner = tawami_points(w);
+    var c: TawamiCoat;
+    memset(&c, 0, sizeof(TawamiCoat));
+    var fine = 1;
+    if (_tawami_all_full(l) == 1) {
+        fine = _tawami_coat_sides(&c, l);
+    } else {
+        var side: f64 = _tawami_coat_edge() * _tawami_more(l.long, _tawami_more(l.high, l.deep));
+        fine = _tawami_coat_shape(&c, s);
+        if (fine == 1) { fine = _tawami_coat_cut(&c, side * side); }
+        if (fine == 1) { fine = _tawami_coat_points(w, &c, l, solid); }
+    }
+    if (fine == 1) { fine = _tawami_coat_sew(w, &c); }
+    if (fine == 1) { fine = _tawami_coat_rims(w, n.patch); }
+    _tawami_buf_drop(_tawami_coat_places(&c));
+    _tawami_buf_drop(_tawami_coat_faces(&c));
+    _tawami_buf_drop(_tawami_coat_ids(&c));
+    n.corners = tawami_points(w) - n.corner;
+    n.patches = tawami_patches(w) - n.patch;
+    return fine;
+}
+
+# --- ride.cyr ---
+
+# ride.cyr — corners of a solid's coat that ride in its cubes, and what a push on them does (ADR 0030).
+#
+# Where the coat of a solid (src/coat.cyr) has a corner that is no point of the lattice, there is a rider: a point that
+# has no mass and doesn't move by itself. It is always at the same part of the way between the points of its cube. A
+# force on it is one on these points, for each as much as the rider is near to it, as on a lever with eight arms. So
+# one over the mass that is felt at a rider is the sum of (part)² over theirs.
+#
+# To everybody else a rider is a point like any other: threads and faces run between them, and all that looks for what
+# is near sees them. Only who moves one has to move its cube, and that is what this file is for. Riders of one cube
+# aren't free of each other, so what presses on several of them is found by turns.
+
+# A rider.
+# - point: its number as a point. many: how many points carry it. solid: the number of its solid.
+# - ids, parts: these, and how near it is to each, 1 in all. The places behind them have a part of 0.
+struct TawamiRider { point; many; solid; none; ids: i64[8]; parts: f64[8]; }
+
+# The points of cloths and lattices that hold a place on up to four corners, and how much of it each has.
+struct TawamiGrip { many; ids: i64[32]; parts: f64[32]; }
+
+#inline
+fn _tawami_riders(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, riders); }
+#inline
+fn _tawami_rides(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, rides); }
+
+#inline
+fn _tawami_ride_touches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, ride_touches); }
+
+# What body `i` does to rider `r`.
+#inline
+fn _tawami_ride_touch_of(w: *TawamiWorld, i, r): *TawamiTouch {
+    var b: *TawamiBuf = _tawami_ride_touches(w);
+    return b.ptr + (i * w.ride_wide + r) * sizeof(TawamiTouch);
+}
+
+# Rider `i`, and solid `i`, which are in range.
+#inline
+fn _tawami_rider_at(w: *TawamiWorld, i): *TawamiRider {
+    var b: *TawamiBuf = _tawami_riders(w);
+    return b.ptr + i * sizeof(TawamiRider);
+}
+#inline
+fn _tawami_solid_at(w: *TawamiWorld, i): *TawamiSolid {
+    var b: *TawamiBuf = _tawami_solids(w);
+    return b.ptr + i * sizeof(TawamiSolid);
+}
+
+# The arrays of a rider.
+#inline
+fn _tawami_rider_ids(r: *TawamiRider): *i64 { var p = r; return p + offsetof(TawamiRider, ids); }
+#inline
+fn _tawami_rider_parts(r: *TawamiRider): *f64 { var p = r; return p + offsetof(TawamiRider, parts); }
+
+# The number of the rider that point `id` is, and 1 more, or 0.
+#must_use
+#inline
+fn _tawami_rides_as(w: *TawamiWorld, id): i64 {
+    var b: *TawamiBuf = _tawami_rides(w);
+    if (id >= b.len) { return 0; }
+    return load64(b.ptr + 8 * id);
+}
+
+# 1 when one of four points is a rider.
+#must_use
+fn _tawami_riding(w: *TawamiWorld, a, b, c, d): i64 {
+    var list: *TawamiBuf = _tawami_rides(w);
+    if (list.len == 0) { return 0; }
+    return (_tawami_rides_as(w, a) | _tawami_rides_as(w, b) | _tawami_rides_as(w, c) | _tawami_rides_as(w, d)) != 0;
+}
+
+# Adds a rider for a corner of a coat that is at `place` in the shape: its number as a point, or -1 when memory is
+# refused. Where there is a point of the lattice, it rides on that alone: what presses on some of them and what presses
+# on others has to be found together.
+fn _tawami_ride_at(w: *TawamiWorld, l: *TawamiLaying, place: *f64, solid): i64 {
+    var p: f64[3];
+    p[0] = (place[0] - l.x) / l.long;
+    p[1] = (place[1] - l.y) / l.high;
+    p[2] = (place[2] - l.z) / l.deep;
+    var spot: TawamiSpot;
+    var n: *TawamiSolid = _tawami_solid_at(w, solid);
+    spot.cube = n.cube;
+    spot.x = 0.0;
+    spot.y = 0.0;
+    spot.z = 0.0;
+    _tawami_find_spot(w, l, &p, &spot);
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var of: *i64 = _tawami_i64s(b.ptr + spot.cube * sizeof(TawamiCube));
+    var r: TawamiRider;
+    memset(&r, 0, sizeof(TawamiRider));
+    var ids: *i64 = _tawami_rider_ids(&r);
+    var parts: *f64 = _tawami_rider_parts(&r);
+    var sum: f64 = 0.0;
+    for (var k = 0; k < 8; k = k + 1) {
+        var part: f64 = _tawami_share(k, spot.x, spot.y, spot.z);
+        if (!(part > 0.00000001)) { continue; }      # it lies in a side of the cube, and maybe a hair beside it
+        ids[r.many] = of[k];
+        parts[r.many] = part;
+        sum = sum + part;
+        r.many = r.many + 1;
+    }
+    for (var k = 0; k < 8; k = k + 1) {
+        if (k < r.many) { parts[k] = parts[k] / sum; } else { ids[k] = ids[0]; }
+    }
+    if (_tawami_room(w, 1) == 0) { return -1; }
+    r.point = tawami_points(w);
+    r.solid = solid;
+    var rides: *TawamiBuf = _tawami_rides(w);
+    if (_tawami_buf_add(rides, r.point + 1 - rides.len, 8) == 0) { return -1; }
+    var riders: *TawamiBuf = _tawami_riders(w);
+    var to = _tawami_buf_add(riders, 1, sizeof(TawamiRider));
+    if (to == 0) { return -1; }
+    memcpy(to, &r, sizeof(TawamiRider));
+    store64(rides.ptr + 8 * r.point, riders.len);
+    var at = _tawami_buf_add(_tawami_place(w), 1, _TAWAMI_ROW);
+    at = at * _tawami_buf_add(_tawami_was(w), 1, _TAWAMI_ROW);
+    at = at * _tawami_buf_add(_tawami_speed(w), 1, _TAWAMI_ROW);
+    at = at * _tawami_buf_add(_tawami_load(w), 1, _TAWAMI_ROW);
+    # There is room for all of these.
+    var o: *TawamiFour = _tawami_fours(_tawami_buf_add(_tawami_woven_row(w), 1, _TAWAMI_ROW));
+    if (o == 0 || at == 0) { return -1; }
+    o.x = place[0];
+    o.y = place[1];
+    o.z = place[2];
+    o.w = -f64_from(solid + 1);
+    _tawami_ride_weigh(w, _tawami_rider_at(w, riders.len - 1));
+    _tawami_carry(_tawami_place(w), _tawami_rider_at(w, riders.len - 1));
+    return r.point;
+}
+
+# Puts a rider where its cube has it, in a row of places or speeds.
+fn _tawami_carry(row: *TawamiBuf, r: *TawamiRider): i64 {
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    var base = row.ptr;
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var k = 0; k < r.many; k = k + 1) {
+        var p: *TawamiFour = _tawami_fours(base + (ids[k] << 5));
+        var part: f64 = parts[k];
+        x = x + part * p.x;
+        y = y + part * p.y;
+        z = z + part * p.z;
+    }
+    var to: *TawamiFour = _tawami_fours(base + (r.point << 5));
+    to.x = x;
+    to.y = y;
+    to.z = z;
+    return 0;
+}
+
+# One over the mass that is felt at a rider, for its row of `place`: 0 when all that carry it are held or sleep. It has
+# no mass itself.
+fn _tawami_ride_weigh(w: *TawamiWorld, r: *TawamiRider): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    var light: f64 = 0.0;
+    for (var k = 0; k < r.many; k = k + 1) {
+        var p: *TawamiFour = _tawami_row(place, ids[k]);
+        var part: f64 = parts[k];
+        light = light + part * part * p.w;
+    }
+    var q: *TawamiFour = _tawami_row(place, r.point);
+    q.w = light;
+    return 0;
+}
+
+# How many riders a task has at least.
+const _TAWAMI_RIDING = 64;
+
+# Carries some riders along, in the row `about`. A job.
+fn _tawami_carry_some(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_RIDING);
+    var from = _tawami_part_of(b.len, tasks, k);
+    return _tawami_carry_row(w, about, from, _tawami_part_of(b.len, tasks, k + 1) - from);
+}
+
+# Carries `many` riders from number `from` on, in one row.
+fn _tawami_carry_row(w: *TawamiWorld, row: *TawamiBuf, from, many): i64 {
+    var r: *TawamiRider = _tawami_rider_at(w, from);
+    if (w.fours == 1 && many >= 4) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 0.0);
+        var at: i64 = r;
+        desk[4] = at + many * sizeof(TawamiRider);
+        desk[5] = row.ptr;
+        var did = (_tawami_carry_fours(at, desk) - at) / sizeof(TawamiRider);
+        r = r + did;
+        many = many - did;
+    }
+    while (many > 0) {
+        _tawami_carry(row, r);
+        r = r + 1;
+        many = many - 1;
+    }
+    return 0;
+}
+
+# Carries all riders along, after their cubes have moved, in one row.
+fn _tawami_carry_all(w: *TawamiWorld, row: *TawamiBuf): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    if (b.len == 0) { return 0; }
+    return _tawami_do(w, &_tawami_carry_some, row, _tawami_tasks(b.len, _TAWAMI_RIDING));
+}
+
+# Those of one solid.
+fn _tawami_carry_solid(w: *TawamiWorld, n: *TawamiSolid, row: *TawamiBuf): i64 {
+    return _tawami_carry_row(w, row, n.rider, n.corners);
+}
+
+# The solid with riders that point `id` belongs to, as one of them or as a point of its lattice, or 0.
+fn _tawami_mount_of(w: *TawamiWorld, id): *TawamiSolid {
+    var o: *TawamiFour = _tawami_row(_tawami_woven_row(w), id);
+    if (!(o.w < 0.0)) { return 0; }
+    var n: *TawamiSolid = _tawami_solid_at(w, f64_to(-o.w) - 1);
+    if (n.corners == 0) { return 0; }
+    return n;
+}
+
+# Carries those of four points that are riders, in one row.
+fn _tawami_carry_these(w: *TawamiWorld, row: *TawamiBuf, a, b, c, d): i64 {
+    var ids: i64[4];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    ids[3] = d;
+    for (var k = 0; k < 4; k = k + 1) {
+        var i = _tawami_rides_as(w, ids[k]);
+        if (i > 0) { _tawami_carry(row, _tawami_rider_at(w, i - 1)); }
+    }
+    return 0;
+}
+
+# The solids with riders that four points belong to, each once, into `out`: how many.
+fn _tawami_mounts_of(w: *TawamiWorld, a, b, c, d, out: *i64): i64 {
+    var ids: i64[4];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    ids[3] = d;
+    var many = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        var n = _tawami_mount_of(w, ids[k]) + 0;
+        var known = n == 0;
+        for (var i = 0; i < many; i = i + 1) { known = known | (out[i] == n); }
+        if (known == 1) { continue; }
+        out[many] = n;
+        many = many + 1;
+    }
+    return many;
+}
+
+# Carries all riders of these solids, in one row.
+fn _tawami_carry_mounts(w: *TawamiWorld, row: *TawamiBuf, a, b, c, d): i64 {
+    if (_tawami_riding(w, a, b, c, d) == 0) { return 0; }
+    var mounts: i64[4];
+    var many = _tawami_mounts_of(w, a, b, c, d, &mounts);
+    for (var i = 0; i < many; i = i + 1) { _tawami_carry_solid(w, mounts[i], row); }
+    return 0;
+}
+
+# Before anything moves: where the riders are, and what is felt there, as points may have been moved, held or let go.
+fn _tawami_riders_ready(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    var r: *TawamiRider = _tawami_rider_at(w, 0);
+    for (var i = b.len; i > 0; i = i - 1) {
+        _tawami_ride_weigh(w, r);
+        r = r + 1;
+    }
+    return _tawami_carry_row(w, _tawami_place(w), 0, b.len);
+}
+
+# ── levers with many arms ───────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds a corner that has `part` of a place: the point itself, or those that carry it. What carries two of the corners
+# is there twice.
+fn _tawami_grip_on(w: *TawamiWorld, g: *TawamiGrip, id, part: f64): i64 {
+    if (part == 0.0) { return 0; }
+    var p = g;
+    var to: *i64 = _tawami_i64s(p + offsetof(TawamiGrip, ids));
+    var much: *f64 = _tawami_f64s(p + offsetof(TawamiGrip, parts));
+    var many = g.many;
+    var i = _tawami_rides_as(w, id);
+    if (i == 0) {
+        to[many] = id;
+        much[many] = part;
+        g.many = many + 1;
+        return 0;
+    }
+    var r: *TawamiRider = _tawami_rider_at(w, i - 1);
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    for (var k = 0; k < r.many; k = k + 1) {
+        to[many] = ids[k];
+        much[many] = part * parts[k];
+        many = many + 1;
+    }
+    g.many = many;
+    return 0;
+}
+
+# One over the mass that is felt at a place that is held so: the sum of (part)² over the masses, where all parts of a
+# point count together. They are added up in the row `load`, whose y is free while a small step goes on.
+fn _tawami_grip_light(w: *TawamiWorld, g: *TawamiGrip): f64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var loads: *TawamiBuf = _tawami_load(w);
+    var p = g;
+    var ids: *i64 = _tawami_i64s(p + offsetof(TawamiGrip, ids));
+    var parts: *f64 = _tawami_f64s(p + offsetof(TawamiGrip, parts));
+    var many = g.many;
+    for (var i = 0; i < many; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(loads, ids[i]);
+        l.y = 0.0;
+    }
+    for (var i = 0; i < many; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(loads, ids[i]);
+        l.y = l.y + parts[i];
+    }
+    var light: f64 = 0.0;
+    for (var i = 0; i < many; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(loads, ids[i]);
+        var q: *TawamiFour = _tawami_row(place, ids[i]);
+        light = light + parts[i] * l.y * q.w;
+    }
+    return light;
+}
+
+# Moves the points in `row` as `much` times f, applied at that place, moves them.
+fn _tawami_grip_push(w: *TawamiWorld, row: *TawamiBuf, g: *TawamiGrip, f: *TawamiFour, much: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var p = g;
+    var ids: *i64 = _tawami_i64s(p + offsetof(TawamiGrip, ids));
+    var parts: *f64 = _tawami_f64s(p + offsetof(TawamiGrip, parts));
+    for (var i = 0; i < g.many; i = i + 1) {
+        var q: *TawamiFour = _tawami_row(place, ids[i]);
+        _tawami_add(_tawami_row(row, ids[i]), f, much * parts[i] * q.w);
+    }
+    return 0;
+}
+
+# Moves corner `id`, a rider or not, by `far` along n, by moving what carries it.
+fn _tawami_shove(w: *TawamiWorld, row: *TawamiBuf, id, n: *TawamiFour, far: f64): i64 {
+    var i = _tawami_rides_as(w, id);
+    if (i == 0) { return _tawami_add(_tawami_row(row, id), n, far); }
+    var place: *TawamiBuf = _tawami_place(w);
+    var at: *TawamiFour = _tawami_row(place, id);
+    if (!(at.w > 0.0)) { return 0; }
+    var r: *TawamiRider = _tawami_rider_at(w, i - 1);
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    var much: f64 = far / at.w;
+    for (var k = 0; k < r.many; k = k + 1) {
+        var q: *TawamiFour = _tawami_row(place, ids[k]);
+        _tawami_add(_tawami_row(row, ids[k]), n, much * parts[k] * q.w);
+    }
+    return _tawami_carry(row, r);
+}
+
+# Takes back a part of the way that a solid has come in this small step: it stops where `part` of it is done.
+fn _tawami_rein(w: *TawamiWorld, n: *TawamiSolid, from: *TawamiBuf, row: *TawamiBuf, part: f64): i64 {
+    var p: *TawamiFour = _tawami_row(row, n.first);
+    var q: *TawamiFour = _tawami_row(from, n.first);
+    for (var i = n.points; i > 0; i = i - 1) {
+        p.x = q.x + part * (p.x - q.x);
+        p.y = q.y + part * (p.y - q.y);
+        p.z = q.z + part * (p.z - q.z);
+        p = p + 1;
+        q = q + 1;
+    }
+    return _tawami_carry_solid(w, n, row);
+}
+
+# ── contacts with riders ────────────────────────────────────────────────────────────────────────────────────────────
+
+# The round of a contact that has riders: none, but it isn't new either.
+const _TAWAMI_RIDES_ALONE = 63;
+
+# Takes those contacts out of a crowd that have a rider: they may move up to 32 points each, so they are done one after
+# the other, and by no kernel. They go to the end of the picks, and into the list of `r`, first in their order and then
+# the other way round. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_apart(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    riding.len = 0;
+    var rides: *TawamiBuf = _tawami_rides(w);
+    if (rides.len == 0) { return 1; }
+    if (_tawami_buf_room(riding, 2 * c.count, 8) == 0) { return 0; }
+    var to: *i64 = _tawami_i64s(riding.ptr);
+    var kept = 0;
+    var many = 0;
+    for (var i = 0; i < c.count; i = i + 1) {
+        var pick = load64(c.picks + 8 * i);
+        var ids: *i64 = _tawami_i64s(c.at + pick * c.size + c.ids);
+        if (_tawami_riding(w, ids[0], ids[1], ids[2], ids[c.points - 1]) == 1) {
+            store64(c.at + pick * c.size + c.hue, _TAWAMI_RIDES_ALONE);
+            to[many] = pick;
+            many = many + 1;
+        } else {
+            store64(c.picks + 8 * kept, pick);
+            kept = kept + 1;
+        }
+    }
+    for (var i = 0; i < many; i = i + 1) {
+        store64(c.picks + 8 * (kept + i), to[i]);
+        to[i] = to[i] * c.size;
+        to[2 * many - 1 - i] = to[i];
+    }
+    riding.len = 2 * many;
+    c.count = kept;
+    return 1;
+}
+
+# Where the list of contacts with riders begins, there (back = 0) or back, and how long that is, in bytes.
+fn _tawami_riding_from(r: *TawamiRounds, back): i64 {
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    return riding.ptr + 4 * back * riding.len;
+}
+fn _tawami_riding_long(r: *TawamiRounds): i64 {
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    return 4 * riding.len;
+}
+
+# The same, but it stays where it was when the small step began, and nothing of that counts as speed.
+fn _tawami_ride_home(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    _tawami_rein(w, n, _tawami_starts(w), _tawami_place(w), 0.0);
+    return _tawami_rein(w, n, _tawami_starts(w), _tawami_was(w), 0.0);
+}
+
+# Solid n stays where it was in this small step. When something was moved apart from it, that is where the step began,
+# as where it was put then may be in a body.
+fn _tawami_ride_back(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    w.dip_stops = w.dip_stops + 1;
+    if (w.nudged > 0) { return _tawami_ride_home(w, n); }
+    return _tawami_rein(w, n, _tawami_was(w), _tawami_place(w), 0.0);
+}
+
+# ── riders and bodies ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# Every contact of riders with bodies gives the points that carry them the speed that the force it has learned gives
+# them in a small step. A job, by solids.
+fn _tawami_ride_remember(w: *TawamiWorld, about, k): i64 {
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var place: *TawamiBuf = _tawami_place(w);
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+            var t: *TawamiTouch = _tawami_ride_touch_of(w, i, n.rider);
+            for (var c = 0; c < n.corners; c = c + 1) {
+                if (t.knows != 0.0 || t.knows_y != 0.0 || t.knows_z != 0.0) {
+                    var r: *TawamiRider = _tawami_rider_at(w, n.rider + c);
+                    var ids: *i64 = _tawami_rider_ids(r);
+                    var parts: *f64 = _tawami_rider_parts(r);
+                    var f: TawamiFour;
+                    f.x = t.knows;
+                    f.y = t.knows_y;
+                    f.z = t.knows_z;
+                    for (var a = 0; a < r.many; a = a + 1) {
+                        var q: *TawamiFour = _tawami_row(place, ids[a]);
+                        _tawami_add(_tawami_row(speed, ids[a]), &f, w.small * parts[a] * q.w);
+                    }
+                }
+                t = t + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# Room for the contacts of all bodies and riders, those that were there kept: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_ready(w: *TawamiWorld): i64 {
+    var riders: *TawamiBuf = _tawami_riders(w);
+    var b: *TawamiBuf = _tawami_ride_touches(w);
+    var need = tawami_bodies(w) * riders.len;
+    if (b.len == need && w.ride_wide == riders.len) { return 1; }
+    var fresh: TawamiBuf;
+    _tawami_buf_init(&fresh);
+    if (_tawami_buf_add(&fresh, need, sizeof(TawamiTouch)) == 0) { return 0; }
+    var row = w.ride_wide * sizeof(TawamiTouch);
+    for (var i = 0; row > 0 && i < b.len / w.ride_wide; i = i + 1) {
+        memcpy(fresh.ptr + i * riders.len * sizeof(TawamiTouch), b.ptr + i * row, row);
+    }
+    _tawami_buf_drop(b);
+    *b = fresh;
+    w.ride_wide = riders.len;
+    return 1;
+}
+
+# A contact of a rider with a body, for the turns below: the rider, what the body does to it (TawamiTouch), what it
+# feels there (_tawami_felt), and how the body rubs.
+struct TawamiRideContact { rider: *TawamiRider; touch: *TawamiTouch; felt: *TawamiFour; rub: f64; }
+
+#inline
+fn _tawami_as_ride_contacts(p): *TawamiRideContact { return p; }
+
+# Each of the contacts from `from` to `end` in turn stops its rider, as _tawami_meet stops a point: how far one has
+# moved at most.
+fn _tawami_ride_turn_ones(w: *TawamiWorld, from, end): f64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var h: f64 = w.small;
+    var hh: f64 = 1.0 / (h * h);
+    var moved: f64 = 0.0;
+    var c: *TawamiRideContact = _tawami_as_ride_contacts(from);
+    for (var left = (end - from) / sizeof(TawamiRideContact); left > 0; left = left - 1) {
+        var r: *TawamiRider = c.rider;
+        var t: *TawamiTouch = c.touch;
+        var n: *TawamiFour = c.felt;
+        var rub: f64 = c.rub;
+        c = c + 1;
+        var p: *TawamiFour = _tawami_row(place, r.point);
+        var light: f64 = p.w;
+        if (!(light > 0.0)) { continue; }
+        var ids: *i64 = _tawami_rider_ids(r);
+        var parts: *f64 = _tawami_rider_parts(r);
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        for (var k = 0; k < 8; k = k + 1) {          # those that aren't there have a part of 0
+            var o: *TawamiFour = _tawami_row(place, ids[k]);
+            var part: f64 = parts[k];
+            x = x + part * o.x;
+            y = y + part * o.y;
+            z = z + part * o.z;
+        }
+        var q: *TawamiFour = _tawami_row(was, r.point);
+        x = x - q.x;
+        y = y - q.y;
+        z = z - q.z;
+        var fx: f64 = t.force;
+        var fy: f64 = t.force_y;
+        var fz: f64 = t.force_z;
+        var least: f64 = -_tawami_more(n.w - q.w, 0.0);
+        var into: f64 = x * n.x + y * n.y + z * n.z;
+        var held: f64 = fx * n.x + fy * n.y + fz * n.z;
+        var stiff: f64 = hh / light;
+        var push: f64 = held + stiff * (least - into);
+        if (!(push > 0.0) && fx == 0.0 && fy == 0.0 && fz == 0.0) { continue; }
+        var sx: f64 = 0.0;
+        var sy: f64 = 0.0;
+        var sz: f64 = 0.0;
+        if (push > 0.0) {
+            sx = fx - held * n.x - stiff * (x - into * n.x);
+            sy = fy - held * n.y - stiff * (y - into * n.y);
+            sz = fz - held * n.z - stiff * (z - into * n.z);
+            var most: f64 = rub * push;
+            var pull: f64 = sx * sx + sy * sy + sz * sz;
+            if (pull > most * most) {
+                var some: f64 = most / f64_sqrt(pull);
+                sx = sx * some;
+                sy = sy * some;
+                sz = sz * some;
+            }
+            sx = sx + push * n.x;
+            sy = sy + push * n.y;
+            sz = sz + push * n.z;
+        }
+        t.force = sx;
+        t.force_y = sy;
+        t.force_z = sz;
+        var way: TawamiFour;
+        way.x = (sx - fx) / stiff;
+        way.y = (sy - fy) / stiff;
+        way.z = (sz - fz) / stiff;
+        moved = _tawami_more(moved, f64_abs(way.x) + f64_abs(way.y) + f64_abs(way.z));
+        var much: f64 = 1.0 / light;
+        for (var k = 0; k < 8; k = k + 1) {
+            var o: *TawamiFour = _tawami_row(place, ids[k]);
+            var part: f64 = parts[k];
+            _tawami_add(o, &way, much * part * o.w);
+        }
+    }
+    return moved;
+}
+
+# Prepares the desk of the kernel for that.
+fn _tawami_ride_desk(w: *TawamiWorld, desk: *i64): i64 {
+    if (w.fours == 0) { return 0; }
+    var h: f64 = w.small;
+    _tawami_put_four(desk, 0, 0.0);
+    _tawami_put_four(desk, 1, -0.0);
+    _tawami_put_four(desk, 2, 1.0 / (h * h));
+    return _tawami_put_four(desk, 3, 1.0);
+}
+
+# The same with a kernel, where there is one. desk: as _tawami_ride_desk has made it.
+fn _tawami_ride_turn(w: *TawamiWorld, from, end, desk: *i64): f64 {
+    if (w.fours == 0) { return _tawami_ride_turn_ones(w, from, end); }
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    _tawami_put_four(desk, 4, 0.0);
+    desk[20] = end;
+    _tawami_ride_turn_fours(from, place.ptr, was.ptr, desk);
+    var found: *f64 = _tawami_f64s(desk + 16);
+    return found[0];
+}
+
+# How many times bodies and riders take turns at most. A cube with many of them needs the most.
+const _TAWAMI_RIDE_TURNS = 40;
+
+# Bodies stop the riders of solid `n` that would get into them, and hold them back. What they do is what _tawami_touch
+# does with points. again: 1 when they have done so in this small step, and only have to put right what others did
+# since. list: an empty list to work with. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_stop(w: *TawamiWorld, n: *TawamiSolid, again, list: *TawamiBuf): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var bodies = tawami_bodies(w);
+    list.len = 0;
+    _tawami_carry_solid(w, n, place);
+    var most: f64 = 0.0;
+    var p: *TawamiFour = _tawami_row(place, n.corner);
+    var q: *TawamiFour = _tawami_row(was, n.corner);
+    for (var c = n.corners; c > 0; c = c - 1) {
+        most = _tawami_more(most, _tawami_step_of(p, q));
+        p = p + 1;
+        q = q + 1;
+    }
+    # Those that may touch: rider, and body.
+    var far: f64 = 3.0 * most + 0.000001;
+    var sunk = 0;
+    for (var i = 0; i < bodies; i = i + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, i);
+        var t: *TawamiTouch = _tawami_ride_touch_of(w, i, n.rider);
+        var f: *TawamiFour = _tawami_felt(w, i, n.corner);
+        q = _tawami_row(was, n.corner);
+        for (var c = 0; c < n.corners; c = c + 1) {
+            var knows = t.knows != 0.0 || t.knows_y != 0.0 || t.knows_z != 0.0;
+            if (again == 0) {
+                t.force = t.knows;
+                t.force_y = t.knows_y;
+                t.force_z = t.knows_z;
+            }
+            if (knows == 1 || f.w - q.w <= far) {
+                var to: *TawamiRideContact =
+                _tawami_as_ride_contacts(_tawami_buf_add(list, 1, sizeof(TawamiRideContact)));
+                if (to == 0) { return 0; }
+                to.rider = _tawami_rider_at(w, n.rider + c);
+                to.touch = t;
+                to.felt = f;
+                to.rub = s.rub;
+                sunk = sunk + (f.w - q.w < 0.0);
+            }
+            t = t + 1;
+            f = f + 1;
+            q = q + 1;
+        }
+    }
+    if (list.len == 0) { return 1; }
+    var end = list.ptr + list.len * sizeof(TawamiRideContact);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    _tawami_ride_desk(w, desk);
+    for (var turn = 0; turn < _TAWAMI_RIDE_TURNS; turn = turn + 1) {
+        var moved: f64 = _tawami_ride_turn(w, list.ptr, end, desk);
+        if (moved <= 0.0001 * most + 0.000000001) { break; }
+    }
+    if (sunk > 0 && again == 2) { _tawami_ride_out(w, n, list); }
+    _tawami_carry_solid(w, n, place);
+    if (again == 2) {                                # that is what the next small step begins with
+        var c: *TawamiRideContact = _tawami_as_ride_contacts(list.ptr);
+        for (var left = list.len; left > 0; left = left - 1) {
+            var t: *TawamiTouch = c.touch;
+            c = c + 1;
+            t.knows = t.force;
+            t.knows_y = t.force_y;
+            t.knows_z = t.force_z;
+        }
+    }
+    return 1;
+}
+
+# Riders that were in a body to begin with come out slowly, without a speed: where they were moves along. When one has
+# been brought out by others already, nothing more is done for it.
+fn _tawami_ride_out(w: *TawamiWorld, n: *TawamiSolid, list: *TawamiBuf): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var c: *TawamiRideContact = _tawami_as_ride_contacts(list.ptr);
+    for (var left = list.len; left > 0; left = left - 1) {
+        var r: *TawamiRider = c.rider;
+        var f: *TawamiFour = c.felt;
+        c = c + 1;
+        var id = r.point;
+        var q: *TawamiFour = _tawami_row(was, id);
+        if (!(f.w - q.w < 0.0)) { continue; }
+        var out: f64 = _tawami_creep() * w.small;
+        if (out > q.w - f.w) { out = q.w - f.w; }
+        # How far it has come out already, by what was done for others.
+        var x: f64 = q.x;
+        var y: f64 = q.y;
+        var z: f64 = q.z;
+        _tawami_carry(was, r);
+        var gone: f64 = (q.x - x) * f.x + (q.y - y) * f.y + (q.z - z) * f.z;
+        if (out > gone) {
+            _tawami_shove(w, was, id, f, out - gone);
+            _tawami_shove(w, place, id, f, out - gone);
+        }
+        q.x = x;                                     # for the next body that it is in
+        q.y = y;
+        q.z = z;
+    }
+    return _tawami_carry_solid(w, n, was);
+}
+
+# How deep a rider of solid n is in a body at the end of a small step, further than it was at the beginning, at most:
+# as in _tawami_dipped, before anything was moved apart.
+fn _tawami_ride_depth(w: *TawamiWorld, n: *TawamiSolid): f64 {
+    var deep: f64 = 0.0;
+    var before: *TawamiBuf = _tawami_was(w);
+    if (w.each == 1 && w.eased == 1) { before = _tawami_starts(w); }
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, i);
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), n.corner);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), n.corner);
+        var o: *TawamiFour = _tawami_row(before, n.corner);
+        for (var c = n.corners; c > 0; c = c - 1) {
+            var m: f64[3];
+            var gap: f64 = _tawami_gap(s, p, &m) - q.w;
+            if (gap < -deep) {
+                var then: f64 = _tawami_less(_tawami_gap(s, o, &m) - q.w, 0.0);
+                deep = _tawami_more(deep, then - gap);
+            }
+            p = p + 1;
+            q = q + 1;
+            o = o + 1;
+        }
+    }
+    return deep;
+}
+
+# After everybody else has moved it: bodies stop the riders of solid n once more, and when that isn't enough, it stops
+# on its way. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_last(w: *TawamiWorld, n: *TawamiSolid, list: *TawamiBuf): i64 {
+    if (_tawami_ride_depth(w, n) <= _tawami_dip()) { return 1; }
+    if (_tawami_ride_stop(w, n, 1, list) == 0) { return 0; }
+    for (var turn = 0; turn < 4 && _tawami_ride_depth(w, n) > _tawami_dip(); turn = turn + 1) {
+        var part: f64 = 0.5;
+        if (turn == 3) {
+            _tawami_ride_back(w, n);
+            break;
+        }
+        w.dip_stops = w.dip_stops + 1;
+        _tawami_rein(w, n, _tawami_was(w), _tawami_place(w), part);
+    }
+    return 1;
+}
+
+# Bodies stop the riders of some solids. A job.
+fn _tawami_ride_touch(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    var note: *TawamiNote = _tawami_note(w, k);
+    for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0) { continue; }
+        var list: *TawamiBuf = _tawami_note_list(note);
+        if (_tawami_ride_stop(w, n, 2 * about, list) == 0) { note.bad = 1; }
+        # Where nothing was near, nothing is in a body.
+        if (about == 1 && list.len > 0 && _tawami_ride_last(w, n, list) == 0) { note.bad = 1; }
+    }
+    return 0;
+}
+
+# The same for all: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_touch_all(w: *TawamiWorld, last): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_ride_touch, last, tasks);
+    for (var k = 0; k < tasks; k = k + 1) {
+        var note: *TawamiNote = _tawami_note(w, k);
+        if (note.bad == 1) { return 0; }
+    }
+    return 1;
+}
+
+# What the riders of solid n feel of the bodies where the points in `row` are, into the row `into` of all bodies.
+fn _tawami_ride_feel(w: *TawamiWorld, n: *TawamiSolid, row: *TawamiBuf, into: *TawamiBuf): i64 {
+    for (var j = 0; j < tawami_bodies(w); j = j + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, j);
+        var f: *TawamiFour = _tawami_fours(into.ptr + (j * w.wide + n.corner) * _TAWAMI_ROW);
+        var p: *TawamiFour = _tawami_row(row, n.corner);
+        for (var i = n.corners; i > 0; i = i - 1) {
+            f.w = _tawami_gap(s, p, f);
+            f = f + 1;
+            p = p + 1;
+        }
+    }
+    return 0;
+}
+
+# After solids have been moved apart without a force: the riders of these feel something else from where they were.
+fn _tawami_ride_nudged(w: *TawamiWorld): i64 {
+    if (w.nudged == 0) { return 0; }
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    for (var j = 0; j < solids.len; j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0 || marks[n.corner] != w.nudged) { continue; }
+        _tawami_ride_feel(w, n, _tawami_was(w), _tawami_felts(w));
+    }
+    return 0;
+}
+
+# Notes that the riders of solid n have moved, and what they feel now (src/dips.cyr).
+fn _tawami_ride_moved(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    _tawami_carry_solid(w, n, place);
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    for (var i = n.corner; i < n.corner + n.corners; i = i + 1) { marks[i] = w.dip_turns; }
+    return _tawami_ride_feel(w, n, place, _tawami_nexts(w));
+}
+
+# At the end of a small step: no rider is deeper in a body than it was. stay: 1 when solids in which one is have to
+# stay where they were, as bodies have stopped them in vain. 1 when there was such a one, 0, or -1 when memory is
+# refused.
+fn _tawami_ride_right(w: *TawamiWorld, stay): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var found = 0;
+    for (var j = 0; j < b.len; j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0) { continue; }
+        if (_tawami_ride_depth(w, n) <= _tawami_dip()) { continue; }
+        if (stay == 1) { _tawami_ride_back(w, n); }
+        elif (_tawami_ride_last(w, n, _tawami_desk(w)) == 0) { return -1; }
+        _tawami_ride_moved(w, n);
+        found = 1;
+    }
+    return found;
+}
+
+# ── what pulls at them ──────────────────────────────────────────────────────────────────────────────────────────────
+
+# Hands the forces on riders in `rows` down to the points that carry them, with what bodies did to them in the last
+# small step.
+fn _tawami_ride_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    var touches: *TawamiBuf = _tawami_ride_touches(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var r: *TawamiRider = _tawami_rider_at(w, i);
+        var f: *TawamiFour = _tawami_row(rows, r.point);
+        for (var j = 0; i < w.ride_wide && j < touches.len / w.ride_wide; j = j + 1) {
+            var t: *TawamiTouch = _tawami_ride_touch_of(w, j, i);
+            f.x = f.x + t.force;
+            f.y = f.y + t.force_y;
+            f.z = f.z + t.force_z;
+        }
+        var ids: *i64 = _tawami_rider_ids(r);
+        var parts: *f64 = _tawami_rider_parts(r);
+        for (var k = 0; k < r.many; k = k + 1) { _tawami_add(_tawami_row(rows, ids[k]), f, parts[k]); }
+        f.x = 0.0;
+        f.y = 0.0;
+        f.z = 0.0;
+    }
+    return 0;
 }
 
 # --- body.cyr ---
@@ -16697,7 +18152,8 @@ fn _tawami_touches_of(w: *TawamiWorld, i): *TawamiTouch {
 }
 
 # Lets the `count` points from number `first` on keep `far` metres away from bodies: half the thickness of a cloth, or
-# the radius of a rope. From 0, as they are made, to 1000. An error code.
+# the radius of a rope. From 0, as they are made, to 1000. Of a solid only what can touch at all does so
+# (tawami_solid_thick). An error code.
 fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     if (first < 0 || count < 0 || count > tawami_points(w) || first > tawami_points(w) - count) {
@@ -16707,7 +18163,7 @@ fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
     _tawami_wake_all(w);
     for (var i = 0; i < count; i = i + 1) {
         var q: *TawamiFour = _tawami_row(_tawami_was(w), first + i);
-        q.w = far;
+        if (q.w >= 0.0) { q.w = far; }
     }
     w.horizon = 0.0;                                 # for src/close.cyr
     return TAWAMI_ERR_NONE;
@@ -16838,6 +18294,7 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64, least): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), j);
     var q: *f64 = _tawami_row(_tawami_was(w), j);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), j);
+    if (!(v.w > 0.0)) { return 0; }                  # a rider, which src/ride.cyr looks after
     var reach: f64 = f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
     var gaps: f64[8];
     var ways: f64[24];
@@ -16923,7 +18380,7 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
             t.force_y = t.knows_y;
             t.force_z = t.knows_z;
             if (i == 0) { l.w = 0.0; }
-            if (p.w > 0.0) {
+            if (p.w > 0.0 && v.w > 0.0) {            # what has no mass is a rider, and has its own turn
                 var gap: f64 = n.w - q.w;
                 # Not into the body, or not further than it was.
                 if (_tawami_meet(s.rub, -_tawami_more(gap, 0.0), n, t, p, q, v.w * hh) == 1) { l.w = 1.0; }
@@ -16987,6 +18444,14 @@ fn tawami_pressure(w: *TawamiWorld, i, out: *f64): i64 {
     if (w.wide == 0 || i >= b.len / w.wide) { return 1; }      # nothing has moved since it came
     var t: *TawamiTouch = _tawami_touches_of(w, i);
     for (var n = w.wide; n > 0; n = n - 1) {
+        out[0] = out[0] - t.force;
+        out[1] = out[1] - t.force_y;
+        out[2] = out[2] - t.force_z;
+        t = t + 1;
+    }
+    var riders: *TawamiBuf = _tawami_ride_touches(w);
+    t = _tawami_ride_touch_of(w, i, 0);
+    for (var n = w.ride_wide; n > 0 && riders.len > i * w.ride_wide; n = n - 1) {
         out[0] = out[0] - t.force;
         out[1] = out[1] - t.force_y;
         out[2] = out[2] - t.force_z;
@@ -17563,10 +19028,12 @@ fn _tawami_pair_up(w: *TawamiWorld, row: *TawamiBuf, far: f64): i64 {
 fn _tawami_fastest(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_first_of(w, k);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
     var most: f64 = 0.0;
     for (var n = _tawami_first_of(w, k + 1) - from; n > 0; n = n - 1) {
-        most = _tawami_more(most, v.x * v.x + v.y * v.y + v.z * v.z);
+        if (q.w >= 0.0) { most = _tawami_more(most, v.x * v.x + v.y * v.y + v.z * v.z); }
         v = v + 1;
+        q = q + 1;
     }
     var note: *TawamiNote = _tawami_note(w, k);
     note.x = most;
@@ -17933,12 +19400,7 @@ fn _tawami_skin_remember_ones(w: *TawamiWorld, from, end): i64 {
         r.force = r.knows;
         r.force_y = r.knows_y;
         r.force_z = r.knows_z;
-        var a: *TawamiFour = _tawami_row(place, r.a);
-        var b: *TawamiFour = _tawami_row(place, r.b);
-        var c: *TawamiFour = _tawami_row(place, r.c);
-        _tawami_add(_tawami_row(speed, r.a), &f, w.small * r.wa * a.w);
-        _tawami_add(_tawami_row(speed, r.b), &f, w.small * r.wb * b.w);
-        _tawami_add(_tawami_row(speed, r.c), &f, w.small * r.wc * c.w);
+        _tawami_lever(w, speed, r, &f, w.small);
     }
     return 0;
 }
@@ -18078,7 +19540,9 @@ fn _tawami_for_holds(w: *TawamiWorld, job, last): i64 {
 
 # The same for all holds.
 fn _tawami_skin_remember(w: *TawamiWorld): i64 {
-    return _tawami_for_holds(w, &_tawami_skin_remember_some, 0);
+    _tawami_for_holds(w, &_tawami_skin_remember_some, 0);
+    var from = _tawami_riding_from(_tawami_hold_rounds(w), 0);
+    return _tawami_skin_remember_ones(w, from, from + _tawami_riding_long(_tawami_hold_rounds(w)));
 }
 
 # How far the point whose rows are p and q has moved from q to p.
@@ -18087,8 +19551,21 @@ fn _tawami_step_of(p: *TawamiFour, q: *TawamiFour): f64 {
     return f64_abs(p.x - q.x) + f64_abs(p.y - q.y) + f64_abs(p.z - q.z);
 }
 
+# What holds the place of a hold whose patch has riders (src/ride.cyr).
+fn _tawami_hold_grip(w: *TawamiWorld, r: *TawamiHold, g: *TawamiGrip): i64 {
+    g.many = 0;
+    _tawami_grip_on(w, g, r.a, r.wa);
+    _tawami_grip_on(w, g, r.b, r.wb);
+    return _tawami_grip_on(w, g, r.c, r.wc);
+}
+
 # One over the mass that is felt at the place of a hold, or 0.0 when all points of its patch are held.
 fn _tawami_light(w: *TawamiWorld, r: *TawamiHold): f64 {
+    if (_tawami_riding(w, r.a, r.b, r.c, r.c) == 1) {
+        var g: TawamiGrip;
+        _tawami_hold_grip(w, r, &g);
+        return _tawami_grip_light(w, &g);
+    }
     var b: *TawamiBuf = _tawami_place(w);
     var pa: *TawamiFour = _tawami_row(b, r.a);
     var pb: *TawamiFour = _tawami_row(b, r.b);
@@ -18098,6 +19575,12 @@ fn _tawami_light(w: *TawamiWorld, r: *TawamiHold): f64 {
 
 # Moves the points of a hold's patch in `row` as `much` times f (three f64s), applied at its place, moves them.
 fn _tawami_lever(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiHold, f: *TawamiFour, much: f64): i64 {
+    if (_tawami_riding(w, r.a, r.b, r.c, r.c) == 1) {
+        var g: TawamiGrip;
+        _tawami_hold_grip(w, r, &g);
+        _tawami_grip_push(w, row, &g, f, much);
+        return _tawami_carry_these(w, row, r.a, r.b, r.c, r.c);
+    }
     var b: *TawamiBuf = _tawami_place(w);
     var pa: *TawamiFour = _tawami_row(b, r.a);
     var pb: *TawamiFour = _tawami_row(b, r.b);
@@ -18121,6 +19604,7 @@ fn _tawami_hair(): f64 { return 0.000001; }
 # learn of that force, and the forces that are learned around it would push each other up until something slips (note
 # 009).
 fn _tawami_stop_patch(w: *TawamiWorld, r: *TawamiHold, hh: f64, now): i64 {
+    _tawami_carry_these(w, _tawami_place(w), r.a, r.b, r.c, r.c);
     var light: f64 = _tawami_light(w, r);
     if (!(light > 0.0)) { return 0; }
     var place: *TawamiBuf = _tawami_place(w);
@@ -18195,6 +19679,7 @@ fn _tawami_lift(w: *TawamiWorld, r: *TawamiHold, out: f64): i64 {
         _tawami_lever(w, was, r, &n, -out / light);
         return 0;
     }
+    _tawami_carry_mounts(w, was, r.a, r.b, r.c, r.c);
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
             var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
@@ -18207,7 +19692,12 @@ fn _tawami_lift(w: *TawamiWorld, r: *TawamiHold, out: f64): i64 {
 # The lowest place of a patch where it is now, in the middle of a small step: into `low`, 1, or 0 when it is one of
 # its points.
 fn _tawami_lie_now(w: *TawamiWorld, low: *TawamiHold): i64 {
-    var place: *TawamiBuf = _tawami_place(w);
+    return _tawami_lie_there(w, _tawami_place(w), low, w.reach);
+}
+
+# The same where the points are in `place`, a row of which nobody has found out what it feels, unless it can't be
+# nearer than `far`.
+fn _tawami_lie_there(w: *TawamiWorld, place: *TawamiBuf, low: *TawamiHold, far: f64): i64 {
     var s: *TawamiBody = _tawami_body_at(w, low.body);
     var fa: f64[4];
     var fb: f64[4];
@@ -18218,7 +19708,7 @@ fn _tawami_lie_now(w: *TawamiWorld, low: *TawamiHold): i64 {
     fa[3] = _tawami_gap(s, pa, &fa);
     fb[3] = _tawami_gap(s, pb, &fb);
     fc[3] = _tawami_gap(s, pc, &fc);
-    return _tawami_lie(w, low, pa, pb, pc, &fa, &fb, &fc, w.reach);
+    return _tawami_lie(w, low, pa, pb, pc, &fa, &fb, &fc, far);
 }
 
 # Adds a hold at the place `low` of a pair, unless there is one already. 1, or 0 when memory is refused.
@@ -18362,14 +19852,15 @@ fn _tawami_come(w: *TawamiWorld, about, k): i64 {
         _tawami_put_four(desk, 0, 0.0);
         _tawami_put_four(desk, 1, 0.0);
         _tawami_put_four(desk, 2, -0.0);
+        _tawami_put_four(desk, 3, 0.0);
         var at: i64 = p;
-        desk[12] = at + n * _TAWAMI_ROW;
-        desk[13] = m;
-        desk[13] = desk[13] - at;
-        desk[14] = q;
-        desk[14] = desk[14] - at;
-        desk[15] = l;
-        desk[15] = desk[15] - at;
+        desk[16] = at + n * _TAWAMI_ROW;
+        desk[17] = m;
+        desk[17] = desk[17] - at;
+        desk[18] = q;
+        desk[18] = desk[18] - at;
+        desk[19] = l;
+        desk[19] = desk[19] - at;
         var did = (_tawami_come_fours(at, desk) - at) / _TAWAMI_ROW;
         for (var i = 0; i < 4; i = i + 1) {
             most = _tawami_more(most, found[i]);
@@ -18383,10 +19874,12 @@ fn _tawami_come(w: *TawamiWorld, about, k): i64 {
     }
     while (n > 0) {
         n = n - 1;
-        most = _tawami_more(most, _tawami_step_of(p, m));
         var way: f64 = _tawami_step_of(p, q);
         l.x = way;
-        step = _tawami_more(step, way);
+        if (q.w >= 0.0) {                            # what can't touch anything doesn't count (src/coat.cyr)
+            most = _tawami_more(most, _tawami_step_of(p, m));
+            step = _tawami_more(step, way);
+        }
         l = l + 1;
         p = p + 1;
         m = m + 1;
@@ -18695,6 +20188,8 @@ fn _tawami_skin_end(w: *TawamiWorld, r: *TawamiHold, last): i64 {
         return r.near;
     }
     var learn: f64 = w.teach;
+    var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), r.a);
+    if (woven.w < 0.0) { learn = w.teach_cubes; }    # it keeps pace with the cubes (src/rest.cyr)
     if (r.gap < 0.0) {                               # inside from the beginning: out, without a speed
         var out: f64 = _tawami_creep() * w.small;
         if (out > -r.gap) { out = -r.gap; }
@@ -18731,6 +20226,8 @@ fn _tawami_skin(w: *TawamiWorld, last): i64 {
     if (last == 0 && _tawami_was_ahead(w, _TAWAMI_AHEAD_UNMARKED) == 0) { _tawami_for_points(w, &_tawami_unmark, 0); }
     w.pressing = 0;
     _tawami_for_holds(w, &_tawami_skin_some, last);
+    var from = _tawami_riding_from(_tawami_hold_rounds(w), last);
+    w.pressing = w.pressing + _tawami_skin_ones(w, from, from + _tawami_riding_long(_tawami_hold_rounds(w)), last);
     if (last == 1 && _tawami_link_holds(w, 0) == 0) { return -1; }
     return w.pressing;
 }
@@ -18839,6 +20336,43 @@ fn _tawami_come_of(w: *TawamiWorld, r: *TawamiPair): f64 {
     return _tawami_more(step, _tawami_step_of(_tawami_row(place, r.c), _tawami_row(was, r.c)));
 }
 
+# 1 when a point of a pair has been moved apart from another part in this small step, which counts neither as a way nor
+# as a speed.
+fn _tawami_nudge_of(w: *TawamiWorld, r: *TawamiPair): i64 {
+    if (w.nudged == 0) { return 0; }
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    return marks[r.a] >= w.nudged || marks[r.b] >= w.nudged || marks[r.c] >= w.nudged;
+}
+
+# Puts the number of a turn at all riders of a solid.
+fn _tawami_mark_riders(marks: *i64, n: *TawamiSolid, turn): i64 {
+    for (var i = n.corner; i < n.corner + n.corners; i = i + 1) { marks[i] = turn; }
+    return 0;
+}
+
+# Notes that the points of a pair, and the riders beside them, have been moved so.
+fn _tawami_nudged(w: *TawamiWorld, r: *TawamiClose): i64 {
+    if (_tawami_moved_room(w) == 0) { return 0; }    # that is asked again, and then it is an error
+    if (w.nudged == 0) {
+        w.dip_turns = w.dip_turns + 1;
+        w.nudged = w.dip_turns;
+    }
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    marks[r.a] = w.nudged;
+    marks[r.b] = w.nudged;
+    marks[r.c] = w.nudged;
+    marks[r.d] = w.nudged;
+    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 0) { return 0; }
+    var mounts: i64[4];
+    var many = _tawami_mounts_of(w, r.a, r.b, r.c, r.d, &mounts);
+    for (var k = 0; k < many; k = k + 1) {
+        _tawami_mark_riders(marks, mounts[k], w.nudged);
+    }
+    return 0;
+}
+
 # How far the place `low` of a patch is from its body when its points are where `row` has them, less what it keeps
 # away. For a thread at a sharp edge that is less than low.gap says, which is measured along the way out between both
 # sides. For a face low.gap is how far it has to go until it is free, and no place on it is deeper than that.
@@ -18862,22 +20396,35 @@ fn _tawami_true_gap(w: *TawamiWorld, row: *TawamiBuf, low: *TawamiHold): f64 {
 
 # 1 when the patch of pair `r` has moved, and has dipped into its body. Its lowest place is in `low` then.
 fn _tawami_dipped(w: *TawamiWorld, r: *TawamiPair, low: *TawamiHold): i64 {
-    if (!(_tawami_come_of(w, r) > _tawami_still())) { return 0; }
+    if (!(_tawami_come_of(w, r) > _tawami_still())) {
+        if (_tawami_nudge_of(w, r) == 0) { return 0; }
+    }
     memset(low, 0, sizeof(TawamiHold));
     low.patch = r.patch;
     low.body = r.body;
     low.a = r.a;
     low.b = r.b;
     low.c = r.c;
-    if (_tawami_lie_now(w, low) == 0) { return 0; }
+    # What the points feel has to allow it, as for the kernels: a face whose plane cuts the body somewhere beside it
+    # would else count as deep, wherever it is.
+    if (_tawami_lie_there(w, _tawami_place(w), low, -0.9 * _tawami_dip()) == 0) { return 0; }
     if (!(low.gap < -_tawami_dip())) { return 0; }
     var gap: f64 = _tawami_true_gap(w, _tawami_place(w), low);
     if (!(gap < -_tawami_dip())) { return 0; }
     # Was it as deep at the beginning?
     var old: TawamiHold;
     memcpy(&old, low, sizeof(TawamiHold));
-    if (_tawami_lie_in(w, _tawami_was(w), &old, 0.0) == 0) { return 1; }
-    var then: f64 = _tawami_true_gap(w, _tawami_was(w), &old);
+    # That is where it was before parts that were too near were moved apart (src/close.cyr), if some were.
+    var before: *TawamiBuf = _tawami_was(w);
+    var there = 0;
+    if (w.each == 1 && w.eased == 1) {
+        before = _tawami_starts(w);
+        there = _tawami_lie_there(w, before, &old, 0.0);
+    } else {
+        there = _tawami_lie_in(w, before, &old, 0.0);
+    }
+    if (there == 0) { return 1; }
+    var then: f64 = _tawami_true_gap(w, before, &old);
     return gap < then - 0.000000001;                 # but for rounding, or it would creep in
 }
 
@@ -19002,7 +20549,12 @@ fn _tawami_undip(w: *TawamiWorld, i, hh: f64): i64 {
     _tawami_between(w, r.a, hh, 1);
     _tawami_between(w, r.b, hh, 1);
     if (r.c != r.a) { _tawami_between(w, r.c, hh, 1); }
-    return 1;
+    if (_tawami_riding(w, r.a, r.b, r.c, r.c) == 0) { return 1; }
+    var mounts: i64[4];
+    var many = _tawami_mounts_of(w, r.a, r.b, r.c, r.c, &mounts);
+    var fine = 1;
+    for (var k = 0; k < many; k = k + 1) { fine = fine & _tawami_ride_stop(w, mounts[k], 1, _tawami_desk(w)); }
+    return fine;
 }
 
 # The points of pair i stop on their way, as late as they can: where its patch hasn't dipped in.
@@ -19014,10 +20566,14 @@ fn _tawami_dip_stop(w: *TawamiWorld, i): i64 {
     ids[2] = r.c;
     var ones = 2 + (r.c != r.a);
     var low: TawamiHold;
+    var mounts: i64[4];
+    var many = _tawami_mounts_of(w, r.a, r.b, r.c, r.c, &mounts);
     for (var turn = 0; turn < 4 && _tawami_dipped(w, r, &low) == 1; turn = turn + 1) {
         var part: f64 = 0.5;
         if (turn == 3) { part = 0.0; }
+        for (var k = 0; k < many; k = k + 1) { _tawami_rein(w, mounts[k], _tawami_was(w), _tawami_place(w), part); }
         for (var k = 0; k < ones; k = k + 1) {
+            if (_tawami_mount_of(w, ids[k]) != 0) { continue; }                 # it has stopped as a whole
             var p: *TawamiFour = _tawami_row(_tawami_place(w), ids[k]);
             var q: *TawamiFour = _tawami_row(_tawami_was(w), ids[k]);
             p.x = q.x + part * (p.x - q.x);
@@ -19028,7 +20584,7 @@ fn _tawami_dip_stop(w: *TawamiWorld, i): i64 {
     return 0;
 }
 
-# Notes that the points of pair i have moved, and what they feel now.
+# Notes that the points of pair i have moved, and what they feel now; and all riders beside them.
 fn _tawami_dip_moved(w: *TawamiWorld, i): i64 {
     var r: *TawamiPair = _tawami_pair_at(w, i);
     var b: *TawamiBuf = _tawami_moved(w);
@@ -19047,6 +20603,9 @@ fn _tawami_dip_moved(w: *TawamiWorld, i): i64 {
         f = row + r.c;
         f.w = _tawami_gap(s, _tawami_row(_tawami_place(w), r.c), f);
     }
+    var mounts: i64[4];
+    var many = _tawami_mounts_of(w, r.a, r.b, r.c, r.c, &mounts);
+    for (var k = 0; k < many; k = k + 1) { _tawami_ride_moved(w, mounts[k]); }
     return 0;
 }
 
@@ -19075,25 +20634,57 @@ fn _tawami_sunk_again(w: *TawamiWorld): i64 {
     return 1;
 }
 
-# At the end of a small step: whatever has dipped into a body comes out again. 1 when something had, 0, or -1 when
-# memory is refused. What the points feel then is in `nexts`.
+# Adds those pairs to `sunk` that have dipped in because a part of a solid has been moved apart from another one. The
+# others are in it already. 1, or 0 when memory is refused.
 #must_use
-fn _tawami_out_again(w: *TawamiWorld): i64 {
+fn _tawami_sunk_nudged(w: *TawamiWorld): i64 {
+    if (w.nudged == 0) { return 1; }
+    var pairs: *TawamiBuf = _tawami_pairs(w);
+    var sunk: *TawamiBuf = _tawami_sunk(w);
+    var r: *TawamiPair = _tawami_pair_at(w, 0);
+    for (var i = 0; i < pairs.len; i = i + 1) {
+        if (_tawami_nudge_of(w, r) == 1 && !(_tawami_come_of(w, r) > _tawami_still())) {
+            var low: TawamiHold;
+            if (_tawami_dipped(w, r, &low) == 1) {
+                var to = _tawami_buf_add(sunk, 1, 8);
+                if (to == 0) { return 0; }
+                store64(to, i);
+            }
+        }
+        r = r + 1;
+    }
+    return 1;
+}
+
+# Room for a turn for each point: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_moved_room(w: *TawamiWorld): i64 {
+    var moved: *TawamiBuf = _tawami_moved(w);
+    if (moved.len >= tawami_points(w)) { return 1; }
+    return _tawami_buf_add(moved, tawami_points(w) - moved.len, 8) != 0;
+}
+
+# At the end of a small step: whatever has dipped into a body comes out again. 1 when something had, 0, or -1 when
+# memory is refused. What the points feel then is in `nexts`. again: 1 when somebody has moved since the bodies stopped
+# the riders.
+#must_use
+fn _tawami_out_again(w: *TawamiWorld, again): i64 {
     if (_tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT) == 0) { _tawami_for_awake(w, &_tawami_feel_some, 1); }
     w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT;
     var b: *TawamiBuf = _tawami_pairs(w);
-    if (b.len == 0) { return 0; }
+    if (_tawami_moved_room(w) == 0) { return -1; }
+    var reined = 0;
+    if (again == 1) { reined = _tawami_ride_right(w, 0); }
+    if (reined < 0) { return -1; }
+    if (b.len == 0) { return reined; }
     var tasks = _tawami_tasks(b.len, _TAWAMI_PAIRS);
     _tawami_notes_clear(w, tasks);
     _tawami_do(w, &_tawami_dip_some, 0, tasks);
     var sunk: *TawamiBuf = _tawami_sunk(w);
     sunk.len = 0;
     if (_tawami_gather_lists(w, tasks, sunk, 8) == 0) { return -1; }
-    if (sunk.len == 0) { return 0; }
-    var moved: *TawamiBuf = _tawami_moved(w);
-    if (moved.len < tawami_points(w)) {
-        if (_tawami_buf_add(moved, tawami_points(w) - moved.len, 8) == 0) { return -1; }
-    }
+    if (_tawami_sunk_nudged(w) == 0) { return -1; }
+    if (sunk.len == 0) { return reined; }
     var hh: f64 = 1.0 / (w.small * w.small);
     for (var turn = 0; sunk.len > 0; turn = turn + 1) {
         w.dip_turns = w.dip_turns + 1;
@@ -19101,17 +20692,75 @@ fn _tawami_out_again(w: *TawamiWorld): i64 {
             var i = load64(sunk.ptr + 8 * j);
             if (turn >= _TAWAMI_DIP_TURNS) {
                 w.dip_stops = w.dip_stops + 1;
-                _tawami_dip_stop(w, i);
+                # Where it was a moment ago may be in the body, if it was moved apart from something.
+                if (w.nudged > 0) { _tawami_go_home(w, i); } else { _tawami_dip_stop(w, i); }
             } elif (_tawami_undip(w, i, hh) == 0) {
                 return -1;
             }
             _tawami_dip_moved(w, i);
         }
-        if (_tawami_sunk_again(w) == 0) { return -1; }
+        # The points of a solid may get into a body by it, and what puts them right may dip another part of it in.
+        if (_tawami_ride_right(w, turn >= _TAWAMI_DIP_TURNS) < 0 || _tawami_sunk_again(w) == 0) { return -1; }
     }
     w.dips = w.dips + 1;
     _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);     # they have moved since
     if (_tawami_link_holds(w, 0) == 0) { return -1; }
+    return 1;
+}
+
+# Puts the points of pair i, or the solids with riders that they belong to, back to where the small step began.
+fn _tawami_go_home(w: *TawamiWorld, i): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var starts: *TawamiBuf = _tawami_starts(w);
+    var r: *TawamiPair = _tawami_pair_at(w, i);
+    var ids: i64[3];
+    ids[0] = r.a;
+    ids[1] = r.b;
+    ids[2] = r.c;
+    for (var k = 0; k < 3; k = k + 1) {
+        var n: *TawamiSolid = _tawami_mount_of(w, ids[k]);
+        if (n != 0) {
+            _tawami_ride_home(w, n);
+            continue;
+        }
+        var o: *TawamiFour = _tawami_row(starts, ids[k]);
+        memcpy(_tawami_row(place, ids[k]), o, 24);
+        memcpy(_tawami_row(was, ids[k]), o, 24);
+    }
+    return 0;
+}
+
+# When neither rule of a small step gives way, that nothing is deeper in a body and that nothing passes through
+# anything: what is in a body stays where it was, and so does what is in its way then, until both are kept. In the end
+# they are, as all of it could have stayed. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_stay(w: *TawamiWorld): i64 {
+    var pairs: *TawamiBuf = _tawami_pairs(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var sunk: *TawamiBuf = _tawami_sunk(w);
+    var tasks = _tawami_tasks(pairs.len, _TAWAMI_PAIRS);
+    while (1 == 1) {
+        _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
+        _tawami_for_awake(w, &_tawami_feel_some, 1);
+        _tawami_notes_clear(w, tasks);
+        _tawami_do(w, &_tawami_dip_some, 0, tasks);
+        sunk.len = 0;
+        if (_tawami_gather_lists(w, tasks, sunk, 8) == 0 || _tawami_sunk_nudged(w) == 0) { return 0; }
+        var found = sunk.len;
+        for (var j = 0; j < sunk.len; j = j + 1) { _tawami_go_home(w, load64(sunk.ptr + 8 * j)); }
+        for (var j = 0; j < solids.len; j = j + 1) {
+            var n: *TawamiSolid = _tawami_solid_at(w, j);
+            if (n.corners == 0 || _tawami_ride_depth(w, n) <= _tawami_dip()) { continue; }
+            _tawami_ride_home(w, n);
+            found = found + 1;
+        }
+        if (found == 0) { break; }
+        w.dip_stops = w.dip_stops + found;
+        _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);
+        if (_tawami_stop_all(w) == 0) { return 0; }
+    }
+    w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT;
     return 1;
 }
 
@@ -19146,7 +20795,8 @@ const _TAWAMI_THREADS = 1;
 # - thick: how far apart they stay, in metres.
 # - free: how far apart they were when they were last looked at or found, plus 2·w.gone. Less 2·w.gone it is what they
 #   still are at least. What is found when a pair is looked at, from wa to inner, is 0 until that happens.
-# - awake: 1 when they are near enough to be looked at in this small step. busy: 1 when they are worked on, as well.
+# - awake: 1 when they are near enough to be looked at in this small step. busy: 0, or of which sort they are when they
+#   are worked on, as well: 1 for a point and a face, 2 for threads, and 2 more for each part that belongs to a solid.
 #   hue: the round in which that is done (src/rounds.cyr), or -1.
 # - wa to inner: what a look at them at the beginning of the small step has found, in the same order as in TawamiLook.
 # - knows, force: as in TawamiTouch, on the first part.
@@ -19429,6 +21079,144 @@ fn _tawami_look_at(r: *TawamiClose, row: *TawamiBuf): i64 { return _tawami_look_
 
 # ── contact ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# ── which way is out of a solid ─────────────────────────────────────────────────────────────────────────────────────
+#
+# Where a point is nearest to a side or a corner of a face, the way between the two leans, and along a leaning way
+# something fast is stopped before it is there. That is right at the rim of a thing. But a flat piece of a surface has
+# such sides, too, in its middle. What slides over it is right above one face and a little before the next, and would
+# be caught at each seam. So the way has to lead out of both: what is joined to the two places may not lie further that
+# way than they do.
+
+# How much further than a corner something that is joined to it may lie along a way, as a part of how far away it is.
+#inline
+fn _tawami_leans(): f64 { return 0.1; }
+
+# 1 when no point that a side joins to point `id` of a solid lies further than `at` along the way n. with: only those
+# count that are joined to this one, too, or all when it is -1.
+fn _tawami_foremost(w: *TawamiWorld, id, with, at: *TawamiFour, n: *TawamiFour): i64 {
+    var rims: *TawamiBuf = _tawami_rims(w);
+    var of: *TawamiBuf = _tawami_rim_of(w);
+    var starts: *TawamiBuf = _tawami_starts(w);
+    if (id >= of.len) { return 1; }
+    if (load64(of.ptr + 8 * id) == 0) { return 1; }  # it belongs to no solid
+    var list: *i64 = _tawami_i64s(rims.ptr);
+    var from = load64(of.ptr + 8 * id);
+    var other = 0;
+    if (with >= 0) { other = load64(of.ptr + 8 * with); }
+    for (var i = 1; i <= list[from]; i = i + 1) {
+        var q = list[from + i];
+        if (with >= 0) {
+            var joined = 0;
+            for (var j = 1; j <= list[other]; j = j + 1) { if (list[other + j] == q) { joined = 1; } }
+            if (joined == 0) { continue; }
+        }
+        var p: *TawamiFour = _tawami_row(starts, q);
+        var x: f64 = p.x - at.x;
+        var y: f64 = p.y - at.y;
+        var z: f64 = p.z - at.z;
+        if (x * n.x + y * n.y + z * n.z > _tawami_leans() * f64_sqrt(x * x + y * y + z * z)) { return 0; }
+    }
+    return 1;
+}
+
+# The same for two threads: when the way between them doesn't lead out of both solids, the contact doesn't count. Such
+# a thread lies in the middle of a flat piece, or in a hollow.
+fn _tawami_way_out_threads(w: *TawamiWorld, r: *TawamiClose): i64 {
+    var starts: *TawamiBuf = _tawami_starts(w);
+    var o: TawamiFour;
+    var n: TawamiFour;
+    o.x = 0.0;
+    o.y = 0.0;
+    o.z = 0.0;
+    n.x = -r.nx;
+    n.y = -r.ny;
+    n.z = -r.nz;
+    _tawami_add(&o, _tawami_row(starts, r.a), r.wa);
+    _tawami_add(&o, _tawami_row(starts, r.b), r.wb);
+    if (_tawami_foremost(w, r.a, r.b, &o, &n) == 1) {
+        o.x = 0.0;
+        o.y = 0.0;
+        o.z = 0.0;
+        n.x = r.nx;
+        n.y = r.ny;
+        n.z = r.nz;
+        _tawami_add(&o, _tawami_row(starts, r.c), -r.wc);
+        _tawami_add(&o, _tawami_row(starts, r.d), -r.wd);
+        if (_tawami_foremost(w, r.c, r.d, &o, &n) == 1) { return 0; }
+    }
+    r.inner = 0;
+    return 0;
+}
+
+# After a look at a pair of a point and a face, at least one of which belongs to a solid: when the way between them
+# doesn't lead out of the face's solid, it is that at right angles to the face, if the point is on that side; and when
+# it doesn't lead out of the point's, somebody else is nearer, and the contact doesn't count.
+fn _tawami_way_out(w: *TawamiWorld, r: *TawamiClose): i64 {
+    if (r.inner == 0 || r.c == r.d || !(r.dist > 0.0)) { return 0; }
+    if (r.kind == _TAWAMI_THREADS) { return _tawami_way_out_threads(w, r); }
+    if (r.wb != 0.0 && r.wc != 0.0 && r.wd != 0.0) { return 0; }             # right over the face
+    var starts: *TawamiBuf = _tawami_starts(w);
+    var a: *TawamiFour = _tawami_row(starts, r.a);
+    var n: TawamiFour;
+    n.x = -r.nx;
+    n.y = -r.ny;
+    n.z = -r.nz;
+    if (_tawami_foremost(w, r.a, -1, a, &n) == 0) {
+        r.inner = 0;
+        return 0;
+    }
+    # The one corner, or the two of the side, that it is nearest to.
+    var ids: i64[4];
+    var parts: f64[4];
+    var many = 0;
+    var o: TawamiFour;
+    o.x = 0.0;
+    o.y = 0.0;
+    o.z = 0.0;
+    ids[0] = r.b;
+    ids[1] = r.c;
+    ids[2] = r.d;
+    parts[0] = r.wb;
+    parts[1] = r.wc;
+    parts[2] = r.wd;
+    for (var k = 0; k < 3; k = k + 1) {
+        if (parts[k] == 0.0) { continue; }
+        _tawami_add(&o, _tawami_row(starts, ids[k]), -parts[k]);
+        ids[many] = ids[k];
+        many = many + 1;
+    }
+    var with = -1;
+    if (many == 2) { with = ids[1]; }
+    n.x = r.nx;
+    n.y = r.ny;
+    n.z = r.nz;
+    if (_tawami_foremost(w, ids[0], with, &o, &n) == 1) { return 0; }
+    var b: *TawamiFour = _tawami_row(starts, r.b);
+    var c: *TawamiFour = _tawami_row(starts, r.c);
+    var d: *TawamiFour = _tawami_row(starts, r.d);
+    var ux: f64 = c.x - b.x;
+    var uy: f64 = c.y - b.y;
+    var uz: f64 = c.z - b.z;
+    var vx: f64 = d.x - b.x;
+    var vy: f64 = d.y - b.y;
+    var vz: f64 = d.z - b.z;
+    var x: f64 = uy * vz - uz * vy;
+    var y: f64 = uz * vx - ux * vz;
+    var z: f64 = ux * vy - uy * vx;
+    var size: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (!(size > 0.0)) { return 0; }
+    var high: f64 = ((a.x - b.x) * x + (a.y - b.y) * y + (a.z - b.z) * z) / size;             # faces look out
+    if (!(high > 0.5 * _tawami_less(r.dist, r.thick))) {
+        r.inner = 0;
+        return 0;
+    }
+    r.nx = x / size;
+    r.ny = y / size;
+    r.nz = z / size;
+    r.dist = high;
+    return 0;
+}
+
 # 1 when a pair neither presses nor has learned to.
 #inline
 fn _tawami_idle(r: *TawamiClose): i64 {
@@ -19436,9 +21224,24 @@ fn _tawami_idle(r: *TawamiClose): i64 {
     return r.knows == 0.0 && r.knows_y == 0.0 && r.knows_z == 0.0;
 }
 
+# What holds the two places of a pair with riders, as `l` has looked at it (src/ride.cyr).
+fn _tawami_pair_grip(w: *TawamiWorld, r: *TawamiClose, l: *TawamiLook, g: *TawamiGrip): i64 {
+    g.many = 0;
+    _tawami_grip_on(w, g, r.a, l.wa);
+    _tawami_grip_on(w, g, r.b, l.wb);
+    _tawami_grip_on(w, g, r.c, l.wc);
+    return _tawami_grip_on(w, g, r.d, l.wd);
+}
+
 # Moves the points of a pair in `row` as `much` times f (three f64s) moves them, applied to its nearest places, to and
 # fro.
 fn _tawami_levers(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiClose, f: *TawamiFour, much: f64): i64 {
+    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 1) {
+        var g: TawamiGrip;
+        _tawami_pair_grip(w, r, _tawami_look_of(r), &g);
+        _tawami_grip_push(w, row, &g, f, much);
+        return _tawami_carry_these(w, row, r.a, r.b, r.c, r.d);
+    }
     var place: *TawamiBuf = _tawami_place(w);
     var a: *TawamiFour = _tawami_row(place, r.a);
     var b: *TawamiFour = _tawami_row(place, r.b);
@@ -19537,6 +21340,14 @@ fn _tawami_look_all(w: *TawamiWorld, ids: *i64, many, desk: *i64): i64 {
     return 0;
 }
 
+# How many of the two parts of a pair belong to solids. What two solids learn of each other keeps pace with their cubes
+# (src/rest.cyr). What a solid and a cloth learn doesn't, as the cloth doesn't lose its speed that quickly.
+fn _tawami_solids_in(w: *TawamiWorld, r: *TawamiClose): i64 {
+    var a: *TawamiFour = _tawami_row(_tawami_woven_row(w), r.a);
+    var c: *TawamiFour = _tawami_row(_tawami_woven_row(w), r.c);
+    return (a.w < 0.0) + (c.w < 0.0);
+}
+
 # Wakes those of some pairs that may be within their thickness and w.near of each other, looks at them where they were
 # at the beginning of the small step, and notes their numbers, times 2. With `begin` = 1 this is the first time in a
 # small step: then each begins with the force it has learned, and 1 is added for those that are worked on. Those of
@@ -19544,6 +21355,7 @@ fn _tawami_look_all(w: *TawamiWorld, ids: *i64, many, desk: *i64): i64 {
 fn _tawami_wake_some(w: *TawamiWorld, begin, k): i64 {
     var b: *TawamiBuf = _tawami_closes(w);
     var slacks: *TawamiBuf = _tawami_slacks(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
     var note: *TawamiNote = _tawami_note(w, k);
     var list: *TawamiBuf = _tawami_note_list(note);
     var tasks = _tawami_tasks(b.len, _TAWAMI_MANY);
@@ -19576,6 +21388,7 @@ fn _tawami_wake_some(w: *TawamiWorld, begin, k): i64 {
             var r: *TawamiClose = _tawami_close_at(w, ids[n]);
             var at = slacks.ptr + 8 * ids[n];
             r.free = r.dist + gone;
+            if (solids.len > 0 && _tawami_solids_in(w, r) > 0) { _tawami_way_out(w, r); }
             if (!(r.dist <= r.thick + far)) {
                 store64(at, r.free - r.thick);
                 continue;
@@ -19588,7 +21401,7 @@ fn _tawami_wake_some(w: *TawamiWorld, begin, k): i64 {
                 r.force_y = r.knows_y;
                 r.force_z = r.knows_z;
                 if (r.inner == 1 || _tawami_idle(r) == 0) {
-                    r.busy = 1;
+                    r.busy = 1 + r.kind + 2 * _tawami_solids_in(w, r);
                     id = id + 1;
                     note.count = note.count + (r.hue < 0);
                 }
@@ -19740,6 +21553,7 @@ fn _tawami_stirred_most(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_first_of(w, k);
     var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
     var q: *TawamiFour = _tawami_row(_tawami_starts(w), from);
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), from);
     var most: f64 = 0.0;
     var mx: f64 = w.mean_x;
     var my: f64 = w.mean_y;
@@ -19751,14 +21565,18 @@ fn _tawami_stirred_most(w: *TawamiWorld, about, k): i64 {
         var found: *f64 = _tawami_f64s(desk + 0);
         _tawami_put_four(desk, 0, 0.0);
         _tawami_put_three(desk, 1, mx, my, mz);
+        _tawami_put_four(desk, 2, 0.0);
         var at: i64 = p;
-        desk[8] = at + n * _TAWAMI_ROW;
-        desk[9] = q;
-        desk[9] = desk[9] - at;
+        desk[12] = at + n * _TAWAMI_ROW;
+        desk[13] = q;
+        desk[13] = desk[13] - at;
+        desk[14] = keep;
+        desk[14] = desk[14] - at;
         var did = (_tawami_stirred_most_fours(at, desk) - at) / _TAWAMI_ROW;
         for (var i = 0; i < 4; i = i + 1) { most = _tawami_more(most, found[i]); }
         p = p + did;
         q = q + did;
+        keep = keep + did;
         n = n - did;
     }
     while (n > 0) {
@@ -19766,9 +21584,10 @@ fn _tawami_stirred_most(w: *TawamiWorld, about, k): i64 {
         var x: f64 = p.x - q.x - mx;
         var y: f64 = p.y - q.y - my;
         var z: f64 = p.z - q.z - mz;
-        most = _tawami_more(most, x * x + y * y + z * z);
+        if (keep.w >= 0.0) { most = _tawami_more(most, x * x + y * y + z * z); }
         p = p + 1;
         q = q + 1;
+        keep = keep + 1;
     }
     var note: *TawamiNote = _tawami_note(w, k);
     note.x = most;
@@ -19838,6 +21657,7 @@ fn _tawami_start_some(w: *TawamiWorld, about, k): i64 {
 fn _tawami_rush_most(w: *TawamiWorld, about, k): i64 {
     var from = _tawami_first_of(w, k);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), from);
     var most: f64 = 0.0;
     var mx: f64 = w.mean_x;
     var my: f64 = w.mean_y;
@@ -19849,11 +21669,15 @@ fn _tawami_rush_most(w: *TawamiWorld, about, k): i64 {
         var found: *f64 = _tawami_f64s(desk + 0);
         _tawami_put_four(desk, 0, 0.0);
         _tawami_put_three(desk, 1, mx, my, mz);
+        _tawami_put_four(desk, 2, 0.0);
         var at: i64 = v;
-        desk[8] = at + n * _TAWAMI_ROW;
+        desk[12] = at + n * _TAWAMI_ROW;
+        desk[13] = keep;
+        desk[13] = desk[13] - at;
         var did = (_tawami_rush_fours(at, desk) - at) / _TAWAMI_ROW;
         for (var i = 0; i < 4; i = i + 1) { most = _tawami_more(most, found[i]); }
         v = v + did;
+        keep = keep + did;
         n = n - did;
     }
     while (n > 0) {
@@ -19861,8 +21685,9 @@ fn _tawami_rush_most(w: *TawamiWorld, about, k): i64 {
         var x: f64 = v.x - mx;
         var y: f64 = v.y - my;
         var z: f64 = v.z - mz;
-        most = _tawami_more(most, x * x + y * y + z * z);
+        if (keep.w >= 0.0) { most = _tawami_more(most, x * x + y * y + z * z); }
         v = v + 1;
+        keep = keep + 1;
     }
     var note: *TawamiNote = _tawami_note(w, k);
     note.x = most;
@@ -19907,10 +21732,14 @@ fn _tawami_forget_some(w: *TawamiWorld, about, k): i64 {
 
 # Gives the points the speed that the forces give them which some contacts have learned. A job, by rounds.
 fn _tawami_close_push(w: *TawamiWorld, about, k): i64 {
+    return _tawami_close_push_ones(w, _tawami_turn_from(about, k), _tawami_turn_from(about, k + 1));
+}
+
+# The same for those in a round's list from `from` to `end`.
+fn _tawami_close_push_ones(w: *TawamiWorld, from, end): i64 {
     var speed: *TawamiBuf = _tawami_speed(w);
-    var end = _tawami_turn_from(about, k + 1);
     var base = _tawami_close_at(w, 0);
-    for (var at = _tawami_turn_from(about, k); at < end; at = at + 8) {
+    for (var at = from; at < end; at = at + 8) {
         if ((load64(at) & _TAWAMI_AGAIN) != 0) { continue; }
         var r: *TawamiClose = _tawami_as_closes(base + load64(at));
         if (_tawami_idle(r) == 1) { continue; }
@@ -19976,13 +21805,15 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
         c.ids = offsetof(TawamiClose, a);
         c.points = 4;
         c.hue = offsetof(TawamiClose, hue);
-        c.kind = offsetof(TawamiClose, kind);
+        c.kind = offsetof(TawamiClose, busy);
         c.picks = busy.ptr;
         c.count = busy.len;
         if (_tawami_sort_out(w, &c, _tawami_close_rounds(w)) == 0) { return 0; }
     }
     if (w.knows == 1) {
         _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_close_push, 0, 0, 1);
+        var from = _tawami_riding_from(_tawami_close_rounds(w), 0);
+        _tawami_close_push_ones(w, from, from + _tawami_riding_long(_tawami_close_rounds(w)));
     }
     return 1;
 }
@@ -20011,6 +21842,7 @@ fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
     var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
     var q: *TawamiFour = _tawami_row(_tawami_starts(w), from);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), from);
     if (w.knows == 1) { v = _tawami_row(_tawami_sped(w), from); }              # what contacts know came later
     var h: f64 = w.small;
     var most: f64 = 0.0;
@@ -20021,17 +21853,21 @@ fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
         var found: *f64 = _tawami_f64s(desk + 0);
         _tawami_put_four(desk, 0, 0.0);
         _tawami_put_four(desk, 1, h);
+        _tawami_put_four(desk, 2, 0.0);
         var at: i64 = p;
-        desk[8] = at + n * _TAWAMI_ROW;
-        desk[9] = q;
-        desk[9] = desk[9] - at;
-        desk[10] = v;
-        desk[10] = desk[10] - at;
+        desk[12] = at + n * _TAWAMI_ROW;
+        desk[13] = q;
+        desk[13] = desk[13] - at;
+        desk[14] = v;
+        desk[14] = desk[14] - at;
+        desk[15] = keep;
+        desk[15] = desk[15] - at;
         var did = (_tawami_surprise_fours(at, desk) - at) / _TAWAMI_ROW;
         for (var i = 0; i < 4; i = i + 1) { most = _tawami_more(most, found[i]); }
         p = p + did;
         q = q + did;
         v = v + did;
+        keep = keep + did;
         n = n - did;
     }
     while (n > 0) {
@@ -20039,10 +21875,11 @@ fn _tawami_surprise(w: *TawamiWorld, about, k): i64 {
         var x: f64 = p.x - q.x - h * v.x;
         var y: f64 = p.y - q.y - h * v.y;
         var z: f64 = p.z - q.z - h * v.z;
-        most = _tawami_more(most, x * x + y * y + z * z);
+        if (keep.w >= 0.0) { most = _tawami_more(most, x * x + y * y + z * z); }
         p = p + 1;
         q = q + 1;
         v = v + 1;
+        keep = keep + 1;
     }
     var note: *TawamiNote = _tawami_note(w, k);
     note.x = most;
@@ -20089,6 +21926,13 @@ fn _tawami_stop_two(w: *TawamiWorld, r: *TawamiClose, l: *TawamiLook, gap: f64, 
     var d: *TawamiFour = _tawami_row(place, r.d);
     # One over the mass that is felt between the nearest places.
     var light: f64 = l.wa * l.wa * a.w + l.wb * l.wb * b.w + l.wc * l.wc * c.w + l.wd * l.wd * d.w;
+    var rides = _tawami_riding(w, r.a, r.b, r.c, r.d);
+    var g: TawamiGrip;
+    if (rides == 1) {
+        _tawami_carry_these(w, place, r.a, r.b, r.c, r.d);
+        _tawami_pair_grip(w, r, l, &g);
+        light = _tawami_grip_light(w, &g);
+    }
     if (!(light > 0.0)) { return 0.0; }              # all points are held
     var p: TawamiFour;
     var q: TawamiFour;
@@ -20128,22 +21972,31 @@ fn _tawami_stop_two(w: *TawamiWorld, r: *TawamiClose, l: *TawamiLook, gap: f64, 
     fz = t.force_z - fz;
     # What it does to the four points. A free thread is a face with two of them in one place.
     var much: f64 = 1.0 / hh;
-    var f: f64 = much * l.wa * a.w;
-    a.x = a.x + f * fx;
-    a.y = a.y + f * fy;
-    a.z = a.z + f * fz;
-    f = much * l.wb * b.w;
-    b.x = b.x + f * fx;
-    b.y = b.y + f * fy;
-    b.z = b.z + f * fz;
-    f = much * l.wc * c.w;
-    c.x = c.x + f * fx;
-    c.y = c.y + f * fy;
-    c.z = c.z + f * fz;
-    f = much * l.wd * d.w;
-    d.x = d.x + f * fx;
-    d.y = d.y + f * fy;
-    d.z = d.z + f * fz;
+    if (rides == 1) {
+        var o: TawamiFour;
+        o.x = fx;
+        o.y = fy;
+        o.z = fz;
+        _tawami_grip_push(w, place, &g, &o, much);
+        _tawami_carry_these(w, place, r.a, r.b, r.c, r.d);
+    } else {
+        var f: f64 = much * l.wa * a.w;
+        a.x = a.x + f * fx;
+        a.y = a.y + f * fy;
+        a.z = a.z + f * fz;
+        f = much * l.wb * b.w;
+        b.x = b.x + f * fx;
+        b.y = b.y + f * fy;
+        b.z = b.z + f * fz;
+        f = much * l.wc * c.w;
+        c.x = c.x + f * fx;
+        c.y = c.y + f * fy;
+        c.z = c.z + f * fz;
+        f = much * l.wd * d.w;
+        d.x = d.x + f * fx;
+        d.y = d.y + f * fy;
+        d.z = d.z + f * fz;
+    }
     # Does it rub with all it has?
     var push: f64 = t.force * nx + t.force_y * ny + t.force_z * nz;
     var side: f64 = t.force * t.force + t.force_y * t.force_y + t.force_z * t.force_z - push * push;
@@ -20159,6 +22012,7 @@ fn _tawami_eased_at(w: *TawamiWorld): i64 { var p = w; return p + offsetof(Tawam
 # be moved into a body, and is at it already, stays, and the others go further. What the points feel of the bodies is
 # found out anew.
 fn _tawami_ease(w: *TawamiWorld, r: *TawamiClose, out: f64): i64 {
+    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 1) { return _tawami_ease_ride(w, r, out); }
     var place: *f64 = _tawami_row(_tawami_place(w), 0);
     var was: *f64 = _tawami_row(_tawami_was(w), 0);
     var ids: i64[4];
@@ -20196,6 +22050,52 @@ fn _tawami_ease(w: *TawamiWorld, r: *TawamiClose, out: f64): i64 {
     return 0;
 }
 
+# The same for a pair with riders. A part of the pair that would get into a body by it stays as a whole.
+fn _tawami_ease_ride(w: *TawamiWorld, r: *TawamiClose, out: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var ids: i64[4];
+    var parts: f64[4];
+    var n: f64[3];
+    n[0] = r.nx;
+    n[1] = r.ny;
+    n[2] = r.nz;
+    var ones = _tawami_sides_of(r, &ids);
+    parts[0] = r.wa;
+    parts[1] = r.wb;
+    parts[2] = r.wc;
+    parts[3] = r.wd;
+    var stays: i64[2];
+    stays[0] = 0;
+    stays[1] = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        var q: *TawamiFour = _tawami_row(was, ids[k]);
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+            var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
+            if (f.w - q.w < out && parts[k] * _tawami_dot(f, &n) < 0.0) { stays[k >= ones] = 1; }
+        }
+    }
+    var g: TawamiGrip;
+    g.many = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        if (stays[k >= ones] == 0) { _tawami_grip_on(w, &g, ids[k], parts[k]); }
+    }
+    var light: f64 = _tawami_grip_light(w, &g);
+    if (!(light > 0.0)) { return 0; }
+    atomic_store(_tawami_eased_at(w), 1);
+    _tawami_grip_push(w, place, &g, &n, out / light);
+    _tawami_grip_push(w, was, &g, &n, out / light);
+    _tawami_carry_mounts(w, place, r.a, r.b, r.c, r.d);
+    _tawami_carry_mounts(w, was, r.a, r.b, r.c, r.d);
+    for (var k = 0; k < 4; k = k + 1) {
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+            var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
+            f.w = _tawami_gap(_tawami_body_at(w, i), _tawami_row(was, ids[k]), f);
+        }
+    }
+    return 0;
+}
+
 # The pairs in a round's list from `from` to `end`, which are near, stop each other's points: how many press. `last` as
 # in _tawami_part. As in _tawami_skin_some each pair is looked at twice, where it was and where it is.
 fn _tawami_part_ones(w: *TawamiWorld, from, end, last): i64 {
@@ -20203,7 +22103,6 @@ fn _tawami_part_ones(w: *TawamiWorld, from, end, last): i64 {
     var loads: *TawamiBuf = _tawami_load(w);
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    var learn: f64 = w.teach;
     var pressing = 0;
     var base = _tawami_close_at(w, 0);
     for (var at = from; at < end; at = at + 8) {
@@ -20235,12 +22134,14 @@ fn _tawami_part_ones(w: *TawamiWorld, from, end, last): i64 {
             _tawami_mark(loads, r.d);
         }
         if (last == 1) {
-            if (low < 0.0 && r.inner == 1) { _tawami_part_ease(w, r, low); }
+            if (low < 0.0 && r.inner == 1 && r.busy < 3) { _tawami_part_ease(w, r, low); }
             if (presses == 0) {
                 r.knows = 0.0;
                 r.knows_y = 0.0;
                 r.knows_z = 0.0;
             }
+            var learn: f64 = w.teach;
+            if (r.busy > 4) { learn = w.teach_cubes; }
             r.knows = r.knows + learn * (r.force - r.knows);
             r.knows_y = r.knows_y + learn * (r.force_y - r.knows_y);
             r.knows_z = r.knows_z + learn * (r.force_z - r.knows_z);
@@ -20327,6 +22228,27 @@ fn _tawami_close_desk(w: *TawamiWorld, room): *i64 {
     return words;
 }
 
+# Puts on the desk how fast the contacts from `from` on learn, and how far that is the same, at most up to `end`.
+fn _tawami_part_run(w: *TawamiWorld, desk: *i64, from, end): i64 {
+    var solids: *TawamiBuf = _tawami_solids(w);
+    desk[80] = end;
+    if (solids.len == 0) { return 0; }
+    var r: *TawamiClose = _tawami_as_closes(desk[81] + load64(from));
+    var most = r.busy;
+    if ((r.busy & 1) == 1) { most = r.busy + 1; }           # points and faces, and threads, in the same case
+    var learn: f64 = w.teach;
+    if (most > 4) { learn = w.teach_cubes; }
+    _tawami_put_four(desk, 10, learn);
+    var at = from + 32;
+    while (at < end) {
+        r = _tawami_as_closes(desk[81] + load64(at));
+        if (r.busy != most && r.busy != most - 1) { break; }
+        at = at + 32;
+    }
+    desk[80] = at;
+    return 0;
+}
+
 # The same for a task of a round. A job, with `last` in the lowest bit of `about`.
 fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
     var last = about & 1;
@@ -20351,8 +22273,10 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
         var place: *TawamiBuf = _tawami_place(w);
         var base = desk[81];
         desk[80] = end;
+        if (last == 1) { desk[80] = from; }
         while (from < end) {
             var r: *TawamiClose = _tawami_as_closes(base + load64(from));
+            if (last == 1 && from >= desk[80]) { _tawami_part_run(w, desk, from, end); }
             desk[86] = 0;
             var at = from;
             if (r.kind == _TAWAMI_THREADS) {
@@ -20362,7 +22286,7 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
                 if (last == 1) { at = _tawami_part_point_last(from, place.ptr, desk); }
                 else { at = _tawami_part_point_first(from, place.ptr, desk); }
             }
-            if (desk[86] != 0) {
+            if (desk[86] != 0 && r.busy < 3) {
                 if (tawami_bodies(w) < 2) {
                     if (ease == 0) { ease = _tawami_ease_desk(w, &other); }
                     _tawami_part_ease_four(w, at - 32, desk, ease);
@@ -20372,7 +22296,7 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
                         _tawami_part_ease(w, _tawami_as_closes(base + load64(at - 32 + 8 * i)), lows[i]);
                     }
                 }
-            } elif (at == from) {                    # not one for the kernel
+            } elif (at == from && desk[86] == 0) {   # not one for the kernel
                 pressing = pressing + _tawami_part_ones(w, from, from + 32, last);
                 at = at + 32;
             }
@@ -20397,8 +22321,40 @@ fn _tawami_part_desks(w: *TawamiWorld, last): i64 {
 fn _tawami_part(w: *TawamiWorld, last): i64 {
     w.pressing = 0;
     _tawami_part_desks(w, last);
+    # What has riders comes last, and on the way back first.
+    var from = _tawami_riding_from(_tawami_close_rounds(w), last);
+    var end = from + _tawami_riding_long(_tawami_close_rounds(w));
+    var riding = 0;
+    if (last == 1) { riding = _tawami_part_ones(w, from, end, 1); }
     _tawami_for_rounds(w, _tawami_close_rounds(w), &_tawami_part_some, last, last, 1);
+    if (last == 0) { riding = _tawami_part_ones(w, from, end, 0); }
+    w.pressing = w.pressing + riding;
+    if (last == 1) { _tawami_ease_solids(w); }
     return w.pressing;
+}
+
+# Pairs with a solid that were too near from the beginning of the small step move apart, without a speed, but only
+# after all others have done their work, and as far as they are too near by then. Cloth does that in between. A solid
+# is stiff: what one of its contacts gave way, those beside it would take back at once, and it would stay too near for
+# ever.
+fn _tawami_ease_solids(w: *TawamiWorld): i64 {
+    var solids: *TawamiBuf = _tawami_solids(w);
+    if (solids.len == 0) { return 0; }
+    var busy: *TawamiBuf = _tawami_busy(w);
+    var place: *TawamiBuf = _tawami_place(w);
+    for (var i = 0; i < busy.len; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, load64(busy.ptr + 8 * i));
+        if (r.busy < 3 || r.inner == 0 || r.dist >= r.thick) { continue; }
+        if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 1) { _tawami_carry_these(w, place, r.a, r.b, r.c, r.d); }
+        var p: TawamiFour;
+        _tawami_between_two(place, r, _tawami_look_of(r), &p);
+        var low: f64 = p.x * r.nx + p.y * r.ny + p.z * r.nz - r.thick;
+        if (low < 0.0) {
+            _tawami_part_ease(w, r, low);
+            if (tawami_bodies(w) > 0) { _tawami_nudged(w, r); }
+        }
+    }
+    return _tawami_ride_nudged(w);
 }
 
 # ── nothing passes through ──────────────────────────────────────────────────────────────────────────────────────────
@@ -20440,9 +22396,56 @@ fn _tawami_out_of(w: *TawamiWorld, id): i64 {
         var f: *TawamiFour = _tawami_felt(w, i, id);
         var into: f64 = (p.x - q.x) * f.x + (p.y - q.y) * f.y + (p.z - q.z) * f.z;
         var short: f64 = -_tawami_more(f.w - q.w, 0.0) - into;
-        if (short > 0.0) { _tawami_add(p, f, short); }
+        if (short > 0.0) { _tawami_shove(w, _tawami_place(w), id, f, short); }
     }
     return 0;
+}
+
+# Pushes the two places of a pair with a solid apart that `l` has found nearest, along the way that it has found, until
+# they are `least` apart, as a contact would: 1 when that was needed. To push single points apart, as below, turns
+# things, since what is pushed one way and what is pushed the other way don't lie opposite to each other. What is heavy
+# hits hard enough for that to matter.
+fn _tawami_hold_places(w: *TawamiWorld, r: *TawamiClose, l: *TawamiLook, least: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var light: f64 = 0.0;
+    var g: TawamiGrip;
+    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 1) {
+        _tawami_carry_these(w, place, r.a, r.b, r.c, r.d);
+        _tawami_pair_grip(w, r, l, &g);
+        light = _tawami_grip_light(w, &g);
+    } else {
+        var a: *TawamiFour = _tawami_row(place, r.a);
+        var b: *TawamiFour = _tawami_row(place, r.b);
+        var c: *TawamiFour = _tawami_row(place, r.c);
+        var d: *TawamiFour = _tawami_row(place, r.d);
+        light = l.wa * l.wa * a.w + l.wb * l.wb * b.w + l.wc * l.wc * c.w + l.wd * l.wd * d.w;
+    }
+    var p: f64[3];
+    var n: f64[3];
+    n[0] = l.nx;
+    n[1] = l.ny;
+    n[2] = l.nz;
+    _tawami_between_two(place, r, l, &p);
+    var short: f64 = least - (p[0] * n[0] + p[1] * n[1] + p[2] * n[2]);
+    if (!(short > 0.000000000001) || !(light > 0.0)) { return 0; }
+    var much: f64 = (short + 0.000000000001) / light;
+    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 1) {
+        _tawami_grip_push(w, place, &g, &n, much);
+        _tawami_carry_these(w, place, r.a, r.b, r.c, r.d);
+    } else {
+        var a: *TawamiFour = _tawami_row(place, r.a);
+        var b: *TawamiFour = _tawami_row(place, r.b);
+        var c: *TawamiFour = _tawami_row(place, r.c);
+        var d: *TawamiFour = _tawami_row(place, r.d);
+        _tawami_add(a, &n, much * l.wa * a.w);
+        _tawami_add(b, &n, much * l.wb * b.w);
+        _tawami_add(c, &n, much * l.wc * c.w);
+        _tawami_add(d, &n, much * l.wd * d.w);
+    }
+    var ids: i64[4];
+    _tawami_sides_of(r, &ids);
+    for (var k = 0; k < 4; k = k + 1) { _tawami_out_of(w, ids[k]); }
+    return 1;
 }
 
 # Pushes the points of the two parts of a pair apart that have come too near to each other along its way: 1 when there
@@ -20458,8 +22461,21 @@ fn _tawami_hold_apart(w: *TawamiWorld, r: *TawamiClose, push): i64 {
     n[1] = r.ny;
     n[2] = r.nz;
     var found = 0;
+    var rides = push == 1 && _tawami_riding(w, r.a, r.b, r.c, r.d) == 1;
+    if (push == 1 && _tawami_solids_in(w, r) > 0) {
+        # First where they are nearest now, if they are still on the same sides of each other, and then where they
+        # were.
+        var o: TawamiLook;
+        if (rides == 1) { _tawami_carry_these(w, place, r.a, r.b, r.c, r.d); }
+        _tawami_look_into(&o, r, place);
+        if (o.nx * r.nx + o.ny * r.ny + o.nz * r.nz > 0.0) { found = _tawami_hold_places(w, r, &o, least); }
+        found = found | _tawami_hold_places(w, r, _tawami_look_of(r), least);
+        if (rides == 1 && found == 1) { _tawami_carry_mounts(w, place, r.a, r.b, r.c, r.d); }
+        if (found == 1 && _tawami_other_way(w, r) == 1) { return 1; }
+    }
     for (var i = 0; i < ones; i = i + 1) {
         for (var j = ones; j < 4; j = j + 1) {
+            if (rides == 1) { _tawami_carry_these(w, place, r.a, r.b, r.c, r.d); }
             var p: *TawamiFour = _tawami_row(place, ids[i]);
             var q: *TawamiFour = _tawami_row(place, ids[j]);
             var short: f64 = least - (_tawami_dot(p, &n) - _tawami_dot(q, &n));
@@ -20468,14 +22484,115 @@ fn _tawami_hold_apart(w: *TawamiWorld, r: *TawamiClose, push): i64 {
                 found = 1;
                 if (push == 0) { return 1; }
                 short = short + 0.000000000001;
-                _tawami_add(p, &n, short * p.w / light);
-                _tawami_add(q, &n, -short * q.w / light);
+                var far: f64 = -short * q.w / light;
+                _tawami_shove(w, place, ids[i], &n, short * p.w / light);
+                _tawami_shove(w, place, ids[j], &n, far);
                 _tawami_out_of(w, ids[i]);
                 _tawami_out_of(w, ids[j]);
             }
         }
     }
+    if (rides == 1) { _tawami_carry_mounts(w, place, r.a, r.b, r.c, r.d); }
     return found;
+}
+
+# 1 when all of `many` ways at v (three f64s each) go along n by `least`, n being of any length.
+fn _tawami_all_along(v: *f64, many, n: *f64, least: f64): i64 {
+    var x: f64 = n[0];
+    var y: f64 = n[1];
+    var z: f64 = n[2];
+    var long: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (!(long > 0.0)) { return 0; }
+    var must: f64 = least * long;
+    for (var i = many; i > 0; i = i - 1) {
+        if (!(v[0] * x + v[1] * y + v[2] * z >= must)) { return 0; }
+        v = v + 3;
+    }
+    return 1;
+}
+
+# How often the way of a pair through a small step is cut in halves, to find out whether something passes.
+const _TAWAMI_HALVES = 5;
+
+# 1 when nothing of a pair passes in this small step, although the way between the two at its beginning doesn't
+# separate them all the time: there is another way that does, or one for each half of the step, or of a half. A face
+# that turns while something lies on it breaks the rule for the way that there was, and so does a corner that slides
+# over a side: the way leans forward before it, and back after it.
+fn _tawami_other_way(w: *TawamiWorld, r: *TawamiClose): i64 {
+    return _tawami_ways_between(w, r, _tawami_apart_at_least(r), 0.0, 1.0, _TAWAMI_HALVES);
+}
+
+# The same for the part of the step from `from` to `to`, of which 0 is its beginning and 1 its end, which may be cut
+# `cuts` times. All points go straight and evenly, there as in the whole.
+fn _tawami_ways_between(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: f64, cuts): i64 {
+    if (_tawami_one_way(w, r, least, from, to) == 1) { return 1; }
+    if (cuts == 0) { return 0; }
+    var middle: f64 = 0.5 * (from + to);
+    if (_tawami_ways_between(w, r, least, from, middle, cuts - 1) == 0) { return 0; }
+    return _tawami_ways_between(w, r, least, middle, to, cuts - 1);
+}
+
+# 1 when one way separates the two parts of a pair by `least` at both ends of such a part.
+#
+# Take all ways from a point of the second part to one of the first, at both ends: up to eight. The direction along
+# which the least of them is longest is that of the shortest mixture of them, and this lies on one of them, on the line
+# between two, or in the plane through three. So all of these are tried.
+fn _tawami_one_way(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var starts: *TawamiBuf = _tawami_starts(w);
+    var ids: i64[4];
+    var ones = _tawami_sides_of(r, &ids);
+    var v: f64[24];
+    var many = 0;
+    for (var end = 0; end < 2; end = end + 1) {
+        var part: f64 = from;
+        if (end == 1) { part = to; }
+        for (var i = 0; i < ones; i = i + 1) {
+            for (var j = ones; j < 4; j = j + 1) {
+                var p: *f64 = _tawami_row(place, ids[i]);
+                var q: *f64 = _tawami_row(place, ids[j]);
+                var a: *f64 = _tawami_row(starts, ids[i]);
+                var b: *f64 = _tawami_row(starts, ids[j]);
+                for (var k = 0; k < 3; k = k + 1) {
+                    var then: f64 = a[k] - b[k];
+                    v[3 * many + k] = then + part * (p[k] - q[k] - then);
+                }
+                many = many + 1;
+            }
+        }
+    }
+    for (var i = 0; i < many; i = i + 1) {
+        var a: *f64 = &v + 24 * i;
+        if (_tawami_all_along(&v, many, a, least) == 1) { return 1; }
+        for (var j = i + 1; j < many; j = j + 1) {
+            var b: *f64 = &v + 24 * j;
+            var x: f64[3];
+            var n: f64[3];
+            var long: f64 = 0.0;
+            var part: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                x[k] = b[k] - a[k];
+                long = long + x[k] * x[k];
+                part = part - a[k] * x[k];
+            }
+            if (!(long > 0.0)) { continue; }
+            for (var k = 0; k < 3; k = k + 1) { n[k] = a[k] + part / long * x[k]; }
+            if (_tawami_all_along(&v, many, &n, least) == 1) { return 1; }
+            for (var l = j + 1; l < many; l = l + 1) {
+                var c: *f64 = &v + 24 * l;
+                var y: f64[3];
+                for (var k = 0; k < 3; k = k + 1) { y[k] = c[k] - a[k]; }
+                n[0] = x[1] * y[2] - x[2] * y[1];
+                n[1] = x[2] * y[0] - x[0] * y[2];
+                n[2] = x[0] * y[1] - x[1] * y[0];
+                if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] < 0.0) {
+                    for (var k = 0; k < 3; k = k + 1) { n[k] = -n[k]; }
+                }
+                if (_tawami_all_along(&v, many, &n, least) == 1) { return 1; }
+            }
+        }
+    }
+    return 0;
 }
 
 # Wakes all pairs that may have met in this small step, as far as it has come. How far a point has moved at most, as
@@ -20506,29 +22623,37 @@ fn _tawami_broken_some(w: *TawamiWorld, about, k): i64 {
 fn _tawami_next_broken(w: *TawamiWorld, from, to): i64 {
     var list: *TawamiBuf = _tawami_awake(w);
     var most: f64 = 2.0 * w.quick;
-    var end = to;
-    if (w.fours == 1 && to - from >= 4) {
-        var room: i64[_TAWAMI_DESK + 8];
-        var desk: *f64 = _tawami_f64s((&room + 63) & (0 - 64));
-        var words: *i64 = _tawami_i64s(desk + 0);
-        for (var k = 0; k < 4; k = k + 1) {
-            desk[k] = 0.0;
-            desk[4 + k] = 0.5;
-            words[8 + k] = 1;
-            desk[12 + k] = 0.01;
-            desk[16 + k] = 0.000000000001;
-            desk[20 + k] = most;
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *f64 = 0;
+    while (from < to) {
+        var end = to;
+        if (w.fours == 1 && to - from >= 4) {
+            var words: *i64 = _tawami_i64s((&room + 63) & (0 - 64));
+            if (desk == 0) {
+                desk = _tawami_f64s((&room + 63) & (0 - 64));
+                for (var k = 0; k < 4; k = k + 1) {
+                    desk[k] = 0.0;
+                    desk[4 + k] = 0.5;
+                    words[8 + k] = 1;
+                    desk[12 + k] = 0.01;
+                    desk[16 + k] = 0.000000000001;
+                    desk[20 + k] = most;
+                }
+                words[25] = _tawami_close_at(w, 0);
+            }
+            var place: *TawamiBuf = _tawami_place(w);
+            var first = list.ptr;
+            words[24] = first + 8 * (from + (to - from) / 4 * 4);
+            from = (_tawami_broken_fours(first + 8 * from, place.ptr, desk) - first) / 8;
+            if (first + 8 * from < words[24]) { end = from + 4; }             # it is one of these
         }
-        var place: *TawamiBuf = _tawami_place(w);
-        var first = list.ptr;
-        words[24] = first + 8 * (from + (to - from) / 4 * 4);
-        words[25] = _tawami_close_at(w, 0);
-        from = (_tawami_broken_fours(first + 8 * from, place.ptr, desk) - first) / 8;
-        if (first + 8 * from < words[24]) { end = from + 4; }                 # it is one of these
-    }
-    for (var i = from; i < end; i = i + 1) {
-        var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
-        if (r.dist - most < _tawami_apart_at_least(r) && _tawami_hold_apart(w, r, 0) == 1) { return i; }
+        for (var i = from; i < end; i = i + 1) {
+            var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
+            if (r.dist - most < _tawami_apart_at_least(r) && _tawami_hold_apart(w, r, 0) == 1) {
+                if (_tawami_other_way(w, r) == 0) { return i; }
+            }
+        }
+        from = end;
     }
     return to;
 }
@@ -20585,6 +22710,7 @@ fn _tawami_stop_all(w: *TawamiWorld): i64 {
     var points = tawami_points(w);
     for (var i = 0; i < points; i = i + 1) { mark[4 * i + 3] = 0.0; }
     var ids: i64[4];
+    var turn = 0;
     while (1 == 1) {
         var most: f64 = _tawami_gather(w);
         if (most < 0.0) { return 0; }
@@ -20619,6 +22745,8 @@ fn _tawami_stop_all(w: *TawamiWorld): i64 {
                 if (come > room && room < mark[4 * ids[k]] * come) { mark[4 * ids[k]] = room / come; }
             }
         }
+        turn = turn + 1;
+        _tawami_stop_mounts(w, mark, turn);
         for (var i = 0; i < points; i = i + 1) {
             if (mark[4 * i + 3] != 1.0) { continue; }
             var part: f64 = mark[4 * i];
@@ -20634,6 +22762,32 @@ fn _tawami_stop_all(w: *TawamiWorld): i64 {
         }
     }
     return 1;
+}
+
+# A solid with riders can only stop as a whole: as early as the first of its points that has to. The others may have to
+# stop again then, as they were only right with all of the way, so none of them counts as stopped. After some turns it
+# stays where it was.
+fn _tawami_stop_mounts(w: *TawamiWorld, mark: *f64, turn): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    for (var j = 0; j < b.len; j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0) { continue; }
+        var part: f64 = 2.0;
+        for (var i = n.first; i < n.first + n.points; i = i + 1) {
+            if (mark[4 * i + 3] == 1.0) { part = _tawami_less(part, mark[4 * i]); }
+            mark[4 * i + 3] = 0.0;
+        }
+        for (var i = n.corner; i < n.corner + n.corners; i = i + 1) {
+            if (mark[4 * i + 3] == 1.0) { part = _tawami_less(part, mark[4 * i]); }
+            mark[4 * i + 3] = 0.0;
+        }
+        if (part > 1.0) { continue; }
+        if (turn > 6) { part = 0.0; }
+        w.stopped = w.stopped + 1;
+        _tawami_rein(w, n, _tawami_starts(w), _tawami_place(w), part);
+        _tawami_rein(w, n, _tawami_starts(w), _tawami_was(w), part);
+    }
+    return 0;
 }
 
 # How fast a pair forgets where it began to stick, for each second. Contacts of the same two cloths may remember places
@@ -21007,8 +23161,11 @@ fn _tawami_tile_up(w: *TawamiWorld): i64 {
             if (ids[k] >= 0 && of[ids[k]] < 0) { of[ids[k]] = of[points + i]; }
         }
     }
+    # Points of a lattice that touch nothing stay without one.
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), 0);
     for (var i = 0; i < points; i = i + 1) {
-        if (of[i] >= 0) { continue; }
+        var k: *TawamiFour = keep + i;
+        if (of[i] >= 0 || k.w < 0.0) { continue; }
         of[i] = _tawami_add_tile(w);
         if (of[i] < 0) { return 0; }
     }
@@ -21075,6 +23232,7 @@ fn _tawami_tile_up(w: *TawamiWorld): i64 {
         }
     }
     for (var i = 0; i < points; i = i + 1) {         # those with a tile of their own
+        if (of[i] < 0) { continue; }
         var t: *TawamiTile = _tawami_tile_at(w, of[i]);
         if (t.many == 0) {
             t.points = lists.len;
@@ -21968,7 +24126,8 @@ fn _tawami_box_of(row: *TawamiBuf, e: *TawamiPatch, box: *TawamiBox): i64 {
     return 0;
 }
 
-# How far a search may look: not quite half as far as a thread is long, on the average.
+# How far a search may look: not quite half as far as a thread is long, on the average. In the coat of a solid it is
+# twice that, as what is less than a cube apart there is left out (_tawami_no_kin).
 fn _tawami_measure_mesh(w: *TawamiWorld): i64 {
     var b: *TawamiBuf = _tawami_patches(w);
     var e: *TawamiPatch = _tawami_as_patches(b.ptr);
@@ -21976,7 +24135,8 @@ fn _tawami_measure_mesh(w: *TawamiWorld): i64 {
     var many = 0;
     for (var i = 0; i < b.len; i = i + 1) {
         if (e.c < 0) {
-            sum = sum + _tawami_apart(w, e.a, e.b);
+            var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.a);
+            sum = sum + _tawami_apart(w, e.a, e.b) * (1.0 + f64_from(woven.w < 0.0));
             many = many + 1;
         }
         e = e + 1;
@@ -22001,6 +24161,10 @@ fn _tawami_own(w: *TawamiWorld): i64 {
     var heads = fl_alloc(8 * points + 48 * many);
     if (heads == 0) { return 0; }
     _tawami_measure_mesh(w);
+    if (_tawami_note_kins(w) == 0) {
+        fl_free(heads);
+        return 0;
+    }
     var links = heads + 8 * points;
     for (var i = 0; i < points; i = i + 1) { store64(heads + 8 * i, -1); }
     var b: *TawamiBuf = _tawami_patches(w);
@@ -22041,6 +24205,27 @@ fn _tawami_own(w: *TawamiWorld): i64 {
     return 1;
 }
 
+# Notes for each patch in which halves of cubes it lies, if there are solids. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_note_kins(w: *TawamiWorld): i64 {
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var kins: *TawamiBuf = _tawami_kins(w);
+    var b: *TawamiBuf = _tawami_patches(w);
+    kins.len = 0;
+    if (solids.len == 0) { return 1; }
+    if (_tawami_buf_add(kins, b.len, 24) == 0) { return 0; }
+    var to: *i64 = _tawami_i64s(kins.ptr);
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c = e.c;
+        if (c < 0) { c = e.b; }
+        _tawami_kin_of(w, e.a, e.b, c, to);
+        to = to + 3;
+        e = e + 1;
+    }
+    return 1;
+}
+
 # The bits of patch `i`.
 #inline
 fn _tawami_owned(w: *TawamiWorld, i): i64 {
@@ -22075,7 +24260,8 @@ fn _tawami_close_of(b: *TawamiBuf, kind, first, second): *TawamiClose {
 
 # How far apart the pair r stays: as far as both are thick. Where a cloth is folded as sharply as can be, two places
 # that are s apart along it are 2·s/π apart, as on half a circle. So they are never asked for more than that, or a
-# cloth with small meshes would push itself apart.
+# cloth with small meshes would push itself apart. Two places of a solid come nearer when it is pressed, and its law
+# says how hard that is: they are never asked for more than a tenth of what is between them at rest.
 fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
     var keep: *f64 = _tawami_row(_tawami_was(w), 0);
     var one: f64 = keep[4 * r.a + 3];
@@ -22088,9 +24274,11 @@ fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
     var b: *f64 = _tawami_row(row, r.b);
     var c: *f64 = _tawami_row(row, r.c);
     var d: *f64 = _tawami_row(row, r.d);
-    if (a[3] > 0.0 && a[3] == b[3] && a[3] == c[3] && a[3] == d[3]) {
+    if (a[3] != 0.0 && a[3] == b[3] && a[3] == c[3] && a[3] == d[3]) {
+        var part: f64 = 0.6366197723675814;
+        if (a[3] < 0.0) { part = 0.1; }
         # Most pairs are far from each other along the cloth, and one direction says so.
-        for (var k = 0; k < 2; k = k + 1) {
+        for (var k = 0; k < 2 && part > 0.5; k = k + 1) {
             var low: f64 = a[k];
             var high: f64 = a[k];
             if (r.kind == _TAWAMI_THREADS) {
@@ -22107,7 +24295,7 @@ fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
         memcpy(&flat, r, sizeof(TawamiClose));
         flat.thick = thick;
         _tawami_look_at(&flat, row);
-        if (0.6366197723675814 * flat.dist < thick) { thick = 0.6366197723675814 * flat.dist; }
+        if (part * flat.dist < thick) { thick = part * flat.dist; }
     }
     return thick;
 }
@@ -22331,8 +24519,79 @@ fn _tawami_near_ones(w: *TawamiWorld, s: *TawamiSearch, box: *TawamiBox, r: *Taw
     return kept;
 }
 
-# The same for the whole list, with a kernel where that can be. There is room for three more in the list. desk: as
-# _tawami_near_desk has made it.
+# ── kin ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+#
+# Parts of one solid's surface that are less than a cube apart in its shape are no pairs, nor are some of those up to
+# one and a half. They can't pass through each other unless a cube between them is turned inside out, and what brings
+# it back is its law. There are many of them, and all are near. How far they are is told by halves of cubes. So the two
+# sides of a plate that is two cubes thick, or one and a half, do keep apart.
+
+#inline
+fn _tawami_kins(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, kins); }
+
+# From which half of a cube to which one a stretch from x to y reaches, along a lattice whose cubes are `side` long.
+# Into the two words at `out`.
+fn _tawami_kin_reach(x: f64, y: f64, side: f64, out: *i64): i64 {
+    # A little more, so that rounding doesn't decide where something lies that is on the side between two.
+    out[0] = f64_to(_tawami_more(2.0 * _tawami_less(x, y) / side + 0.000001, 0.0));
+    out[1] = f64_to(_tawami_more(2.0 * _tawami_more(x, y) / side + 0.000001, 0.0));
+    return 0;
+}
+
+# In which halves of cubes the points a, b and c lie, into three words: the number of their solid, and 1 more, or 0
+# when they don't belong to one; the lowest half along each side, 21 bits for each; and the highest, two further, with
+# the guards.
+fn _tawami_kin_of(w: *TawamiWorld, a, b, c, out: *i64): i64 {
+    var row: *TawamiBuf = _tawami_woven_row(w);
+    var p: *f64 = _tawami_row(row, a);
+    var q: *f64 = _tawami_row(row, b);
+    var r: *f64 = _tawami_row(row, c);
+    out[0] = 0;
+    if (!(p[3] < 0.0) || q[3] != p[3] || r[3] != p[3]) { return 0; }
+    var n: *TawamiSolid = _tawami_solid_at(w, f64_to(-p[3]) - 1);
+    var from: f64[3];
+    var side: f64[3];
+    from[0] = n.x;
+    from[1] = n.y;
+    from[2] = n.z;
+    side[0] = n.long;
+    side[1] = n.high;
+    side[2] = n.deep;
+    out[0] = f64_to(-p[3]);
+    out[1] = 0;
+    out[2] = _TAWAMI_GUARDS;
+    for (var k = 0; k < 3; k = k + 1) {
+        var reach: i64[2];
+        var low: f64 = _tawami_less(p[k], _tawami_less(q[k], r[k])) - from[k];
+        var high: f64 = _tawami_more(p[k], _tawami_more(q[k], r[k])) - from[k];
+        _tawami_kin_reach(low, high, side[k], &reach);
+        out[1] = out[1] | (reach[0] << (21 * k));
+        out[2] = out[2] + ((reach[1] + 2) << (21 * k));
+    }
+    return 0;
+}
+
+# Leaves of a list of patches those that are no kin of the one with the three words at `mine`: how many.
+fn _tawami_no_kin(w: *TawamiWorld, mine: *i64, ids: *i64, many): i64 {
+    var b: *TawamiBuf = _tawami_kins(w);
+    var solid = mine[0];
+    var low = mine[1];
+    var high = mine[2];
+    var kept = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        var k: *i64 = _tawami_i64s(b.ptr + 24 * ids[i]);
+        # A guard goes when what is taken away is more: then there are two halves between them, or more.
+        if (k[0] == solid) {
+            if (((high - k[1]) & (k[2] - low) & _TAWAMI_GUARDS) == _TAWAMI_GUARDS) { continue; }
+        }
+        ids[kept] = ids[i];
+        kept = kept + 1;
+    }
+    return kept;
+}
+
+# _tawami_near_ones for the whole list, with a kernel where that can be. There is room for three more in the list.
+# desk: as _tawami_near_desk has made it.
 fn _tawami_near_all(w: *TawamiWorld, s: *TawamiSearch, box: *TawamiBox, r: *TawamiClose, ids: *i64, dists: *f64, many,
   desk: *i64): i64 {
     if (w.fours == 0 || s.coarse == 1) { return _tawami_near_ones(w, s, box, r, ids, dists, 0, many, 0); }
@@ -22408,7 +24667,10 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
     var desk: *i64 = _tawami_near_desk(w, s, &room);
     var other: i64[_TAWAMI_DESK + 8];
     var words: *i64 = _tawami_words_desk(s, &other);
+    var kins: *TawamiBuf = _tawami_kins(w);
+    var mine: i64[3];
     for (var i = from; i < to; i = i + 1) {
+        if (of[i] < 0) { continue; }                 # it touches nothing
         var t: *TawamiTile = _tawami_tile_at(w, of[i]);
         if (t.near_many == 0) { continue; }
         var box: TawamiBox;
@@ -22457,6 +24719,11 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
             _tawami_ask(w, s, t, r.kind == _TAWAMI_THREADS, &box, after, found);
         }
         if (quiet == 1) { _tawami_only_lively(w, found); }
+        if (kins.len > 0) {
+            if (r.kind == _TAWAMI_THREADS) { _tawami_kin_of(w, r.a, r.b, r.b, &mine); }
+            else { _tawami_kin_of(w, r.a, r.a, r.a, &mine); }
+            if (mine[0] > 0) { found.len = _tawami_no_kin(w, &mine, ids, found.len); }
+        }
         if (found.len == 0) { continue; }
         var dists: *f64 = _tawami_f64s(ids + most);
         var many = _tawami_near_all(w, s, &box, &r, ids, dists, found.len, desk);
@@ -22830,9 +25097,14 @@ fn _tawami_blow(w: *TawamiWorld, height: f64, out: *TawamiFour): i64 {
     return 0;
 }
 
-# 1 when patch `i` feels the air by itself: a face, or a thread that is no side of one.
-#inline
-fn _tawami_airy(e: *TawamiPatch, owns, i): i64 { return e.c >= 0 || load64(owns + 8 * i) != 0; }
+# 1 when patch `i` feels the air by itself: a face, or a thread that is no side of one. Those of a solid don't: they
+# are no plates with air on both sides.
+fn _tawami_airy(w: *TawamiWorld, e: *TawamiPatch, owns, i): i64 {
+    var a: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.a);
+    var b: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.b);
+    if (a.w < 0.0 && b.w < 0.0) { return 0; }
+    return e.c >= 0 || load64(owns + 8 * i) != 0;
+}
 
 # Notes for each point which patches it belongs to that feel the air, times 4, and as which of their points; and for
 # each of these patches the mass it carries: a share of each of its points, as many as there are such patches at it.
@@ -22856,7 +25128,7 @@ fn _tawami_air_ready(w: *TawamiWorld): i64 {
     for (var turn = 0; turn < 2; turn = turn + 1) {
         var e: *TawamiPatch = _tawami_as_patches(b.ptr);
         for (var i = 0; i < many; i = i + 1) {
-            if (_tawami_airy(e, owns.ptr, i) == 1) {
+            if (_tawami_airy(w, e, owns.ptr, i) == 1) {
                 var ids: i64[3];
                 ids[0] = e.a;
                 ids[1] = e.b;
@@ -22882,7 +25154,7 @@ fn _tawami_air_ready(w: *TawamiWorld): i64 {
     var e: *TawamiPatch = _tawami_as_patches(b.ptr);
     var d: *TawamiDraft = _tawami_as_drafts(drafts.ptr);
     for (var i = 0; i < many; i = i + 1) {
-        d.airy = _tawami_airy(e, owns.ptr, i);
+        d.airy = _tawami_airy(w, e, owns.ptr, i);
         if (d.airy == 1) {
             d.wa = _tawami_part_of_mass(w, e.a);
             d.wb = _tawami_part_of_mass(w, e.b);
@@ -23299,7 +25571,8 @@ fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
         var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
         var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
-        p.w = 1.0 / v.w;
+        p.w = 0.0;                                   # riders wait for the others
+        if (v.w > 0.0) { p.w = 1.0 / v.w; }
         n.w = 0.0;
         w.nappers = w.nappers - 1;
         w.lively = w.lively + 1;
@@ -23312,6 +25585,7 @@ fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
         e.calm = 0;
     }
     w.woken = 1;
+    _tawami_riders_ready(w);
     if (_tawami_bring_back(w, k) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     return 0;
 }
@@ -23335,15 +25609,16 @@ fn _tawami_nap_lift(w: *TawamiWorld, up): i64 {
         var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
         p.w = 0.0;
-        if (up == 1) { p.w = 1.0 / v.w; }
+        if (up == 1 && v.w > 0.0) { p.w = 1.0 / v.w; }
     }
-    return 0;
+    return _tawami_riders_ready(w);
 }
 
-# How many rules and patches a world has, and the points of number `r` of them into `ids`: how many.
+# How many rules, patches and riders a world has, and the points of number `r` of them into `ids`: how many.
 fn _tawami_nap_rules(w: *TawamiWorld): i64 {
     var c: *TawamiBuf = _tawami_cubes(w);
-    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + c.len + tawami_patches(w);
+    var o: *TawamiBuf = _tawami_riders(w);
+    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + c.len + tawami_patches(w) + o.len;
 }
 fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
     if (r < tawami_springs(w)) {
@@ -23375,8 +25650,15 @@ fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
         memcpy(ids, cubes.ptr + r * sizeof(TawamiCube), 64);
         return 8;
     }
+    r = r - cubes.len;
     var buf: *TawamiBuf = _tawami_patches(w);
-    var e: *TawamiPatch = _tawami_as_patches(buf.ptr + (r - cubes.len) * sizeof(TawamiPatch));
+    if (r >= buf.len) {
+        var o: *TawamiRider = _tawami_rider_at(w, r - buf.len);
+        ids[0] = o.point;
+        memcpy(ids + 1, _tawami_rider_ids(o), 64);
+        return 9;
+    }
+    var e: *TawamiPatch = _tawami_as_patches(buf.ptr + r * sizeof(TawamiPatch));
     ids[0] = e.a;
     ids[1] = e.b;
     ids[2] = e.c;
@@ -23413,7 +25695,7 @@ fn _tawami_nap_ready(w: *TawamiWorld): i64 {
     }
     # Everybody points at somebody of the same isle with a smaller number, and the first one at itself.
     for (var r = 0; r < rules; r = r + 1) {
-        var ids: i64[8];
+        var ids: i64[9];
         var many = _tawami_nap_joined(w, r, &ids);
         var first = -1;
         for (var k = 0; k < many; k = k + 1) {
@@ -23469,7 +25751,7 @@ fn _tawami_nap_look(w: *TawamiWorld): i64 {
     }
     if (moved == 0 || w.nappers == 0) { return moved; }
     for (var r = 0; r < w.nap_rules && w.nappers > 0; r = r + 1) {
-        var ids: i64[8];
+        var ids: i64[9];
         var many = _tawami_nap_joined(w, r, &ids);
         var pulled = 0;
         for (var k = 0; k < many; k = k + 1) {
@@ -23499,7 +25781,7 @@ fn _tawami_nap_side(w: *TawamiWorld, a, b, c): i64 {
 # Both sides of pair r, into the two words at `sides`: 1 when they touch.
 fn _tawami_nap_sides(w: *TawamiWorld, r: *TawamiClose, sides: *i64): i64 {
     if (r.dist > r.thick + _tawami_nap_near()) { return 0; }
-    var ids: i64[8];
+    var ids: i64[9];
     var ones = _tawami_sides_of(r, &ids);
     sides[0] = _tawami_nap_side(w, ids[0], ids[ones - 1], ids[ones / 2]);
     sides[1] = _tawami_nap_side(w, ids[ones], ids[3], ids[(ones + 3) / 2]);
@@ -23653,7 +25935,7 @@ fn _tawami_group_up(w: *TawamiWorld, g): i64 {
         if (kind == _TAWAMI_CUBES) { size = sizeof(TawamiCube); }
         var end = _tawami_group(w, kind, g + 1);
         for (var at = _tawami_group(w, kind, g); at < end; at = at + 8) {
-            var ids: i64[8];
+            var ids: i64[9];
             var many = _tawami_nap_joined(w, before + load64(at) / size, &ids);
             var up = 1;
             for (var k = 0; k < many; k = k + 1) {
@@ -24014,6 +26296,35 @@ fn _tawami_speed_up(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
+# Takes some more of their speed from some solids, while the world settles, and teaches what bodies do to points of
+# their lattices some more: after _tawami_touch it is as much as the cubes learn. A job.
+fn _tawami_calm_some(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    var keep: f64 = w.keep_cubes;
+    var more: f64 = (w.teach_cubes - w.teach) / (1.0 - w.teach);
+    for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), n.first);
+        for (var i = n.points + n.corners; i > 0; i = i - 1) {               # its riders come right after them
+            v.x = v.x * keep;
+            v.y = v.y * keep;
+            v.z = v.z * keep;
+            v = v + 1;
+        }
+        for (var i = 0; i < tawami_bodies(w) && n.corners == 0; i = i + 1) {
+            var t: *TawamiTouch = _tawami_touches_of(w, i) + n.first;
+            for (var c = n.points; c > 0; c = c - 1) {
+                t.knows = t.knows + more * (t.force - t.knows);
+                t.knows_y = t.knows_y + more * (t.force_y - t.knows_y);
+                t.knows_z = t.knows_z + more * (t.force_z - t.knows_z);
+                t = t + 1;
+            }
+        }
+    }
+    return 0;
+}
+
 # 1 when every point still is somewhere.
 #must_use
 fn _tawami_all_there(w: *TawamiWorld): i64 {
@@ -24026,11 +26337,11 @@ fn _tawami_all_there(w: *TawamiWorld): i64 {
 }
 
 # At the end of a small step: nothing is deeper in a body than it was, and nothing has passed through anything. What
-# puts the one right may break the other, so they take turns, and the second has the last word. touch: 1 when there
-# are bodies. 1, or 0 when memory is refused.
+# puts the one right may break the other, so they take turns. What can't be put right so stays where it was. touch: 1
+# when there are bodies. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
-    if (touch == 1 && _tawami_out_again(w) < 0) { return 0; }
+    if (touch == 1 && _tawami_out_again(w, w.nudged > 0) < 0) { return 0; }
     if (w.each == 0) { return 1; }
     var moved = 1;
     for (var turn = 0; turn < 5 && moved > 0; turn = turn + 1) {
@@ -24038,8 +26349,12 @@ fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
         if (moved < 0) { return 0; }
         if (moved == 0) { break; }
         _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
-        if (touch == 0 || turn == 4) { break; }
-        moved = _tawami_out_again(w);
+        if (touch == 0) { break; }
+        if (turn == 4) {
+            if (_tawami_stay(w) == 0) { return 0; }
+            break;
+        }
+        moved = _tawami_out_again(w, 1);
         if (moved < 0) { return 0; }
     }
     _tawami_close_end(w);
@@ -24053,10 +26368,23 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var h: f64 = w.small;
     w.keep = ganita_f64_exp_cr(-drag * h);
     w.teach = learn * h;
+    # While a world settles, solids lose their speed and learn faster than the rest (src/rest.cyr).
+    var calm: f64 = _tawami_more(f64_from(_TAWAMI_CALM_SOLIDS), drag);
+    w.teach_cubes = 0.0;
+    w.keep_cubes = 1.0;
+    if (learn > 0.0) {
+        w.teach_cubes = 0.5 * calm * h;
+        w.keep_cubes = ganita_f64_exp_cr((drag - calm) * h);
+    }
     _tawami_cubes_ready(w);
+    _tawami_riders_ready(w);
+    var riders: *TawamiBuf = _tawami_riders(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var rides = riders.len > 0;
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (touch == 1 && _tawami_ride_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (_tawami_desks_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     w.ahead = 0;
     var starts: *TawamiBuf = _tawami_starts(w);
@@ -24072,6 +26400,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (windy == 1 && _tawami_air_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         w.eased = 0;
+        w.nudged = 0;
         var woke = 0;
         if (w.nappers > 0) {
             if (w.each == 1) { woke = _tawami_nap_touched(w); }
@@ -24088,6 +26417,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (touch == 1) {
             _tawami_skin_remember(w);
             _tawami_for_two(w, &_tawami_touch_remember, &_tawami_remember_start, _TAWAMI_AHEAD_STARTED, w.each);
+            if (rides == 1) { _tawami_do(w, &_tawami_ride_remember, 0, _tawami_tasks(solids.len, 1)); }
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
@@ -24100,20 +26430,31 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             }
             pressing = pressing + _tawami_part(w, 0);
         }
+        if (touch == 1 && rides == 1) {
+            if (_tawami_ride_touch_all(w, 0) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        }
         _tawami_for_rules(w, &_tawami_pull);
         if (pressing > 0) {                          # backwards, so the seams come first
             _tawami_for_groups(w, &_tawami_pull_back, 1);
             _tawami_for_groups(w, &_tawami_pull_back, 0);
         }
         _tawami_for_rules(w, &_tawami_bend_some);
-        if (w.each == 1) { _tawami_part(w, 1); }
+        _tawami_carry_all(w, _tawami_place(w));
+        if (w.each == 1) {
+            _tawami_part(w, 1);
+            _tawami_carry_all(w, _tawami_place(w));
+        }
         if (touch == 1) {
             if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
             if (w.each == 1) {
                 var both = _TAWAMI_AHEAD_STIRRED | _TAWAMI_AHEAD_NEXT;
-                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, both, 1);
+                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, both, 1 - rides);
             } else {
-                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_feel, _TAWAMI_AHEAD_NEXT, 1);
+                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_feel, _TAWAMI_AHEAD_NEXT, 1 - rides);
+            }
+            if (rides == 1) {
+                if (_tawami_ride_touch_all(w, 1) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+                _tawami_carry_all(w, _tawami_place(w));
             }
         }
         if (_tawami_put_right(w, touch) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -24125,6 +26466,9 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
             _tawami_for_two(w, &_tawami_speed_up, &_tawami_speed_feel, _TAWAMI_AHEAD_FELT, touch == 1 && i + 1 < count);
         }
+        if (w.keep_cubes < 1.0 && solids.len > 0) {
+            _tawami_do(w, &_tawami_calm_some, 0, _tawami_tasks(solids.len, 1));
+        }
     }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }
@@ -24134,6 +26478,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    _tawami_riders_ready(w);
     if (w.nap > 0.0) {
         if (_tawami_nap_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         var moved = _tawami_nap_look(w);
@@ -24166,6 +26511,11 @@ fn tawami_frame(w: *TawamiWorld): i64 {
 
 # The least drag with which a world settles, for each second.
 const _TAWAMI_CALM = 5;
+
+# The same for solids (note 018). One that can roll drives itself when what it has learned lags behind where it stands:
+# it is held up more at the rear than at the front. The more it learns in a second, and the more speed it loses, the
+# better.
+const _TAWAMI_CALM_SOLIDS = 20;
 
 # The springs in a list from `from` to `end` (src/plan.cyr) give their points the speed that the force they have learned
 # gives them in a small step.
@@ -24287,7 +26637,7 @@ fn _tawami_add_up(w: *TawamiWorld): i64 {
     _tawami_add_within(w);
     _tawami_skin_forces(w, rows);
     if (w.each == 1) { _tawami_close_forces(w, rows); }
-    return 0;
+    return _tawami_ride_forces(w, rows);
 }
 
 # The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is

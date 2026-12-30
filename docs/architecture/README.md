@@ -25,3 +25,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [015](015-how-far-a-drape-can-be-foretold.md) | How far a drape can be foretold | the choice of a fabric's numbers, and how fine a net has to be |
 | [016](016-what-a-kernel-counts-on.md) | What a kernel counts on | `src/fours.cyr` and `src/more.cyr`, the records it reads, and every list in fours |
 | [017](017-few-steps-make-a-solid-soft.md) | Few steps make a solid soft | solids, and `tawami_steps_wanted` |
+| [018](018-what-learns-slowly-drives.md) | What learns slowly drives | settling whatever can roll, and everything that learns |

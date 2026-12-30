@@ -1,0 +1,45 @@
+# soft.cyr — what the suites of solids that touch have in common.
+
+# The mean over a solid's points of where they are along axis k (speed = 0), or of how fast they are, by their masses.
+fn middle(w: *TawamiWorld, solid, k, speed): f64 {
+    var row: *TawamiBuf = _tawami_place(w);
+    if (speed == 1) { row = _tawami_speed(w); }
+    var sum: f64 = 0.0;
+    var all: f64 = 0.0;
+    for (var i = solid; i < solid + tawami_solid_points(w, solid); i = i + 1) {
+        var x: *f64 = _tawami_row(row, i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        sum = sum + v[3] * x[k];
+        all = all + v[3];
+    }
+    return sum / all;
+}
+
+# The energy of motion and height of a world, in joules.
+fn lively(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        var high: f64 = w.gx * p[0] + w.gy * p[1] + w.gz * p[2];
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) - high);
+    }
+    return e;
+}
+
+# How long a block is, as a part of what it was, when `press` newtons press on each square metre of its ends, as these
+# were at first, and its sides are free. By halving, from the law of Neo and Hooke as in tests/rubber.tcyr: G·s +
+# λ/2·s·u²
+# - (λ/2 + G)/s, where u = t² is how much of its cross-section is left.
+fn pressed_to(press: f64, young: f64, poisson: f64): f64 {
+    var g: f64 = 0.5 * young / (1.0 + poisson);
+    var half: f64 = g * poisson / (1.0 - 2.0 * poisson);
+    var low: f64 = 0.2;
+    var high: f64 = 1.0;
+    for (var i = 0; i < 60; i = i + 1) {
+        var s: f64 = 0.5 * (low + high);
+        var u: f64 = 2.0 * (half + g) / (g + f64_sqrt(g * g + 4.0 * half * s * s * (half + g)));
+        if (g * s + half * s * u * u - (half + g) / s < -press) { low = s; } else { high = s; }
+    }
+    return 0.5 * (low + high);
+}

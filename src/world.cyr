@@ -12,14 +12,16 @@
 # - skin: how the air rubs along either side of a face, and around a rope: 0.001 to 0.01, or 0.
 struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64; skin: f64; }
 
-# Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the list
-# each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how many
-# contacts.
-struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; }
+# Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the
+# list each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how
+# many contacts, with those of riders. riding: these, which are done one after the other: there and back
+# (src/ride.cyr).
+struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; riding: TawamiBuf; }
 
 # What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
 # - place: x, y, z, and one over its mass, or 0 while it is held fast;
-# - was: where it was before the small step that is going on, and how far it keeps away from bodies;
+# - was: where it was before the small step that is going on, and how far it keeps away from bodies. That is far below
+#   0 for a point of a lattice that can't touch anything (src/coat.cyr);
 # - speed: in m/s, and its mass;
 # - load: a scratch row for forces. While a small step goes on it has how far a point has come in it (x), and whether
 #   that belongs to something that touches (w).
@@ -28,13 +30,22 @@ struct TawamiWorld {
     bends: TawamiBuf; twists: TawamiBuf;
     cloths: TawamiBuf;                               # src/cloth.cyr
     solids: TawamiBuf; cubes: TawamiBuf; spots: TawamiBuf;                      # src/solid.cyr
+    # src/ride.cyr. riders: the corners of solids that ride in their cubes; rides: for each point the number of the
+    # rider that it is, and 1 more, or 0. It ends with the last rider. ride_touches: what each body does to each rider,
+    # body by body, for ride_wide riders.
+    riders: TawamiBuf; rides: TawamiBuf; ride_touches: TawamiBuf; ride_wide;
+    # src/coat.cyr. rims: for each corner of a coat how many others a side joins it to, and then which; rim_of: for
+    # each point where that begins, or 0.
+    rims: TawamiBuf; rim_of: TawamiBuf;
+    kins: TawamiBuf;                                 # src/search.cyr: where each patch lies in its solid, in 3 words
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
     # src/dips.cyr. nexts: how far each point is from each body at the end of the small step. sunk: the pairs that have
-    # dipped in; moved: for each point the last turn in which it was put right, and dip_turns: which turn that is. dips,
-    # dip_stops: how often something was put right, and how often it had to stop on its way.
-    nexts: TawamiBuf; sunk: TawamiBuf; moved: TawamiBuf; dip_turns; dips; dip_stops;
+    # dipped in; moved: for each point the last turn in which it was put right, and dip_turns: which turn that is.
+    # dips, dip_stops: how often something was put right, and how often it had to stop on its way. nudged: the turn in
+    # which solids have been moved apart without a force in this small step, or 0.
+    nexts: TawamiBuf; sunk: TawamiBuf; moved: TawamiBuf; dip_turns; dips; dip_stops; nudged;
     reach: f64;                                      # how far a point may go before the next search
     # src/close.cyr. each: 1 when threads and faces touch each other, and how they rub. closes: the pairs; awake: the
     # numbers of those that are near; starts: where every point was at the beginning of the small step; woven: where
@@ -79,6 +90,7 @@ struct TawamiWorld {
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
     crew; notes;                                     # src/crew.cyr: the threads, and what each task has to say
     teach: f64; keep: f64;                           # what the small step going on teaches, and what drag leaves
+    teach_cubes: f64; keep_cubes: f64;               # what it teaches cubes, and what is left of that for solids
     pressing;                                        # how many contacts press, in the pass over them that is going on
     quick: f64;                                      # how far a point has come in the small step going on, at most
     ahead;                                           # which jobs have been done with the one before (src/step.cyr)
@@ -260,6 +272,12 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_solids(w));
     _tawami_buf_drop(_tawami_cubes(w));
     _tawami_buf_drop(_tawami_spots(w));
+    _tawami_buf_drop(_tawami_riders(w));
+    _tawami_buf_drop(_tawami_rides(w));
+    _tawami_buf_drop(_tawami_ride_touches(w));
+    _tawami_buf_drop(_tawami_rims(w));
+    _tawami_buf_drop(_tawami_kins(w));
+    _tawami_buf_drop(_tawami_rim_of(w));
     _tawami_buf_drop(_tawami_bodies(w));
     _tawami_buf_drop(_tawami_touches(w));
     _tawami_buf_drop(_tawami_patches(w));
@@ -398,11 +416,13 @@ fn _tawami_weave(w: *TawamiWorld, id, first, x: f64, y: f64): i64 {
     return 0;
 }
 
-# 1 when the world is well and has a point `id`; else 0, and the error is noted.
+# 1 when the world is well and has a point `id` that somebody may do something to; else 0, and the error is noted. A
+# rider isn't one: it goes where its cube goes.
 #must_use
 fn _tawami_has(w: *TawamiWorld, id): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return 0; }
     if (id < 0 || id >= tawami_points(w)) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
+    if (_tawami_rides_as(w, id) != 0) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
     _tawami_wake_point(w, id);                       # whoever asks here is going to do something to it
     return 1;
 }

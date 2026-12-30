@@ -305,6 +305,7 @@ fn test_cubes() {
     var w: TawamiWorld;
     tawami_init(&w);
     var h: *Shape = new_shape();
+    var points = 0;
     for (var i = 0; i < 4; i = i + 1) {
         var s: *TawamiShape = begin(h);
         var far: f64[8];
@@ -317,11 +318,11 @@ fn test_cubes() {
         }
         var m: *TawamiStuff = stuff();
         m.poisson = 0.15 * f64_from(i);
-        tawami_solid(&w, s, 2.0, m);
+        points = points + tawami_solid_points(&w, tawami_solid(&w, s, 2.0, m));
     }
     var cubes: *TawamiBuf = _tawami_cubes(&w);
     assert_eq(cubes.len, 4, "four cubes");
-    assert_eq(tawami_points(&w), 32, "and their points");
+    assert_eq(points, 32, "and their points");
     assert_eq(_tawami_lay_out(&w), 1, "a plan");
     assert_eq(_tawami_group(&w, _TAWAMI_CUBES, 1) - _tawami_group(&w, _TAWAMI_CUBES, 0), 32, "in one four");
     w.small = 0.0005;
@@ -405,6 +406,107 @@ fn test_cubes() {
     return 0;
 }
 
+# Riders of a lump: _tawami_carry_row, for all of them, and _tawami_ride_turn, for twelve contacts with bodies, 10,000
+# times each. Some of the points that carry them are held, or all; some contacts know a force, and some riders are in
+# their body.
+fn test_riders() {
+    test_group("riders");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    var far: f64[40];
+    for (var k = 0; k < 40; k = k + 1) { far[k] = 0.5; }
+    add_ball(s, 5, 3, &far);
+    tawami_solid(&w, s, 0.6, stuff());
+    var riders: *TawamiBuf = _tawami_riders(&w);
+    var points = tawami_points(&w);
+    var touches: TawamiTouch[12];
+    var felt: TawamiFour[12];
+    var list: TawamiRideContact[12];
+    var row = points * _TAWAMI_ROW;
+    var before = fl_alloc(2 * row);
+    var known: TawamiTouch[12];
+    var other: TawamiTouch[12];
+    var has = w.fours;
+    var wrong = 0;
+    var pressed = 0;
+    for (var turn = 0; turn < 10000; turn = turn + 1) {
+        for (var i = 0; i < points; i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            var q: *f64 = _tawami_row(_tawami_was(&w), i);
+            for (var k = 0; k < 3; k = k + 1) {
+                q[k] = any(-1.0, 1.0);
+                p[k] = q[k] + any(-0.001, 0.001);
+            }
+            p[3] = any(0.001, 1000.0);
+            if (luck(6) == 0 || turn % 50 == 0) { p[3] = 0.0; }
+            q[3] = 0.001 * f64_from(luck(3));
+        }
+        w.fours = 0;
+        for (var i = 0; i < riders.len; i = i + 1) { _tawami_ride_weigh(&w, _tawami_rider_at(&w, i)); }
+        _tawami_carry_row(&w, _tawami_was(&w), 0, riders.len);
+        memcpy(before, _tawami_row(_tawami_place(&w), 0), row);
+        var last: i64 = 0;
+        for (var way = 0; way < 2; way = way + 1) {  # as many as there are, or some of them
+            w.fours = way * has;
+            memcpy(_tawami_row(_tawami_place(&w), 0), before, row);
+            _tawami_carry_row(&w, _tawami_place(&w), turn % 3, riders.len - turn % 7);
+            if (way == 0) { memcpy(before + row, _tawami_row(_tawami_place(&w), 0), row); }
+        }
+        if (differ(_tawami_row(_tawami_place(&w), 0), before + row, row) >= 0) { wrong = wrong + 1; }
+        for (var i = 0; i < 12; i = i + 1) {
+            var c: *TawamiRideContact = &list + i * sizeof(TawamiRideContact);
+            var f: *f64 = &felt + 32 * i;
+            var t: *f64 = &known + i * sizeof(TawamiTouch);
+            c.rider = _tawami_rider_at(&w, luck(riders.len));
+            c.touch = &touches + i * sizeof(TawamiTouch);
+            c.felt = f;
+            c.rub = 0.25 * f64_from(luck(5));
+            three(f, 1.0);
+            if (_tawami_unit(f) == 0.0) { f[0] = 1.0; }
+            f[3] = any(-0.0005, 0.003);
+            for (var k = 0; k < 6; k = k + 1) { t[k] = 0.0; }
+            if (luck(3) == 0) { for (var k = 0; k < 3; k = k + 1) { t[3 + k] = 100.0 * f[k] + any(-20.0, 20.0); } }
+        }
+        w.small = 0.0005;
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        var most: f64 = 0.0;
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            memcpy(_tawami_row(_tawami_place(&w), 0), before, row);
+            memcpy(&touches, &known, 12 * sizeof(TawamiTouch));
+            _tawami_ride_desk(&w, desk);
+            var moved: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                moved = moved + _tawami_ride_turn(&w, &list, &list + 12 * sizeof(TawamiRideContact), desk);
+            }
+            if (way == 1) {
+                wrong = wrong + (moved != most);
+                continue;
+            }
+            most = moved;
+            memcpy(before + row, _tawami_row(_tawami_place(&w), 0), row);
+            memcpy(&other, &touches, 12 * sizeof(TawamiTouch));
+        }
+        if (differ(_tawami_row(_tawami_place(&w), 0), before + row, row) >= 0) { wrong = wrong + 1; }
+        if (differ(&touches, &other, 12 * sizeof(TawamiTouch)) >= 0) { wrong = wrong + 1; }
+        for (var i = 0; i < 12; i = i + 1) {
+            var t: *TawamiTouch = &touches + i * sizeof(TawamiTouch);
+            pressed = pressed + (t.force != 0.0);
+        }
+    }
+    w.fours = has;
+    told("contacts that press, as a part", f64_from(pressed) / 120000.0);
+    assert_eq(wrong, 0, "every word is the same");
+    assert(pressed > 20000 && pressed < 100000, "some of them press, and some don't");
+    fl_free(before);
+    fl_free(h);
+    tawami_drop(&w);
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
@@ -412,6 +514,7 @@ fn main() {
     test_look();
     test_search();
     test_cubes();
+    test_riders();
     return verdict();
 }
 

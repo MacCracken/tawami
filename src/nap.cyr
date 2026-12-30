@@ -179,7 +179,8 @@ fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
         var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
         var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
-        p.w = 1.0 / v.w;
+        p.w = 0.0;                                   # riders wait for the others
+        if (v.w > 0.0) { p.w = 1.0 / v.w; }
         n.w = 0.0;
         w.nappers = w.nappers - 1;
         w.lively = w.lively + 1;
@@ -192,6 +193,7 @@ fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
         e.calm = 0;
     }
     w.woken = 1;
+    _tawami_riders_ready(w);
     if (_tawami_bring_back(w, k) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     return 0;
 }
@@ -215,15 +217,16 @@ fn _tawami_nap_lift(w: *TawamiWorld, up): i64 {
         var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
         p.w = 0.0;
-        if (up == 1) { p.w = 1.0 / v.w; }
+        if (up == 1 && v.w > 0.0) { p.w = 1.0 / v.w; }
     }
-    return 0;
+    return _tawami_riders_ready(w);
 }
 
-# How many rules and patches a world has, and the points of number `r` of them into `ids`: how many.
+# How many rules, patches and riders a world has, and the points of number `r` of them into `ids`: how many.
 fn _tawami_nap_rules(w: *TawamiWorld): i64 {
     var c: *TawamiBuf = _tawami_cubes(w);
-    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + c.len + tawami_patches(w);
+    var o: *TawamiBuf = _tawami_riders(w);
+    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + c.len + tawami_patches(w) + o.len;
 }
 fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
     if (r < tawami_springs(w)) {
@@ -255,8 +258,15 @@ fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
         memcpy(ids, cubes.ptr + r * sizeof(TawamiCube), 64);
         return 8;
     }
+    r = r - cubes.len;
     var buf: *TawamiBuf = _tawami_patches(w);
-    var e: *TawamiPatch = _tawami_as_patches(buf.ptr + (r - cubes.len) * sizeof(TawamiPatch));
+    if (r >= buf.len) {
+        var o: *TawamiRider = _tawami_rider_at(w, r - buf.len);
+        ids[0] = o.point;
+        memcpy(ids + 1, _tawami_rider_ids(o), 64);
+        return 9;
+    }
+    var e: *TawamiPatch = _tawami_as_patches(buf.ptr + r * sizeof(TawamiPatch));
     ids[0] = e.a;
     ids[1] = e.b;
     ids[2] = e.c;
@@ -293,7 +303,7 @@ fn _tawami_nap_ready(w: *TawamiWorld): i64 {
     }
     # Everybody points at somebody of the same isle with a smaller number, and the first one at itself.
     for (var r = 0; r < rules; r = r + 1) {
-        var ids: i64[8];
+        var ids: i64[9];
         var many = _tawami_nap_joined(w, r, &ids);
         var first = -1;
         for (var k = 0; k < many; k = k + 1) {
@@ -349,7 +359,7 @@ fn _tawami_nap_look(w: *TawamiWorld): i64 {
     }
     if (moved == 0 || w.nappers == 0) { return moved; }
     for (var r = 0; r < w.nap_rules && w.nappers > 0; r = r + 1) {
-        var ids: i64[8];
+        var ids: i64[9];
         var many = _tawami_nap_joined(w, r, &ids);
         var pulled = 0;
         for (var k = 0; k < many; k = k + 1) {
@@ -379,7 +389,7 @@ fn _tawami_nap_side(w: *TawamiWorld, a, b, c): i64 {
 # Both sides of pair r, into the two words at `sides`: 1 when they touch.
 fn _tawami_nap_sides(w: *TawamiWorld, r: *TawamiClose, sides: *i64): i64 {
     if (r.dist > r.thick + _tawami_nap_near()) { return 0; }
-    var ids: i64[8];
+    var ids: i64[9];
     var ones = _tawami_sides_of(r, &ids);
     sides[0] = _tawami_nap_side(w, ids[0], ids[ones - 1], ids[ones / 2]);
     sides[1] = _tawami_nap_side(w, ids[ones], ids[3], ids[(ones + 3) / 2]);
@@ -533,7 +543,7 @@ fn _tawami_group_up(w: *TawamiWorld, g): i64 {
         if (kind == _TAWAMI_CUBES) { size = sizeof(TawamiCube); }
         var end = _tawami_group(w, kind, g + 1);
         for (var at = _tawami_group(w, kind, g); at < end; at = at + 8) {
-            var ids: i64[8];
+            var ids: i64[9];
             var many = _tawami_nap_joined(w, before + load64(at) / size, &ids);
             var up = 1;
             for (var k = 0; k < many; k = k + 1) {

@@ -44,7 +44,15 @@ fn far_apart(a: *f64, b: *f64, c: *f64, p: *f64, q: *f64, r: *f64, far: f64): i6
     return 0;
 }
 
-# How many times a thread goes through a face that has none of its points.
+# 1 when two points belong to one solid.
+fn one_solid(w: *TawamiWorld, a, b): i64 {
+    var p: *f64 = _tawami_row(_tawami_woven_row(w), a);
+    var q: *f64 = _tawami_row(_tawami_woven_row(w), b);
+    return p[3] < 0.0 && p[3] == q[3];
+}
+
+# How many times a thread goes through a face that has none of its points. One solid may do that to itself where it is
+# crushed: its law brings that back.
 fn crossings(w: *TawamiWorld): i64 {
     var many = 0;
     var b: *TawamiBuf = _tawami_patches(w);
@@ -61,7 +69,9 @@ fn crossings(w: *TawamiWorld): i64 {
                 if (t.c < 0 && joined == 0) {
                     var u: *f64 = _tawami_row(row, t.a);
                     var v: *f64 = _tawami_row(row, t.b);
-                    if (far_apart(p, q, r, u, v, v, 0.0) == 0) { many = many + pierces(u, v, p, q, r); }
+                    if (far_apart(p, q, r, u, v, v, 0.0) == 0 && pierces(u, v, p, q, r) == 1) {
+                        many = many + 1 - one_solid(w, f.a, t.a);
+                    }
                 }
                 t = t + 1;
             }
@@ -120,6 +130,13 @@ fn away(p: *f64, a: *f64, b: *f64, c: *f64): f64 {
     return r;
 }
 
+# 1 when point `id` is one of a solid's lattice that is no corner of its surface: it lies in it, or in the air beside
+# it, and touches nothing.
+fn within_solid(w: *TawamiWorld, id): i64 {
+    var q: *f64 = _tawami_row(_tawami_was(w), id);
+    return q[3] < 0.0;
+}
+
 # The least distance between a point of the world and a face or thread that hasn't got it, and that is not joined to it
 # by a thread, within `far`; or `far`.
 fn nearest(w: *TawamiWorld, far: f64): f64 {
@@ -134,7 +151,7 @@ fn nearest(w: *TawamiWorld, far: f64): f64 {
         var q: *f64 = _tawami_row(row, f.b);
         var r: *f64 = _tawami_row(row, c);
         for (var j = 0; j < tawami_points(w); j = j + 1) {
-            if (j == f.a || j == f.b || j == c) { continue; }
+            if (j == f.a || j == f.b || j == c || within_solid(w, j) == 1) { continue; }
             var o: *f64 = _tawami_row(row, j);
             if (far_apart(p, q, r, o, o, o, least) == 0) {
                 var x: f64 = away(o, p, q, r);
@@ -218,6 +235,33 @@ fn passes(from: *TawamiBuf, to: *TawamiBuf, ids: *i64, kind): i64 {
     return 0;
 }
 
+# 1 when four points belong to one solid, and the two parts that they make are less than one and a half cubes apart
+# along each side of its lattice: only the stuff between them has to keep them from passing through each other. kind as
+# in passes.
+fn kin(w: *TawamiWorld, ids: *i64, kind): i64 {
+    var row: *TawamiBuf = _tawami_woven_row(w);
+    var a: *f64 = _tawami_row(row, ids[0]);
+    if (!(a[3] < 0.0)) { return 0; }
+    var n: *TawamiSolid = _tawami_solid_at(w, f64_to(-a[3]) - 1);
+    for (var k = 0; k < 3; k = k + 1) {
+        var side: f64 = n.long;
+        if (k == 1) { side = n.high; }
+        if (k == 2) { side = n.deep; }
+        var low: f64[2];
+        var high: f64[2];
+        for (var i = 0; i < 4; i = i + 1) {
+            var p: *f64 = _tawami_row(row, ids[i]);
+            if (p[3] != a[3]) { return 0; }
+            var part = i > kind;                     # to which of the two it belongs
+            var first = i == 0 || i == kind + 1;
+            if (first == 1 || p[k] < low[part]) { low[part] = p[k]; }
+            if (first == 1 || p[k] > high[part]) { high[part] = p[k]; }
+        }
+        if (low[0] - high[1] > 1.500001 * side || low[1] - high[0] > 1.500001 * side) { return 0; }
+    }
+    return 1;
+}
+
 # How many parts of the world have passed through each other on the way from `from`, a row of all points, to where
 # they are: threads through threads, and points through faces.
 fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
@@ -246,7 +290,7 @@ fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
                     ids[3] = f.b;
                     var r: *f64 = _tawami_row(to, f.b);
                     if (far_apart(p, q, q, _tawami_row(to, f.a), r, r, 2.0 * far) == 0) {
-                        many = many + passes(from, to, &ids, 1);
+                        if (passes(from, to, &ids, 1) == 1) { many = many + 1 - kin(w, &ids, 1); }
                     }
                 }
                 f = f + 1;
@@ -256,11 +300,11 @@ fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
             ids[2] = e.b;
             ids[3] = e.c;
             for (var j = 0; j < tawami_points(w); j = j + 1) {
-                if (j == e.a || j == e.b || j == e.c) { continue; }
+                if (j == e.a || j == e.b || j == e.c || within_solid(w, j) == 1) { continue; }
                 ids[0] = j;
                 var o: *f64 = _tawami_row(to, j);
                 if (far_apart(p, q, _tawami_row(to, e.c), o, o, o, 2.0 * far) == 0) {
-                    many = many + passes(from, to, &ids, 0);
+                    if (passes(from, to, &ids, 0) == 1) { many = many + 1 - kin(w, &ids, 0); }
                 }
             }
         }

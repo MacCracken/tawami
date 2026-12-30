@@ -1,0 +1,864 @@
+# ride.cyr — corners of a solid's coat that ride in its cubes, and what a push on them does (ADR 0030).
+#
+# Where the coat of a solid (src/coat.cyr) has a corner that is no point of the lattice, there is a rider: a point that
+# has no mass and doesn't move by itself. It is always at the same part of the way between the points of its cube. A
+# force on it is one on these points, for each as much as the rider is near to it, as on a lever with eight arms. So
+# one over the mass that is felt at a rider is the sum of (part)² over theirs.
+#
+# To everybody else a rider is a point like any other: threads and faces run between them, and all that looks for what
+# is near sees them. Only who moves one has to move its cube, and that is what this file is for. Riders of one cube
+# aren't free of each other, so what presses on several of them is found by turns.
+
+# A rider.
+# - point: its number as a point. many: how many points carry it. solid: the number of its solid.
+# - ids, parts: these, and how near it is to each, 1 in all. The places behind them have a part of 0.
+struct TawamiRider { point; many; solid; none; ids: i64[8]; parts: f64[8]; }
+
+# The points of cloths and lattices that hold a place on up to four corners, and how much of it each has.
+struct TawamiGrip { many; ids: i64[32]; parts: f64[32]; }
+
+#inline
+fn _tawami_riders(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, riders); }
+#inline
+fn _tawami_rides(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, rides); }
+
+#inline
+fn _tawami_ride_touches(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, ride_touches); }
+
+# What body `i` does to rider `r`.
+#inline
+fn _tawami_ride_touch_of(w: *TawamiWorld, i, r): *TawamiTouch {
+    var b: *TawamiBuf = _tawami_ride_touches(w);
+    return b.ptr + (i * w.ride_wide + r) * sizeof(TawamiTouch);
+}
+
+# Rider `i`, and solid `i`, which are in range.
+#inline
+fn _tawami_rider_at(w: *TawamiWorld, i): *TawamiRider {
+    var b: *TawamiBuf = _tawami_riders(w);
+    return b.ptr + i * sizeof(TawamiRider);
+}
+#inline
+fn _tawami_solid_at(w: *TawamiWorld, i): *TawamiSolid {
+    var b: *TawamiBuf = _tawami_solids(w);
+    return b.ptr + i * sizeof(TawamiSolid);
+}
+
+# The arrays of a rider.
+#inline
+fn _tawami_rider_ids(r: *TawamiRider): *i64 { var p = r; return p + offsetof(TawamiRider, ids); }
+#inline
+fn _tawami_rider_parts(r: *TawamiRider): *f64 { var p = r; return p + offsetof(TawamiRider, parts); }
+
+# The number of the rider that point `id` is, and 1 more, or 0.
+#must_use
+#inline
+fn _tawami_rides_as(w: *TawamiWorld, id): i64 {
+    var b: *TawamiBuf = _tawami_rides(w);
+    if (id >= b.len) { return 0; }
+    return load64(b.ptr + 8 * id);
+}
+
+# 1 when one of four points is a rider.
+#must_use
+fn _tawami_riding(w: *TawamiWorld, a, b, c, d): i64 {
+    var list: *TawamiBuf = _tawami_rides(w);
+    if (list.len == 0) { return 0; }
+    return (_tawami_rides_as(w, a) | _tawami_rides_as(w, b) | _tawami_rides_as(w, c) | _tawami_rides_as(w, d)) != 0;
+}
+
+# Adds a rider for a corner of a coat that is at `place` in the shape: its number as a point, or -1 when memory is
+# refused. Where there is a point of the lattice, it rides on that alone: what presses on some of them and what presses
+# on others has to be found together.
+fn _tawami_ride_at(w: *TawamiWorld, l: *TawamiLaying, place: *f64, solid): i64 {
+    var p: f64[3];
+    p[0] = (place[0] - l.x) / l.long;
+    p[1] = (place[1] - l.y) / l.high;
+    p[2] = (place[2] - l.z) / l.deep;
+    var spot: TawamiSpot;
+    var n: *TawamiSolid = _tawami_solid_at(w, solid);
+    spot.cube = n.cube;
+    spot.x = 0.0;
+    spot.y = 0.0;
+    spot.z = 0.0;
+    _tawami_find_spot(w, l, &p, &spot);
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var of: *i64 = _tawami_i64s(b.ptr + spot.cube * sizeof(TawamiCube));
+    var r: TawamiRider;
+    memset(&r, 0, sizeof(TawamiRider));
+    var ids: *i64 = _tawami_rider_ids(&r);
+    var parts: *f64 = _tawami_rider_parts(&r);
+    var sum: f64 = 0.0;
+    for (var k = 0; k < 8; k = k + 1) {
+        var part: f64 = _tawami_share(k, spot.x, spot.y, spot.z);
+        if (!(part > 0.00000001)) { continue; }      # it lies in a side of the cube, and maybe a hair beside it
+        ids[r.many] = of[k];
+        parts[r.many] = part;
+        sum = sum + part;
+        r.many = r.many + 1;
+    }
+    for (var k = 0; k < 8; k = k + 1) {
+        if (k < r.many) { parts[k] = parts[k] / sum; } else { ids[k] = ids[0]; }
+    }
+    if (_tawami_room(w, 1) == 0) { return -1; }
+    r.point = tawami_points(w);
+    r.solid = solid;
+    var rides: *TawamiBuf = _tawami_rides(w);
+    if (_tawami_buf_add(rides, r.point + 1 - rides.len, 8) == 0) { return -1; }
+    var riders: *TawamiBuf = _tawami_riders(w);
+    var to = _tawami_buf_add(riders, 1, sizeof(TawamiRider));
+    if (to == 0) { return -1; }
+    memcpy(to, &r, sizeof(TawamiRider));
+    store64(rides.ptr + 8 * r.point, riders.len);
+    var at = _tawami_buf_add(_tawami_place(w), 1, _TAWAMI_ROW);
+    at = at * _tawami_buf_add(_tawami_was(w), 1, _TAWAMI_ROW);
+    at = at * _tawami_buf_add(_tawami_speed(w), 1, _TAWAMI_ROW);
+    at = at * _tawami_buf_add(_tawami_load(w), 1, _TAWAMI_ROW);
+    # There is room for all of these.
+    var o: *TawamiFour = _tawami_fours(_tawami_buf_add(_tawami_woven_row(w), 1, _TAWAMI_ROW));
+    if (o == 0 || at == 0) { return -1; }
+    o.x = place[0];
+    o.y = place[1];
+    o.z = place[2];
+    o.w = -f64_from(solid + 1);
+    _tawami_ride_weigh(w, _tawami_rider_at(w, riders.len - 1));
+    _tawami_carry(_tawami_place(w), _tawami_rider_at(w, riders.len - 1));
+    return r.point;
+}
+
+# Puts a rider where its cube has it, in a row of places or speeds.
+fn _tawami_carry(row: *TawamiBuf, r: *TawamiRider): i64 {
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    var base = row.ptr;
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var k = 0; k < r.many; k = k + 1) {
+        var p: *TawamiFour = _tawami_fours(base + (ids[k] << 5));
+        var part: f64 = parts[k];
+        x = x + part * p.x;
+        y = y + part * p.y;
+        z = z + part * p.z;
+    }
+    var to: *TawamiFour = _tawami_fours(base + (r.point << 5));
+    to.x = x;
+    to.y = y;
+    to.z = z;
+    return 0;
+}
+
+# One over the mass that is felt at a rider, for its row of `place`: 0 when all that carry it are held or sleep. It has
+# no mass itself.
+fn _tawami_ride_weigh(w: *TawamiWorld, r: *TawamiRider): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    var light: f64 = 0.0;
+    for (var k = 0; k < r.many; k = k + 1) {
+        var p: *TawamiFour = _tawami_row(place, ids[k]);
+        var part: f64 = parts[k];
+        light = light + part * part * p.w;
+    }
+    var q: *TawamiFour = _tawami_row(place, r.point);
+    q.w = light;
+    return 0;
+}
+
+# How many riders a task has at least.
+const _TAWAMI_RIDING = 64;
+
+# Carries some riders along, in the row `about`. A job.
+fn _tawami_carry_some(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_RIDING);
+    var from = _tawami_part_of(b.len, tasks, k);
+    return _tawami_carry_row(w, about, from, _tawami_part_of(b.len, tasks, k + 1) - from);
+}
+
+# Carries `many` riders from number `from` on, in one row.
+fn _tawami_carry_row(w: *TawamiWorld, row: *TawamiBuf, from, many): i64 {
+    var r: *TawamiRider = _tawami_rider_at(w, from);
+    if (w.fours == 1 && many >= 4) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 0.0);
+        var at: i64 = r;
+        desk[4] = at + many * sizeof(TawamiRider);
+        desk[5] = row.ptr;
+        var did = (_tawami_carry_fours(at, desk) - at) / sizeof(TawamiRider);
+        r = r + did;
+        many = many - did;
+    }
+    while (many > 0) {
+        _tawami_carry(row, r);
+        r = r + 1;
+        many = many - 1;
+    }
+    return 0;
+}
+
+# Carries all riders along, after their cubes have moved, in one row.
+fn _tawami_carry_all(w: *TawamiWorld, row: *TawamiBuf): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    if (b.len == 0) { return 0; }
+    return _tawami_do(w, &_tawami_carry_some, row, _tawami_tasks(b.len, _TAWAMI_RIDING));
+}
+
+# Those of one solid.
+fn _tawami_carry_solid(w: *TawamiWorld, n: *TawamiSolid, row: *TawamiBuf): i64 {
+    return _tawami_carry_row(w, row, n.rider, n.corners);
+}
+
+# The solid with riders that point `id` belongs to, as one of them or as a point of its lattice, or 0.
+fn _tawami_mount_of(w: *TawamiWorld, id): *TawamiSolid {
+    var o: *TawamiFour = _tawami_row(_tawami_woven_row(w), id);
+    if (!(o.w < 0.0)) { return 0; }
+    var n: *TawamiSolid = _tawami_solid_at(w, f64_to(-o.w) - 1);
+    if (n.corners == 0) { return 0; }
+    return n;
+}
+
+# Carries those of four points that are riders, in one row.
+fn _tawami_carry_these(w: *TawamiWorld, row: *TawamiBuf, a, b, c, d): i64 {
+    var ids: i64[4];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    ids[3] = d;
+    for (var k = 0; k < 4; k = k + 1) {
+        var i = _tawami_rides_as(w, ids[k]);
+        if (i > 0) { _tawami_carry(row, _tawami_rider_at(w, i - 1)); }
+    }
+    return 0;
+}
+
+# The solids with riders that four points belong to, each once, into `out`: how many.
+fn _tawami_mounts_of(w: *TawamiWorld, a, b, c, d, out: *i64): i64 {
+    var ids: i64[4];
+    ids[0] = a;
+    ids[1] = b;
+    ids[2] = c;
+    ids[3] = d;
+    var many = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        var n = _tawami_mount_of(w, ids[k]) + 0;
+        var known = n == 0;
+        for (var i = 0; i < many; i = i + 1) { known = known | (out[i] == n); }
+        if (known == 1) { continue; }
+        out[many] = n;
+        many = many + 1;
+    }
+    return many;
+}
+
+# Carries all riders of these solids, in one row.
+fn _tawami_carry_mounts(w: *TawamiWorld, row: *TawamiBuf, a, b, c, d): i64 {
+    if (_tawami_riding(w, a, b, c, d) == 0) { return 0; }
+    var mounts: i64[4];
+    var many = _tawami_mounts_of(w, a, b, c, d, &mounts);
+    for (var i = 0; i < many; i = i + 1) { _tawami_carry_solid(w, mounts[i], row); }
+    return 0;
+}
+
+# Before anything moves: where the riders are, and what is felt there, as points may have been moved, held or let go.
+fn _tawami_riders_ready(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    var r: *TawamiRider = _tawami_rider_at(w, 0);
+    for (var i = b.len; i > 0; i = i - 1) {
+        _tawami_ride_weigh(w, r);
+        r = r + 1;
+    }
+    return _tawami_carry_row(w, _tawami_place(w), 0, b.len);
+}
+
+# ── levers with many arms ───────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds a corner that has `part` of a place: the point itself, or those that carry it. What carries two of the corners
+# is there twice.
+fn _tawami_grip_on(w: *TawamiWorld, g: *TawamiGrip, id, part: f64): i64 {
+    if (part == 0.0) { return 0; }
+    var p = g;
+    var to: *i64 = _tawami_i64s(p + offsetof(TawamiGrip, ids));
+    var much: *f64 = _tawami_f64s(p + offsetof(TawamiGrip, parts));
+    var many = g.many;
+    var i = _tawami_rides_as(w, id);
+    if (i == 0) {
+        to[many] = id;
+        much[many] = part;
+        g.many = many + 1;
+        return 0;
+    }
+    var r: *TawamiRider = _tawami_rider_at(w, i - 1);
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    for (var k = 0; k < r.many; k = k + 1) {
+        to[many] = ids[k];
+        much[many] = part * parts[k];
+        many = many + 1;
+    }
+    g.many = many;
+    return 0;
+}
+
+# One over the mass that is felt at a place that is held so: the sum of (part)² over the masses, where all parts of a
+# point count together. They are added up in the row `load`, whose y is free while a small step goes on.
+fn _tawami_grip_light(w: *TawamiWorld, g: *TawamiGrip): f64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var loads: *TawamiBuf = _tawami_load(w);
+    var p = g;
+    var ids: *i64 = _tawami_i64s(p + offsetof(TawamiGrip, ids));
+    var parts: *f64 = _tawami_f64s(p + offsetof(TawamiGrip, parts));
+    var many = g.many;
+    for (var i = 0; i < many; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(loads, ids[i]);
+        l.y = 0.0;
+    }
+    for (var i = 0; i < many; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(loads, ids[i]);
+        l.y = l.y + parts[i];
+    }
+    var light: f64 = 0.0;
+    for (var i = 0; i < many; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(loads, ids[i]);
+        var q: *TawamiFour = _tawami_row(place, ids[i]);
+        light = light + parts[i] * l.y * q.w;
+    }
+    return light;
+}
+
+# Moves the points in `row` as `much` times f, applied at that place, moves them.
+fn _tawami_grip_push(w: *TawamiWorld, row: *TawamiBuf, g: *TawamiGrip, f: *TawamiFour, much: f64): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var p = g;
+    var ids: *i64 = _tawami_i64s(p + offsetof(TawamiGrip, ids));
+    var parts: *f64 = _tawami_f64s(p + offsetof(TawamiGrip, parts));
+    for (var i = 0; i < g.many; i = i + 1) {
+        var q: *TawamiFour = _tawami_row(place, ids[i]);
+        _tawami_add(_tawami_row(row, ids[i]), f, much * parts[i] * q.w);
+    }
+    return 0;
+}
+
+# Moves corner `id`, a rider or not, by `far` along n, by moving what carries it.
+fn _tawami_shove(w: *TawamiWorld, row: *TawamiBuf, id, n: *TawamiFour, far: f64): i64 {
+    var i = _tawami_rides_as(w, id);
+    if (i == 0) { return _tawami_add(_tawami_row(row, id), n, far); }
+    var place: *TawamiBuf = _tawami_place(w);
+    var at: *TawamiFour = _tawami_row(place, id);
+    if (!(at.w > 0.0)) { return 0; }
+    var r: *TawamiRider = _tawami_rider_at(w, i - 1);
+    var ids: *i64 = _tawami_rider_ids(r);
+    var parts: *f64 = _tawami_rider_parts(r);
+    var much: f64 = far / at.w;
+    for (var k = 0; k < r.many; k = k + 1) {
+        var q: *TawamiFour = _tawami_row(place, ids[k]);
+        _tawami_add(_tawami_row(row, ids[k]), n, much * parts[k] * q.w);
+    }
+    return _tawami_carry(row, r);
+}
+
+# Takes back a part of the way that a solid has come in this small step: it stops where `part` of it is done.
+fn _tawami_rein(w: *TawamiWorld, n: *TawamiSolid, from: *TawamiBuf, row: *TawamiBuf, part: f64): i64 {
+    var p: *TawamiFour = _tawami_row(row, n.first);
+    var q: *TawamiFour = _tawami_row(from, n.first);
+    for (var i = n.points; i > 0; i = i - 1) {
+        p.x = q.x + part * (p.x - q.x);
+        p.y = q.y + part * (p.y - q.y);
+        p.z = q.z + part * (p.z - q.z);
+        p = p + 1;
+        q = q + 1;
+    }
+    return _tawami_carry_solid(w, n, row);
+}
+
+# ── contacts with riders ────────────────────────────────────────────────────────────────────────────────────────────
+
+# The round of a contact that has riders: none, but it isn't new either.
+const _TAWAMI_RIDES_ALONE = 63;
+
+# Takes those contacts out of a crowd that have a rider: they may move up to 32 points each, so they are done one after
+# the other, and by no kernel. They go to the end of the picks, and into the list of `r`, first in their order and then
+# the other way round. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_apart(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    riding.len = 0;
+    var rides: *TawamiBuf = _tawami_rides(w);
+    if (rides.len == 0) { return 1; }
+    if (_tawami_buf_room(riding, 2 * c.count, 8) == 0) { return 0; }
+    var to: *i64 = _tawami_i64s(riding.ptr);
+    var kept = 0;
+    var many = 0;
+    for (var i = 0; i < c.count; i = i + 1) {
+        var pick = load64(c.picks + 8 * i);
+        var ids: *i64 = _tawami_i64s(c.at + pick * c.size + c.ids);
+        if (_tawami_riding(w, ids[0], ids[1], ids[2], ids[c.points - 1]) == 1) {
+            store64(c.at + pick * c.size + c.hue, _TAWAMI_RIDES_ALONE);
+            to[many] = pick;
+            many = many + 1;
+        } else {
+            store64(c.picks + 8 * kept, pick);
+            kept = kept + 1;
+        }
+    }
+    for (var i = 0; i < many; i = i + 1) {
+        store64(c.picks + 8 * (kept + i), to[i]);
+        to[i] = to[i] * c.size;
+        to[2 * many - 1 - i] = to[i];
+    }
+    riding.len = 2 * many;
+    c.count = kept;
+    return 1;
+}
+
+# Where the list of contacts with riders begins, there (back = 0) or back, and how long that is, in bytes.
+fn _tawami_riding_from(r: *TawamiRounds, back): i64 {
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    return riding.ptr + 4 * back * riding.len;
+}
+fn _tawami_riding_long(r: *TawamiRounds): i64 {
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    return 4 * riding.len;
+}
+
+# The same, but it stays where it was when the small step began, and nothing of that counts as speed.
+fn _tawami_ride_home(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    _tawami_rein(w, n, _tawami_starts(w), _tawami_place(w), 0.0);
+    return _tawami_rein(w, n, _tawami_starts(w), _tawami_was(w), 0.0);
+}
+
+# Solid n stays where it was in this small step. When something was moved apart from it, that is where the step began,
+# as where it was put then may be in a body.
+fn _tawami_ride_back(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    w.dip_stops = w.dip_stops + 1;
+    if (w.nudged > 0) { return _tawami_ride_home(w, n); }
+    return _tawami_rein(w, n, _tawami_was(w), _tawami_place(w), 0.0);
+}
+
+# ── riders and bodies ───────────────────────────────────────────────────────────────────────────────────────────────
+
+# Every contact of riders with bodies gives the points that carry them the speed that the force it has learned gives
+# them in a small step. A job, by solids.
+fn _tawami_ride_remember(w: *TawamiWorld, about, k): i64 {
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var place: *TawamiBuf = _tawami_place(w);
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+            var t: *TawamiTouch = _tawami_ride_touch_of(w, i, n.rider);
+            for (var c = 0; c < n.corners; c = c + 1) {
+                if (t.knows != 0.0 || t.knows_y != 0.0 || t.knows_z != 0.0) {
+                    var r: *TawamiRider = _tawami_rider_at(w, n.rider + c);
+                    var ids: *i64 = _tawami_rider_ids(r);
+                    var parts: *f64 = _tawami_rider_parts(r);
+                    var f: TawamiFour;
+                    f.x = t.knows;
+                    f.y = t.knows_y;
+                    f.z = t.knows_z;
+                    for (var a = 0; a < r.many; a = a + 1) {
+                        var q: *TawamiFour = _tawami_row(place, ids[a]);
+                        _tawami_add(_tawami_row(speed, ids[a]), &f, w.small * parts[a] * q.w);
+                    }
+                }
+                t = t + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# Room for the contacts of all bodies and riders, those that were there kept: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_ready(w: *TawamiWorld): i64 {
+    var riders: *TawamiBuf = _tawami_riders(w);
+    var b: *TawamiBuf = _tawami_ride_touches(w);
+    var need = tawami_bodies(w) * riders.len;
+    if (b.len == need && w.ride_wide == riders.len) { return 1; }
+    var fresh: TawamiBuf;
+    _tawami_buf_init(&fresh);
+    if (_tawami_buf_add(&fresh, need, sizeof(TawamiTouch)) == 0) { return 0; }
+    var row = w.ride_wide * sizeof(TawamiTouch);
+    for (var i = 0; row > 0 && i < b.len / w.ride_wide; i = i + 1) {
+        memcpy(fresh.ptr + i * riders.len * sizeof(TawamiTouch), b.ptr + i * row, row);
+    }
+    _tawami_buf_drop(b);
+    *b = fresh;
+    w.ride_wide = riders.len;
+    return 1;
+}
+
+# A contact of a rider with a body, for the turns below: the rider, what the body does to it (TawamiTouch), what it
+# feels there (_tawami_felt), and how the body rubs.
+struct TawamiRideContact { rider: *TawamiRider; touch: *TawamiTouch; felt: *TawamiFour; rub: f64; }
+
+#inline
+fn _tawami_as_ride_contacts(p): *TawamiRideContact { return p; }
+
+# Each of the contacts from `from` to `end` in turn stops its rider, as _tawami_meet stops a point: how far one has
+# moved at most.
+fn _tawami_ride_turn_ones(w: *TawamiWorld, from, end): f64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var h: f64 = w.small;
+    var hh: f64 = 1.0 / (h * h);
+    var moved: f64 = 0.0;
+    var c: *TawamiRideContact = _tawami_as_ride_contacts(from);
+    for (var left = (end - from) / sizeof(TawamiRideContact); left > 0; left = left - 1) {
+        var r: *TawamiRider = c.rider;
+        var t: *TawamiTouch = c.touch;
+        var n: *TawamiFour = c.felt;
+        var rub: f64 = c.rub;
+        c = c + 1;
+        var p: *TawamiFour = _tawami_row(place, r.point);
+        var light: f64 = p.w;
+        if (!(light > 0.0)) { continue; }
+        var ids: *i64 = _tawami_rider_ids(r);
+        var parts: *f64 = _tawami_rider_parts(r);
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        for (var k = 0; k < 8; k = k + 1) {          # those that aren't there have a part of 0
+            var o: *TawamiFour = _tawami_row(place, ids[k]);
+            var part: f64 = parts[k];
+            x = x + part * o.x;
+            y = y + part * o.y;
+            z = z + part * o.z;
+        }
+        var q: *TawamiFour = _tawami_row(was, r.point);
+        x = x - q.x;
+        y = y - q.y;
+        z = z - q.z;
+        var fx: f64 = t.force;
+        var fy: f64 = t.force_y;
+        var fz: f64 = t.force_z;
+        var least: f64 = -_tawami_more(n.w - q.w, 0.0);
+        var into: f64 = x * n.x + y * n.y + z * n.z;
+        var held: f64 = fx * n.x + fy * n.y + fz * n.z;
+        var stiff: f64 = hh / light;
+        var push: f64 = held + stiff * (least - into);
+        if (!(push > 0.0) && fx == 0.0 && fy == 0.0 && fz == 0.0) { continue; }
+        var sx: f64 = 0.0;
+        var sy: f64 = 0.0;
+        var sz: f64 = 0.0;
+        if (push > 0.0) {
+            sx = fx - held * n.x - stiff * (x - into * n.x);
+            sy = fy - held * n.y - stiff * (y - into * n.y);
+            sz = fz - held * n.z - stiff * (z - into * n.z);
+            var most: f64 = rub * push;
+            var pull: f64 = sx * sx + sy * sy + sz * sz;
+            if (pull > most * most) {
+                var some: f64 = most / f64_sqrt(pull);
+                sx = sx * some;
+                sy = sy * some;
+                sz = sz * some;
+            }
+            sx = sx + push * n.x;
+            sy = sy + push * n.y;
+            sz = sz + push * n.z;
+        }
+        t.force = sx;
+        t.force_y = sy;
+        t.force_z = sz;
+        var way: TawamiFour;
+        way.x = (sx - fx) / stiff;
+        way.y = (sy - fy) / stiff;
+        way.z = (sz - fz) / stiff;
+        moved = _tawami_more(moved, f64_abs(way.x) + f64_abs(way.y) + f64_abs(way.z));
+        var much: f64 = 1.0 / light;
+        for (var k = 0; k < 8; k = k + 1) {
+            var o: *TawamiFour = _tawami_row(place, ids[k]);
+            var part: f64 = parts[k];
+            _tawami_add(o, &way, much * part * o.w);
+        }
+    }
+    return moved;
+}
+
+# Prepares the desk of the kernel for that.
+fn _tawami_ride_desk(w: *TawamiWorld, desk: *i64): i64 {
+    if (w.fours == 0) { return 0; }
+    var h: f64 = w.small;
+    _tawami_put_four(desk, 0, 0.0);
+    _tawami_put_four(desk, 1, -0.0);
+    _tawami_put_four(desk, 2, 1.0 / (h * h));
+    return _tawami_put_four(desk, 3, 1.0);
+}
+
+# The same with a kernel, where there is one. desk: as _tawami_ride_desk has made it.
+fn _tawami_ride_turn(w: *TawamiWorld, from, end, desk: *i64): f64 {
+    if (w.fours == 0) { return _tawami_ride_turn_ones(w, from, end); }
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    _tawami_put_four(desk, 4, 0.0);
+    desk[20] = end;
+    _tawami_ride_turn_fours(from, place.ptr, was.ptr, desk);
+    var found: *f64 = _tawami_f64s(desk + 16);
+    return found[0];
+}
+
+# How many times bodies and riders take turns at most. A cube with many of them needs the most.
+const _TAWAMI_RIDE_TURNS = 40;
+
+# Bodies stop the riders of solid `n` that would get into them, and hold them back. What they do is what _tawami_touch
+# does with points. again: 1 when they have done so in this small step, and only have to put right what others did
+# since. list: an empty list to work with. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_stop(w: *TawamiWorld, n: *TawamiSolid, again, list: *TawamiBuf): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var bodies = tawami_bodies(w);
+    list.len = 0;
+    _tawami_carry_solid(w, n, place);
+    var most: f64 = 0.0;
+    var p: *TawamiFour = _tawami_row(place, n.corner);
+    var q: *TawamiFour = _tawami_row(was, n.corner);
+    for (var c = n.corners; c > 0; c = c - 1) {
+        most = _tawami_more(most, _tawami_step_of(p, q));
+        p = p + 1;
+        q = q + 1;
+    }
+    # Those that may touch: rider, and body.
+    var far: f64 = 3.0 * most + 0.000001;
+    var sunk = 0;
+    for (var i = 0; i < bodies; i = i + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, i);
+        var t: *TawamiTouch = _tawami_ride_touch_of(w, i, n.rider);
+        var f: *TawamiFour = _tawami_felt(w, i, n.corner);
+        q = _tawami_row(was, n.corner);
+        for (var c = 0; c < n.corners; c = c + 1) {
+            var knows = t.knows != 0.0 || t.knows_y != 0.0 || t.knows_z != 0.0;
+            if (again == 0) {
+                t.force = t.knows;
+                t.force_y = t.knows_y;
+                t.force_z = t.knows_z;
+            }
+            if (knows == 1 || f.w - q.w <= far) {
+                var to: *TawamiRideContact =
+                _tawami_as_ride_contacts(_tawami_buf_add(list, 1, sizeof(TawamiRideContact)));
+                if (to == 0) { return 0; }
+                to.rider = _tawami_rider_at(w, n.rider + c);
+                to.touch = t;
+                to.felt = f;
+                to.rub = s.rub;
+                sunk = sunk + (f.w - q.w < 0.0);
+            }
+            t = t + 1;
+            f = f + 1;
+            q = q + 1;
+        }
+    }
+    if (list.len == 0) { return 1; }
+    var end = list.ptr + list.len * sizeof(TawamiRideContact);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    _tawami_ride_desk(w, desk);
+    for (var turn = 0; turn < _TAWAMI_RIDE_TURNS; turn = turn + 1) {
+        var moved: f64 = _tawami_ride_turn(w, list.ptr, end, desk);
+        if (moved <= 0.0001 * most + 0.000000001) { break; }
+    }
+    if (sunk > 0 && again == 2) { _tawami_ride_out(w, n, list); }
+    _tawami_carry_solid(w, n, place);
+    if (again == 2) {                                # that is what the next small step begins with
+        var c: *TawamiRideContact = _tawami_as_ride_contacts(list.ptr);
+        for (var left = list.len; left > 0; left = left - 1) {
+            var t: *TawamiTouch = c.touch;
+            c = c + 1;
+            t.knows = t.force;
+            t.knows_y = t.force_y;
+            t.knows_z = t.force_z;
+        }
+    }
+    return 1;
+}
+
+# Riders that were in a body to begin with come out slowly, without a speed: where they were moves along. When one has
+# been brought out by others already, nothing more is done for it.
+fn _tawami_ride_out(w: *TawamiWorld, n: *TawamiSolid, list: *TawamiBuf): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var c: *TawamiRideContact = _tawami_as_ride_contacts(list.ptr);
+    for (var left = list.len; left > 0; left = left - 1) {
+        var r: *TawamiRider = c.rider;
+        var f: *TawamiFour = c.felt;
+        c = c + 1;
+        var id = r.point;
+        var q: *TawamiFour = _tawami_row(was, id);
+        if (!(f.w - q.w < 0.0)) { continue; }
+        var out: f64 = _tawami_creep() * w.small;
+        if (out > q.w - f.w) { out = q.w - f.w; }
+        # How far it has come out already, by what was done for others.
+        var x: f64 = q.x;
+        var y: f64 = q.y;
+        var z: f64 = q.z;
+        _tawami_carry(was, r);
+        var gone: f64 = (q.x - x) * f.x + (q.y - y) * f.y + (q.z - z) * f.z;
+        if (out > gone) {
+            _tawami_shove(w, was, id, f, out - gone);
+            _tawami_shove(w, place, id, f, out - gone);
+        }
+        q.x = x;                                     # for the next body that it is in
+        q.y = y;
+        q.z = z;
+    }
+    return _tawami_carry_solid(w, n, was);
+}
+
+# How deep a rider of solid n is in a body at the end of a small step, further than it was at the beginning, at most:
+# as in _tawami_dipped, before anything was moved apart.
+fn _tawami_ride_depth(w: *TawamiWorld, n: *TawamiSolid): f64 {
+    var deep: f64 = 0.0;
+    var before: *TawamiBuf = _tawami_was(w);
+    if (w.each == 1 && w.eased == 1) { before = _tawami_starts(w); }
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, i);
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), n.corner);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), n.corner);
+        var o: *TawamiFour = _tawami_row(before, n.corner);
+        for (var c = n.corners; c > 0; c = c - 1) {
+            var m: f64[3];
+            var gap: f64 = _tawami_gap(s, p, &m) - q.w;
+            if (gap < -deep) {
+                var then: f64 = _tawami_less(_tawami_gap(s, o, &m) - q.w, 0.0);
+                deep = _tawami_more(deep, then - gap);
+            }
+            p = p + 1;
+            q = q + 1;
+            o = o + 1;
+        }
+    }
+    return deep;
+}
+
+# After everybody else has moved it: bodies stop the riders of solid n once more, and when that isn't enough, it stops
+# on its way. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_last(w: *TawamiWorld, n: *TawamiSolid, list: *TawamiBuf): i64 {
+    if (_tawami_ride_depth(w, n) <= _tawami_dip()) { return 1; }
+    if (_tawami_ride_stop(w, n, 1, list) == 0) { return 0; }
+    for (var turn = 0; turn < 4 && _tawami_ride_depth(w, n) > _tawami_dip(); turn = turn + 1) {
+        var part: f64 = 0.5;
+        if (turn == 3) {
+            _tawami_ride_back(w, n);
+            break;
+        }
+        w.dip_stops = w.dip_stops + 1;
+        _tawami_rein(w, n, _tawami_was(w), _tawami_place(w), part);
+    }
+    return 1;
+}
+
+# Bodies stop the riders of some solids. A job.
+fn _tawami_ride_touch(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    var note: *TawamiNote = _tawami_note(w, k);
+    for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0) { continue; }
+        var list: *TawamiBuf = _tawami_note_list(note);
+        if (_tawami_ride_stop(w, n, 2 * about, list) == 0) { note.bad = 1; }
+        # Where nothing was near, nothing is in a body.
+        if (about == 1 && list.len > 0 && _tawami_ride_last(w, n, list) == 0) { note.bad = 1; }
+    }
+    return 0;
+}
+
+# The same for all: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_ride_touch_all(w: *TawamiWorld, last): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_ride_touch, last, tasks);
+    for (var k = 0; k < tasks; k = k + 1) {
+        var note: *TawamiNote = _tawami_note(w, k);
+        if (note.bad == 1) { return 0; }
+    }
+    return 1;
+}
+
+# What the riders of solid n feel of the bodies where the points in `row` are, into the row `into` of all bodies.
+fn _tawami_ride_feel(w: *TawamiWorld, n: *TawamiSolid, row: *TawamiBuf, into: *TawamiBuf): i64 {
+    for (var j = 0; j < tawami_bodies(w); j = j + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, j);
+        var f: *TawamiFour = _tawami_fours(into.ptr + (j * w.wide + n.corner) * _TAWAMI_ROW);
+        var p: *TawamiFour = _tawami_row(row, n.corner);
+        for (var i = n.corners; i > 0; i = i - 1) {
+            f.w = _tawami_gap(s, p, f);
+            f = f + 1;
+            p = p + 1;
+        }
+    }
+    return 0;
+}
+
+# After solids have been moved apart without a force: the riders of these feel something else from where they were.
+fn _tawami_ride_nudged(w: *TawamiWorld): i64 {
+    if (w.nudged == 0) { return 0; }
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    for (var j = 0; j < solids.len; j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0 || marks[n.corner] != w.nudged) { continue; }
+        _tawami_ride_feel(w, n, _tawami_was(w), _tawami_felts(w));
+    }
+    return 0;
+}
+
+# Notes that the riders of solid n have moved, and what they feel now (src/dips.cyr).
+fn _tawami_ride_moved(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    _tawami_carry_solid(w, n, place);
+    var b: *TawamiBuf = _tawami_moved(w);
+    var marks: *i64 = _tawami_i64s(b.ptr);
+    for (var i = n.corner; i < n.corner + n.corners; i = i + 1) { marks[i] = w.dip_turns; }
+    return _tawami_ride_feel(w, n, place, _tawami_nexts(w));
+}
+
+# At the end of a small step: no rider is deeper in a body than it was. stay: 1 when solids in which one is have to
+# stay where they were, as bodies have stopped them in vain. 1 when there was such a one, 0, or -1 when memory is
+# refused.
+fn _tawami_ride_right(w: *TawamiWorld, stay): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var found = 0;
+    for (var j = 0; j < b.len; j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0) { continue; }
+        if (_tawami_ride_depth(w, n) <= _tawami_dip()) { continue; }
+        if (stay == 1) { _tawami_ride_back(w, n); }
+        elif (_tawami_ride_last(w, n, _tawami_desk(w)) == 0) { return -1; }
+        _tawami_ride_moved(w, n);
+        found = 1;
+    }
+    return found;
+}
+
+# ── what pulls at them ──────────────────────────────────────────────────────────────────────────────────────────────
+
+# Hands the forces on riders in `rows` down to the points that carry them, with what bodies did to them in the last
+# small step.
+fn _tawami_ride_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
+    var b: *TawamiBuf = _tawami_riders(w);
+    var touches: *TawamiBuf = _tawami_ride_touches(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var r: *TawamiRider = _tawami_rider_at(w, i);
+        var f: *TawamiFour = _tawami_row(rows, r.point);
+        for (var j = 0; i < w.ride_wide && j < touches.len / w.ride_wide; j = j + 1) {
+            var t: *TawamiTouch = _tawami_ride_touch_of(w, j, i);
+            f.x = f.x + t.force;
+            f.y = f.y + t.force_y;
+            f.z = f.z + t.force_z;
+        }
+        var ids: *i64 = _tawami_rider_ids(r);
+        var parts: *f64 = _tawami_rider_parts(r);
+        for (var k = 0; k < r.many; k = k + 1) { _tawami_add(_tawami_row(rows, ids[k]), f, parts[k]); }
+        f.x = 0.0;
+        f.y = 0.0;
+        f.z = 0.0;
+    }
+    return 0;
+}

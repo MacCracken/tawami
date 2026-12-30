@@ -46,7 +46,7 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, and in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, and in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice.
 
 ## Fabrics
 
@@ -86,7 +86,7 @@ tawami_frame(&w);
 tawami_solid_surface(&w, solid, &places);                       # where the corners of the shape are now
 ```
 
-They fall, swing, and come to rest, and don't touch anything yet ([guide](docs/guides/soft-solids.md)). What rubber and other stuffs are like comes from [dravya](https://github.com/MacCracken/dravya). A block that is pulled, pressed or hangs is as long as the formulas say ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)).
+They fall, swing and come to rest, lie on bodies, on cloths and on each other, and rub ([guide](docs/guides/soft-solids.md)). A block slides as Coulomb's law says to six digits, and a ball in a vice needs Hertz's force within 2 % ([ADR 0030](docs/adr/0030-a-solid-touches-with-its-surface.md)). What rubber and other stuffs are like comes from [dravya](https://github.com/MacCracken/dravya). A block that is pulled, pressed or hangs is as long as the formulas say ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)).
 
 ## Sleep
 
@@ -108,7 +108,7 @@ threads bring nothing. How fast it is stands in [state.md](docs/development/stat
 ## What it promises
 
 - **What is outside of a body stays outside**, at any speed and with any number of small steps.
-- **Nothing passes through anything**, once `tawami_each_other` is on: no cloth through itself or another one, and no rope through a rope.
+- **Nothing passes through anything**, once `tawami_each_other` is on: no cloth through itself or another one, no rope through a rope, and no solid through any of them.
 - **The same bits** on x86_64, aarch64 and Windows, and with any number of threads.
 - **Rest is exact, and motion has a stated mistake.** What has settled is where statics says it should be, and `tawami_unrest` says whether it has. `tawami_rest` goes the last part of the way at once, also for what lies on something or on itself, and says how much force is left where it doesn't get there. For what moves,
   `tawami_steps_wanted` says how many small steps a mistake of 1 % takes, and more are always allowed.

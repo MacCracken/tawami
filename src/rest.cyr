@@ -14,6 +14,11 @@
 # The least drag with which a world settles, for each second.
 const _TAWAMI_CALM = 5;
 
+# The same for solids (note 018). One that can roll drives itself when what it has learned lags behind where it stands:
+# it is held up more at the rear than at the front. The more it learns in a second, and the more speed it loses, the
+# better.
+const _TAWAMI_CALM_SOLIDS = 20;
+
 # The springs in a list from `from` to `end` (src/plan.cyr) give their points the speed that the force they have learned
 # gives them in a small step.
 fn _tawami_remember_ones(w: *TawamiWorld, from, end): i64 {
@@ -134,7 +139,7 @@ fn _tawami_add_up(w: *TawamiWorld): i64 {
     _tawami_add_within(w);
     _tawami_skin_forces(w, rows);
     if (w.each == 1) { _tawami_close_forces(w, rows); }
-    return 0;
+    return _tawami_ride_forces(w, rows);
 }
 
 # The largest force, in newtons, that is left on a point when all that pulls at it is added up. 0 is rest. It is

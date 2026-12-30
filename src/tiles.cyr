@@ -281,8 +281,11 @@ fn _tawami_tile_up(w: *TawamiWorld): i64 {
             if (ids[k] >= 0 && of[ids[k]] < 0) { of[ids[k]] = of[points + i]; }
         }
     }
+    # Points of a lattice that touch nothing stay without one.
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), 0);
     for (var i = 0; i < points; i = i + 1) {
-        if (of[i] >= 0) { continue; }
+        var k: *TawamiFour = keep + i;
+        if (of[i] >= 0 || k.w < 0.0) { continue; }
         of[i] = _tawami_add_tile(w);
         if (of[i] < 0) { return 0; }
     }
@@ -349,6 +352,7 @@ fn _tawami_tile_up(w: *TawamiWorld): i64 {
         }
     }
     for (var i = 0; i < points; i = i + 1) {         # those with a tile of their own
+        if (of[i] < 0) { continue; }
         var t: *TawamiTile = _tawami_tile_at(w, of[i]);
         if (t.many == 0) {
             t.points = lists.len;

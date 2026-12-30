@@ -1,0 +1,142 @@
+# vice.cyr — a ball of jelly between two plates, and how hard it presses against them, beside Hertz's formula.
+#
+#     cyrius build docs/examples/vice.cyr build/vice && build/vice
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in
+# docs/guides/soft-solids.md.
+
+include "dist/tawami.cyr"
+
+# How many corners each ring of the ball has, and how many rings there are.
+const AROUND = 48;
+const RINGS = 23;
+
+# The ball: its corners and triangles.
+var PLACES: f64[3318];
+var FACES: i64[6624];
+
+# How far ring j is from the pole at the top, in degrees. The rings are close to each other at both poles, where the
+# ball is pressed flat.
+fn ring(j): f64 {
+    if (j <= 8) { return 2.0 * f64_from(j); }
+    if (j >= 16) { return 180.0 - 2.0 * f64_from(24 - j); }
+    return 16.0 + 18.5 * f64_from(j - 8);
+}
+
+# Corner i of ring j, counted from 1; the two poles are before them and after them.
+fn corner(i, j): i64 { return 1 + (j - 1) * AROUND + i % AROUND; }
+
+# Adds a triangle as number `n`: how many there are then.
+fn triangle(n, a, b, c): i64 {
+    FACES[3 * n] = a;
+    FACES[3 * n + 1] = b;
+    FACES[3 * n + 2] = c;
+    return n + 1;
+}
+
+# Makes the ball around (0, 0, 0).
+fn ball(shape: *TawamiShape, radius: f64) {
+    var last = 1 + RINGS * AROUND;
+    for (var k = 0; k < 3; k = k + 1) {
+        PLACES[k] = 0.0;
+        PLACES[3 * last + k] = 0.0;
+    }
+    PLACES[1] = radius;
+    PLACES[3 * last + 1] = -radius;
+    for (var j = 1; j <= RINGS; j = j + 1) {
+        var down: f64 = 3.141592653589793 / 180.0 * ring(j);
+        for (var i = 0; i < AROUND; i = i + 1) {
+            var turn: f64 = 6.283185307179586 * f64_from(i) / f64_from(AROUND);
+            var at = 3 * corner(i, j);
+            PLACES[at] = radius * ganita_f64_sin_cr(down) * ganita_f64_cos_cr(turn);
+            PLACES[at + 1] = radius * ganita_f64_cos_cr(down);
+            PLACES[at + 2] = radius * ganita_f64_sin_cr(down) * ganita_f64_sin_cr(turn);
+        }
+    }
+    var n = 0;
+    for (var i = 0; i < AROUND; i = i + 1) {         # counter-clockwise as seen from outside
+        n = triangle(n, 0, corner(i + 1, 1), corner(i, 1));
+        for (var j = 1; j < RINGS; j = j + 1) {
+            n = triangle(n, corner(i, j), corner(i + 1, j), corner(i + 1, j + 1));
+            n = triangle(n, corner(i, j), corner(i + 1, j + 1), corner(i, j + 1));
+        }
+        n = triangle(n, last, corner(i, RINGS), corner(i + 1, RINGS));
+    }
+    shape.places = &PLACES;
+    shape.corners = last + 1;
+    shape.faces = &FACES;
+    shape.triangles = n;
+    return 0;
+}
+
+# What Hertz says for a ball that is pushed in by `deep` at a flat plate: F = 4/3·E/(1 - ν²)·√R·deep^(3/2). The force on
+# the other plate, two radii away, moves this place along by F·(1 + ν)·(3 - 2ν)/(4π·E·R), as Boussinesq has it for a
+# force on something large. So it is pushed in by as much more.
+fn hertz(stuff: *TawamiStuff, radius: f64, deep: f64): f64 {
+    var force: f64 = 0.0;
+    for (var turn = 0; turn < 40; turn = turn + 1) {
+        var v: f64 = stuff.poisson;
+        var more: f64 = force * (1.0 + v) * (3.0 - 2.0 * v) / (12.566370614359172 * stuff.young * radius);
+        var d: f64 = deep + more;
+        force = 4.0 / 3.0 * stuff.young / (1.0 - v * v) * f64_sqrt(radius * d) * d;
+    }
+    return force;
+}
+
+# Prints a name and a force in millinewtons.
+fn line(what: cstring, newtons: f64) {
+    print(what, strlen(what));
+    fmt_int(f64_to(newtons * 1000.0 + 0.5));
+    println(" mN");
+    return 0;
+}
+
+# A ball of 10 cm between two plates that are 6 mm nearer to each other than it is wide.
+fn main(): i64 {
+    alloc_init();
+    var radius: f64 = 0.05;
+    var shape: TawamiShape;
+    ball(&shape, radius);
+    var stuff: TawamiStuff;                          # like jelly
+    stuff.density = 1000.0;
+    stuff.young = 50000.0;
+    stuff.poisson = 0.3;
+
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_threads(&w, 4);
+    tawami_rate(&w, 60, 40);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_solid(&w, &shape, 0.005, &stuff);         # filled with cubes of half a centimetre
+    var deep: f64 = 0.003;
+    var place: f64[3];
+    var out: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        place[k] = 0.0;
+        out[k] = 0.0;
+    }
+    place[1] = deep - radius;                        # the plates are smooth floors, one of them upside down
+    out[1] = 1.0;
+    tawami_floor(&w, &place, &out, 0.0);
+    place[1] = radius - deep;
+    out[1] = -1.0;
+    tawami_floor(&w, &place, &out, 0.0);
+
+    tawami_settle(&w, 0.5);                          # what is too near comes out slowly, and then it rests
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(tawami_error(&w)));
+        return 1;
+    }
+    var below: f64[3];
+    var above: f64[3];
+    tawami_pressure(&w, 0, &below);
+    tawami_pressure(&w, 1, &above);
+    line("the plate below holds: ", -below[1]);
+    line("the plate above holds: ", above[1]);
+    line("by Hertz's formula:    ", hertz(&stuff, radius, deep));
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

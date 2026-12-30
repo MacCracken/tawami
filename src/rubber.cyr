@@ -657,7 +657,7 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
     if (remember == 1) { ones = &_tawami_cube_remember_ones; }
     if (w.fours == 0) { return fncall3(ones, w, from, end); }
     var kernel = &_tawami_cube_hold_fours;
-    if (w.teach > 0.0) { kernel = &_tawami_cube_hold_learn; }
+    if (w.teach_cubes > 0.0) { kernel = &_tawami_cube_hold_learn; }
     var much: f64 = w.small * w.small;
     if (remember == 1) {
         kernel = &_tawami_cube_remember_fours;
@@ -678,7 +678,7 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
     x[9] = 0.01;
     x[10] = 0.005;
     x[11] = much;
-    x[12] = w.teach;
+    x[12] = w.teach_cubes;
     _tawami_put_all(desk, 0, &x, 13);
     var place: *TawamiBuf = _tawami_place(w);
     var speed: *TawamiBuf = _tawami_speed(w);
@@ -709,7 +709,7 @@ fn _tawami_cube_hold(w: *TawamiWorld, c: *TawamiCube): i64 {
     _tawami_cube_form(c, place.ptr, &f, &q);
     _tawami_columns(&f, knows, &old);
     _tawami_cube_obey(c, &f, &old, &tf, &r);
-    var learn: f64 = w.teach;
+    var learn: f64 = w.teach_cubes;
     if (learn > 0.0) { _tawami_cube_learn(&f, &r, &tf, knows, learn); }
 
     # The ways to buckle, one pattern after the other. Each has a slope t = firm·(q·r), and moves q by that along r.

@@ -16,8 +16,13 @@
 struct TawamiShape { places: *f64; corners; faces: *i64; triangles; }
 
 # A solid. first, points: the points of its lattice. cube, cubes, spot, spots: which cubes, and which corners of the
-# shape, are its own. long, high, deep: the sides of its cubes, in metres. volume: of all that is filled.
-struct TawamiSolid { first; points; cube; cubes; spot; spots; long: f64; high: f64; deep: f64; volume: f64; }
+# shape, are its own. corner, corners, rider: which points and which riders are the corners of its coat that are no
+# points of the lattice; patch, patches: its threads and faces (src/coat.cyr). long, high, deep: the sides of its
+# cubes, in metres. volume: of all that is filled. x, y, z: where its lattice begins in the shape.
+struct TawamiSolid {
+    first; points; cube; cubes; spot; spots; corner; corners; rider; patch; patches;
+    long: f64; high: f64; deep: f64; volume: f64; x: f64; y: f64; z: f64;
+}
 
 # A cube of a lattice. In its own measure it goes from -1 to 1 along each side.
 # - a to h: its points. Point number i, from 0, is at 1 in x when i has bit 0, in y with bit 1, and in z with bit 2.
@@ -376,6 +381,7 @@ fn _tawami_weigh(l: *TawamiLaying, density: f64): i64 {
 
 # Adds the points, in rows along z, and the cubes. There is room for them.
 fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying, stuff: *TawamiStuff): i64 {
+    var solids: *TawamiBuf = _tawami_solids(w);
     var at = 0;
     for (var x = 0; x <= l.nx; x = x + 1) {
         for (var y = 0; y <= l.ny; y = y + 1) {
@@ -392,13 +398,13 @@ fn _tawami_put_lattice(w: *TawamiWorld, l: *TawamiLaying, stuff: *TawamiStuff): 
                     r.x = a;
                     r.y = b;
                     r.z = c;
+                    r.w = -f64_from(solids.len + 1);
                 }
                 at = at + 1;
             }
         }
     }
     var cubes: *TawamiBuf = _tawami_cubes(w);
-    var solids: *TawamiBuf = _tawami_solids(w);
     for (var x = 0; x < l.nx; x = x + 1) {
         for (var y = 0; y < l.ny; y = y + 1) {
             for (var z = 0; z < l.nz; z = z + 1) {
@@ -607,7 +613,13 @@ fn _tawami_lay(w: *TawamiWorld, s: *TawamiShape, l: *TawamiLaying, stuff: *Tawam
     n.long = l.long;
     n.high = l.high;
     n.deep = l.deep;
+    n.x = l.x;
+    n.y = l.y;
+    n.z = l.z;
     n.volume = 0.125 * volume * l.long * l.high * l.deep;
+    var riders: *TawamiBuf = _tawami_riders(w);
+    n.rider = riders.len;
+    if (_tawami_coat_on(w, n, l, s, solids.len - 1) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
     return first;
 }
 
@@ -656,6 +668,8 @@ fn tawami_solid_put(w: *TawamiWorld, solid, at: *f64, side: *f64, up: *f64): i64
             v.z = 0.0;
         }
     }
+    _tawami_carry_solid(w, s, _tawami_place(w));
+    _tawami_carry_solid(w, s, _tawami_speed(w));
     return TAWAMI_ERR_NONE;
 }
 

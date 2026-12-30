@@ -22,7 +22,7 @@ Once in, a thread comes out slowly. It is never pushed further out than it was a
 
 **What twelve turns can't put right stops on its way**: its points go half as far, or a quarter, or not at all. As all of them could have stayed where they were, this comes to an end.
 
-**With cloth on cloth, both rules take turns**, and that nothing passes through anything ([ADR 0017](0017-cloth-on-cloth.md)) has the last word.
+**With cloth on cloth, both rules take turns**, and that nothing passes through anything ([ADR 0017](0017-cloth-on-cloth.md)) has the last word. (Since [ADR 0030](0030-a-solid-touches-with-its-surface.md) neither has: what they can't agree on in five turns stays where it was.)
 
 **It costs one look at the pairs.** How far each point is from each body at the end of a small step is what the next one begins with, so that is worked out once. The straight lines that touch the distance at the points of a patch rule nearly all pairs out, by a kernel, and the search for the lowest place of the others stops once it is certain that it isn't deep enough.
 

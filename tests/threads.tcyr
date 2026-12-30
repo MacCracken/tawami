@@ -245,7 +245,8 @@ fn test_plans() {
     return 0;
 }
 
-# How many contacts of one round have a point in common, or are in no round or in two.
+# How many contacts of one round have a point in common, or are in no round or in two. Those with riders are in none,
+# but in a list of their own, there and back.
 fn crossed(w: *TawamiWorld, r: *TawamiRounds, at, ids, points, count): i64 {
     var wrong = 0;
     var last = fl_alloc(8 * tawami_points(w));
@@ -258,6 +259,8 @@ fn crossed(w: *TawamiWorld, r: *TawamiRounds, at, ids, points, count): i64 {
             if ((load64(p) & _TAWAMI_AGAIN) != 0) { continue; }
             all = all + 1;
             var mine = at + load64(p);
+            var a: *i64 = _tawami_i64s(mine + ids);
+            wrong = wrong + _tawami_riding(w, a[0], a[1], a[2], a[points - 1]);
             for (var l = 0; l < points; l = l + 1) {
                 var id = load64(mine + ids + 8 * l);
                 var own = 0;                         # a thread has one of its points twice
@@ -268,7 +271,14 @@ fn crossed(w: *TawamiWorld, r: *TawamiRounds, at, ids, points, count): i64 {
         }
     }
     fl_free(last);
-    return wrong + (all != count);
+    var riding: *TawamiBuf = _tawami_rounds_riding(r);
+    var list: *i64 = _tawami_i64s(riding.ptr);
+    for (var i = 0; i < riding.len; i = i + 1) {
+        var a: *i64 = _tawami_i64s(at + list[i] + ids);
+        wrong = wrong + 1 - _tawami_riding(w, a[0], a[1], a[2], a[points - 1]);
+        wrong = wrong + (list[i] != list[riding.len - 1 - i]);
+    }
+    return wrong + (all + riding.len / 2 != count);
 }
 
 # ── whole scenes ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -289,14 +299,16 @@ fn all_of(w: *TawamiWorld): i64 {
     sum = sum_of(_tawami_twists(w), sizeof(TawamiTwist), sum);
     sum = sum_of(_tawami_cubes(w), sizeof(TawamiCube), sum);
     sum = sum_of(_tawami_touches(w), sizeof(TawamiTouch), sum);
+    sum = sum_of(_tawami_ride_touches(w), sizeof(TawamiTouch), sum);
     sum = sum_of(_tawami_holds(w), sizeof(TawamiHold), sum);
     return sum_of(_tawami_closes(w), sizeof(TawamiClose), sum);
 }
 
 # Scene k: a cloth that hangs from two corners in a wind; one that falls over a round table and touches itself; a wide
 # cloth with a rope on two bodies, in a wind that is stronger higher up; two cloths, one on the other; and a cloth that
-# lies on an upright box and a ball beside it, where many numbers are exactly 0; and a bar of jelly that hangs from one
-# side, with a rope and a cloth on its other end.
+# lies on an upright box and a ball beside it, where many numbers are exactly 0; a bar of jelly that hangs from one
+# side, with a rope and a cloth on its other end; and two lumps and a block of jelly between a floor, a ball and a
+# cloth.
 fn scene(w: *TawamiWorld, k) {
     var air: TawamiAir;
     var a: f64[3];
@@ -370,6 +382,27 @@ fn scene(w: *TawamiWorld, k) {
         var c = sheet(w, 0.3, 0.1, 0.0, 9, 9);
         tawami_spring(w, end - 4, c, 0.0, 1000.0);
     }
+    if (k == 6) {
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(w, &a, &b, 0.4);
+        set(&a, 0.05, 0.03, 0.05);
+        tawami_ball(w, &a, 0.03, 0.4);
+        jelly(w, 4, 2, 4);
+        var h: *Shape = new_shape();
+        for (var i = 0; i < 2; i = i + 1) {
+            var s: *TawamiShape = begin(h);
+            var far: f64[80];
+            for (var n = 0; n < 80; n = n + 1) { far[n] = 0.05; }
+            add_ball(s, 12, 6, &far);
+            turn(s, 0.3, 0.1, 0.2, 0.06 - 0.02 * f64_from(i), 0.112 + 0.103 * f64_from(i), 0.05);
+            tawami_solid(w, s, 0.025, stuff());
+        }
+        fl_free(h);
+        var c = sheet(w, -0.04, 0.27, -0.05, 6, 6);
+        tawami_thick(w, c, 49, 0.0005);
+        tawami_each_other(w, 0.4);
+    }
     return 0;
 }
 
@@ -377,7 +410,7 @@ fn scene(w: *TawamiWorld, k) {
 # kernels. After each frame of the first the rounds are gone through as well.
 fn test_scenes() {
     test_group("the same world with any number of threads");
-    for (var k = 0; k < 6; k = k + 1) {
+    for (var k = 0; k < 7; k = k + 1) {
         var first = 0;
         var other = 0;
         var wrong = 0;

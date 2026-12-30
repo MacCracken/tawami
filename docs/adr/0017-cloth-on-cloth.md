@@ -20,6 +20,7 @@ the same plane for each step.
 **A guarantee of its own, after contact.** If one direction separates two parts at the beginning of a small step and at its end, it does so all the time between, because all points go straight, and so each distance along that direction changes evenly. Nothing can have
 passed then. So at the end of each small step, for each near pair, every point of the one part has to be before every point of the other, along the way between them at the beginning.
 - Pairs that break this are pushed apart, by turns, up to 20 times. This keeps momentum, and it never pushes them further apart than they were.
+- Since [ADR 0030](0030-a-solid-touches-with-its-surface.md) a pair that breaks this may be cleared by any other direction, also by one for each half of the step or a part of a half. So fewer pairs are pushed.
 - If that isn't enough, their points stop on the way, before a plane in the middle. Any that are in the way of those stop as well. This always ends, because all of them could have stayed where they were.
 
 **A side belongs to one face, and a corner too** (Curtis, Tamstorf and Manocha, 2008), so that what touches there touches once.
@@ -43,7 +44,7 @@ passed then. So at the end of each small step, for each near pair, every point o
 
 - **Positive** — No cubic equation. The test for a pair is three or four differences.
 - **Positive** — The laws hold: impacts to 1e-9 m/s, the lever to eight digits, slopes to ten. Three cloths of 2 mm lie 1, 3 and 5 mm above a floor, to 0.1 nm, and each carries exactly those above it.
-- **Negative** — A fast pair that would just miss each other may be held up for one small step.
+- **Negative** — A fast pair that would just miss each other may be held up for one small step. (Hardly ever since [ADR 0030](0030-a-solid-touches-with-its-surface.md), in what keeps things from passing. The contact itself still does that at the rim of a cloth.)
 - **Negative** — Points that had to stop on their way lose their speed against the world and not against each other. In the crowds above that happened 20 times.
 - **Negative** — It costs time. The stool's cloth of 45 × 45 points takes three to six times as long, most of it for the search. That belongs to M3.
 - **Negative** — What `tawami_move` does between two frames isn't looked at. To pull something along, it has to be moved a little for each frame.

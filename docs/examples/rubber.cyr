@@ -78,7 +78,7 @@ fn main(): i64 {
     var was: *f64 = _tawami_f64s(fl_alloc(24 * corners));
     var now: *f64 = _tawami_f64s(fl_alloc(24 * corners));
     tawami_solid_surface(&w, solid, was);
-    var points = tawami_points(&w);
+    var points = solid + tawami_solid_points(&w, solid);           # those of its lattice
     var weight = tawami_point(&w, 0.0, -0.1, 0.0, 20.0);
     for (var i = solid; i < points; i = i + 1) {
         var p: f64[3];

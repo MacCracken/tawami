@@ -1,0 +1,101 @@
+# rest-soft.tcyr — the last calculation (src/still.cyr) for a cloth that lies on a solid: tawami_rest leaves the solid
+# where settling has put it, and brings the cloth on it to rest.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/soft.cyr"
+
+# A stiff cloth on a lump, or on a block, that lies on a floor.
+fn test_rest() {
+    test_group("a cloth on a solid, brought to rest");
+    var h: *Shape = new_shape();
+    for (var kind = 0; kind < 2; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var s: *TawamiShape = begin(h);
+        if (kind == 0) {
+            add_box(s, -0.05, 0.0001, -0.04, 0.05, 0.0401, 0.04, 0);
+        } else {
+            var far: f64[40];
+            for (var k = 0; k < 40; k = k + 1) { far[k] = 0.05; }
+            add_ball(s, 8, 4, &far);
+            for (var i = 0; i < s.corners; i = i + 1) {
+                var p: *f64 = s.places + 3 * i;
+                p[1] = _tawami_more(p[1], -0.02) + 0.0201;
+            }
+        }
+        var id = tawami_solid(&w, s, 0.02, stuff());
+        var many = tawami_solid_points(&w, id);
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.0;
+            b[k] = f64_from(k == 1);
+        }
+        tawami_floor(&w, &a, &b, 0.5);
+        var f: TawamiFabric;
+        f.mass = 0.3;
+        f.along = 1000.0;
+        f.across = 1000.0;
+        f.shear = 100.0;
+        f.bend_along = 0.0005;
+        f.bend_across = 0.0005;
+        a[0] = -0.07;
+        a[1] = 0.041 + 0.03 * f64_from(kind);
+        a[2] = -0.07;
+        for (var k = 0; k < 3; k = k + 1) {
+            b[k] = 0.14 * f64_from(k == 0);
+            c[k] = 0.14 * f64_from(k == 2);
+        }
+        var first = tawami_cloth(&w, &a, &b, &c, 7, 7, &f);
+        tawami_thick(&w, first, 64, 0.0003);
+        tawami_each_other(&w, 0.4);
+        tawami_rate(&w, 60, 40);
+        tawami_settle(&w, 2.0);
+        var before: f64 = tawami_unrest(&w);
+        var y: f64 = middle(&w, id, 1, 0);
+        var p: f64[3];
+        tawami_where(&w, id + many / 2, &p);
+        var left: f64 = tawami_rest(&w);
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "the world is well");
+        var q: f64[3];
+        tawami_where(&w, id + many / 2, &q);
+        var same = p[0] == q[0] && p[1] == q[1] && p[2] == q[2];
+        assert(same && middle(&w, id, 1, 0) == y, "the solid stays where it is");
+        # What is left on the cloth alone: the solid still has to take what the cloth presses with now.
+        var again: f64 = tawami_unrest(&w);
+        var most: f64 = 0.0;
+        for (var i = first; i < first + 64; i = i + 1) {
+            var l: *TawamiFour = _tawami_row(_tawami_load(&w), i);
+            most = _tawami_more(most, f64_sqrt(l.x * l.x + l.y * l.y + l.z * l.z));
+        }
+        told("force left after settling, N", before);
+        told("  on the cloth after the last calculation", most);
+        told("  on all", left);
+        assert(again == left, "it says what is left on all");
+        assert(most < 0.000000001, "nothing pulls at the cloth any more");
+        tawami_frame(&w);
+        assert(f64_abs(middle(&w, id, 1, 0) - y) < 0.00001, "and all stays there when the world moves on");
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_rest();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

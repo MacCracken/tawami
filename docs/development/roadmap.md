@@ -74,7 +74,8 @@ source.
 - [x] **4.1 A lattice in any closed shape** (2026-12-29), and the surface goes along: `tawami_solid`, `tawami_solid_put`, `tawami_solid_surface`; from a katachi part and back. Cubes in place of tetrahedra, after a trial ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). What is filled of each cube is exact, and so are the mass and its middle.
 - [x] **4.2 Rubber's law** (2026-12-29), for foam, jelly and rubber ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md), [guide](../guides/soft-solids.md)), with dravya's numbers (`tawami_from_dravya`), and an example, a cord that carries twenty kilograms. A block that is pressed and one that hangs agree with their formulas, and the shape's surface follows. Beyond the plan: kernels for cubes, a
       rule for the number of small steps ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)), and 1,200 scrambled blocks, to see which find back.
-- [ ] **4.3 Solids in contact** with bodies, cloth and each other.
+- [x] **4.3 Solids in contact** (2026-12-29) with bodies, cloth and each other ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). Their surface is a coat of threads and faces, whose corners ride on the cubes, so everything that is there for cloth works for solids as well. Slopes, towers, a groove, a ball in a vice and a lump in a cloth against their formulas. Beyond the plan: why a ball drove itself ([note 018](../architecture/018-what-learns-slowly-drives.md)),
+      and a finer judgement of what has passed through what, for cloth too.
 - [ ] **Release 0.3.0**
 
 ## 0.4.0 — Dents and tears

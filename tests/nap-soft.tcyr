@@ -1,0 +1,155 @@
+# nap-soft.tcyr — solids that sleep (src/nap.cyr): a block, a lump that rides on its cubes, and one on the other. What
+# they press with goes on while they sleep, and what touches one wakes it.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/soft.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/sleepers.cyr"
+
+# A block (kind 0) or a lump that is somewhat longer, with its middle at (x, y, 0). Its first point.
+fn thing(w: *TawamiWorld, kind, x: f64, y: f64): i64 {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    if (kind == 0) {
+        add_box(s, -0.04, -0.02, -0.03, 0.04, 0.02, 0.03, 0);
+    } else {
+        var far: f64[40];
+        for (var i = 0; i < 40; i = i + 1) { far[i] = 0.03; }
+        add_ball(s, 8, 4, &far);
+        # Flat below, so that it doesn't roll.
+        for (var i = 0; i < s.corners; i = i + 1) {
+            var p: *f64 = s.places + 3 * i;
+            p[1] = _tawami_more(p[1], -0.02);
+        }
+    }
+    var id = tawami_solid(w, s, 0.02, stuff());
+    fl_free(h);
+    var at: f64[3];
+    var side: f64[3];
+    var up: f64[3];
+    set(&at, x, y, 0.0);
+    set(&side, 1.0, 0.0, 0.0);
+    set(&up, 0.0, 1.0, 0.0);
+    tawami_solid_put(w, id, &at, &side, &up);
+    return id;
+}
+
+# Each of them alone on a floor, and one on the other: they fall asleep, all at once where they touch, press on the
+# floor with their weight as before, don't move by a bit, and wake when something is done to one of them.
+fn test_sleep() {
+    test_group("solids that sleep");
+    for (var kind = 0; kind < 4; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var a: f64[3];
+        var up: f64[3];
+        set(&a, 0.0, 0.0, 0.0);
+        set(&up, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &up, 0.5);
+        var first = thing(&w, kind & 1, 0.0, 0.0201);
+        var second = -1;
+        if (kind >= 2) { second = thing(&w, 1 - (kind & 1), 0.0, 0.0605 + 0.0099 * f64_from(kind & 1)); }
+        tawami_each_other(&w, 0.5);
+        tawami_sleep(&w, 0.001);
+        tawami_settle(&w, 2.0);
+        var frames = frames_until(&w, first, 1);
+        told("frames until it sleeps", f64_from(frames));
+        assert(frames >= 59 && frames < 200, "it falls asleep after a second or so");
+        var all = tawami_points(&w);
+        assert_eq(sleepers(&w, 0, all), all, "all of it, with what rides on it and lies on it");
+        var weight: f64 = 0.0;
+        for (var i = 0; i < all; i = i + 1) {
+            var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+            weight = weight + 9.81 * v[3];
+        }
+        var before = bits(&w, 0, all);
+        for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+        var f: f64[3];
+        tawami_pressure(&w, 0, &f);
+        told("  what presses on the floor meanwhile, beside its weight", -f[1] / weight - 1.0);
+        assert_eq(bits(&w, 0, all), before, "nothing moves by a bit");
+        assert(f64_abs(-f[1] / weight - 1.0) < 0.001, "and it presses with its weight");
+        # A push at one point wakes all, and riders go on riding.
+        var one = first;
+        if (second >= 0) { one = second; }
+        tawami_push(&w, one, 0.5, 0.5, 0.0);
+        tawami_frame(&w);
+        assert_eq(tawami_asleep(&w, one), 0, "a push wakes it");
+        assert_eq(sleepers(&w, 0, all), 0, "and all that it touches");
+        assert(bits(&w, 0, all) != before, "it moves");
+        var off: f64 = 0.0;
+        var stiff = 0;
+        var riders: *TawamiBuf = _tawami_riders(&w);
+        for (var i = 0; i < riders.len; i = i + 1) {
+            var r: *TawamiRider = _tawami_rider_at(&w, i);
+            var p: *f64 = _tawami_row(_tawami_place(&w), r.point);
+            var x: f64 = p[0];
+            stiff = stiff + (p[3] == 0.0);
+            _tawami_carry(_tawami_place(&w), r);
+            off = worse(off, p[0] - x);
+        }
+        assert_eq(stiff, 0, "riders can be moved again");
+        assert(off < 0.000000000001, "and are where their cubes are");
+        assert(frames_until(&w, first, 1) < 600, "it falls asleep again");
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "the world is well");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Three sleepers on a floor. One gets a push and slides against the second, which wakes when it is hit and not before.
+# The third, which nobody touches, sleeps on.
+fn test_woken() {
+    test_group("what slides against a sleeper");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var a: f64[3];
+    var up: f64[3];
+    set(&a, 0.0, 0.0, 0.0);
+    set(&up, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &a, &up, 0.3);
+    var one = thing(&w, 1, 0.0, 0.0201);
+    var other = thing(&w, 1, 0.6, 0.0201);
+    var third = thing(&w, 0, -0.17, 0.0201);
+    tawami_each_other(&w, 0.3);
+    tawami_sleep(&w, 0.001);
+    tawami_settle(&w, 1.0);
+    frames_until(&w, one, 1);
+    assert_eq(tawami_asleep(&w, one) + tawami_asleep(&w, other) + tawami_asleep(&w, third), 3, "all three sleep");
+    var before = bits(&w, other, tawami_solid_points(&w, other));
+    for (var i = third; i < third + tawami_solid_points(&w, third); i = i + 1) { tawami_push(&w, i, 1.5, 0.0, 0.0); }
+    var frames = 0;
+    var near: f64 = 1.0;
+    while (frames < 60 && tawami_asleep(&w, one) == 1) {
+        near = middle(&w, one, 0, 0) - middle(&w, third, 0, 0);
+        tawami_frame(&w);
+        frames = frames + 1;
+    }
+    told("frames until it is hit", f64_from(frames));
+    told("  how far apart they are the frame before, m", near);
+    assert_eq(tawami_asleep(&w, one), 0, "it wakes");
+    # They touch when they are half of both apart, 0.07 m, and one is not faster than 1.5 m/s.
+    assert(near > 0.069 && near < 0.07 + 0.026, "when it is hit, and not before");
+    for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+    assert(middle(&w, one, 0, 0) > 0.001, "and is pushed along");
+    assert_eq(tawami_asleep(&w, other), 1, "the third sleeps on");
+    assert_eq(bits(&w, other, tawami_solid_points(&w, other)), before, "and doesn't move by a bit");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "and the world is well");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_sleep();
+    test_woken();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

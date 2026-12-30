@@ -232,6 +232,78 @@ fn jelly() {
     return 0;
 }
 
+# Adds a ball of jelly with a radius of 5 cm around (x, y, 0), with 114 corners.
+fn jelly_ball(w: *TawamiWorld, x: f64, y: f64) {
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    var far: f64[114];
+    for (var i = 0; i < 114; i = i + 1) { far[i] = 0.05; }
+    add_ball(s, 16, 7, &far);
+    turn(s, 0.0, 0.0, 0.0, x, y, 0.0);
+    tawami_solid(w, s, 0.0125, stuff());
+    fl_free(h);
+    return 0;
+}
+
+# Solids that touch: a block of 1,000 cubes and a ball of 300 cubes that lie on a floor; two such balls, one on the
+# other; and a cloth of 16 × 16 points over a ball. All of them have fallen and move a little.
+fn jelly_that_touches() {
+    var w: TawamiWorld;
+    var a: f64[3];
+    var up: f64[3];
+    for (var kind = 0; kind < 4; kind = kind + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.0;
+            up[k] = f64_from(k == 1);
+        }
+        tawami_init(&w);
+        tawami_floor(&w, &a, &up, 0.4);
+        if (kind == 0) {
+            var h: *Shape = new_shape();
+            var s: *TawamiShape = begin(h);
+            add_box(s, 0.0, 0.001, 0.0, 0.1, 0.101, 0.1, 0);
+            tawami_solid(&w, s, 0.01, stuff());
+            fl_free(h);
+        }
+        if (kind > 0) { jelly_ball(&w, 0.0, 0.051); }
+        if (kind == 2) { jelly_ball(&w, 0.01, 0.152); }
+        if (kind == 3) {
+            var f: TawamiFabric;
+            f.mass = 0.15;
+            f.along = 1000.0;
+            f.across = 800.0;
+            f.shear = 40.0;
+            f.bend_along = 0.0001;
+            f.bend_across = 0.0001;
+            var one: f64[3];
+            var two: f64[3];
+            for (var k = 0; k < 3; k = k + 1) {
+                one[k] = 0.3 * f64_from(k == 0);
+                two[k] = 0.3 * f64_from(k == 2);
+            }
+            a[0] = -0.15;
+            a[1] = 0.103;
+            a[2] = -0.15;
+            var c = tawami_cloth(&w, &a, &one, &two, 15, 15, &f);
+            tawami_thick(&w, c, 256, 0.0005);
+        }
+        if (kind > 1) { tawami_each_other(&w, 0.4); }
+        for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+        if (kind == 0) {
+            frames("touch/block_of_1000_cubes_on_a_floor", &w, 5);
+            frames_by_eight("touch/block_of_1000_cubes_on_a_floor_by_8_threads", &w, 5);
+        }
+        if (kind == 1) { frames("touch/ball_of_300_cubes_on_a_floor", &w, 10); }
+        if (kind == 2) {
+            frames("touch/two_balls_on_each_other", &w, 5);
+            frames_by_eight("touch/two_balls_on_each_other_by_8_threads", &w, 5);
+        }
+        if (kind == 3) { frames("touch/cloth_16x16_over_a_ball", &w, 5); }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
 # Runs the benchmarks.
 fn main(): i64 {
     alloc_init();
@@ -312,6 +384,7 @@ fn main(): i64 {
     tawami_drop(&w);
     solid();
     jelly();
+    jelly_that_touches();
     return 0;
 }
 

@@ -1,0 +1,141 @@
+# bumps.fcyr — random lumps and blocks of any stuff that are thrown at each other, at bodies and at cloths. In every
+# small step a second program looks whether anything has passed through anything (tests/cross.cyr), and how deep
+# something is in a body. With kernels, without them, and with several threads all of it ends alike.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/surface.cyr"
+include "tests/cross.cyr"
+include "tests/shapes.cyr"
+include "tests/lumps.cyr"
+include "tests/soft.cyr"
+
+# Adds a block, or a lump of few corners, about 0.2 wide around (x, y, z), turned at random, and throws it to the
+# middle. Its first point.
+fn throw_one(w: *TawamiWorld, h: *Shape, x: f64, y: f64, z: f64): i64 {
+    var s: *TawamiShape = begin(h);
+    if (below(2) == 0) {
+        add_box(s, -0.1, -0.05, -0.07, 0.1, 0.05, 0.07, 0);
+    } else {
+        var far: f64[60];
+        for (var i = 0; i < 60; i = i + 1) { far[i] = 0.1 + 0.03 * part(); }
+        add_ball(s, 3 + below(6), 1 + below(4), &far);
+    }
+    var m: *TawamiStuff = random_stuff();
+    if (m.young > 1000000.0) { m.young = 1000000.0; }
+    if (m.young < 1000.0) { m.young = 1000.0; }
+    var id = tawami_solid(w, s, 0.06 + 0.04 * f64_abs(part()), m);
+    var at: f64[3];
+    var side: f64[3];
+    var up: f64[3];
+    at[0] = x;
+    at[1] = y;
+    at[2] = z;
+    for (var k = 0; k < 3; k = k + 1) { side[k] = part(); }
+    up[0] = -side[1];
+    up[1] = side[0];
+    up[2] = 0.0;
+    tawami_solid_put(w, id, &at, &side, &up);
+    var fast: f64 = 10.0 * f64_abs(part());
+    for (var i = id; i < id + tawami_solid_points(w, id); i = i + 1) {
+        tawami_push(w, i, -fast * x, -fast * y, -fast * z);
+    }
+    if (below(3) == 0) { tawami_solid_thick(w, id, 0.002); }
+    return id;
+}
+
+# World `turn` for half a second or so. way: 0 with kernels, 1 without, 2 with threads. look: 1 when every small step
+# is looked at. Its digest.
+fn bump(h: *Shape, turn, way, look): i64 {
+    seed = 88172645463325252 + 7000003 * turn;
+    for (var i = 0; i < 8; i = i + 1) { next(); }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    if (way == 1) { w.fours = 0; }
+    if (way == 2) { tawami_threads(&w, 2 + turn % 7); }
+    throw_one(&w, h, 0.25 + 0.1 * part(), 0.1 * part(), 0.1 * part());
+    if (below(3) > 0) { throw_one(&w, h, -0.25 + 0.1 * part(), 0.1 * part(), 0.1 * part()); }
+    if (below(3) == 0) { throw_one(&w, h, 0.1 * part(), 0.45 + 0.1 * part(), 0.1 * part()); }
+    if (below(3) == 0) {
+        var f: TawamiFabric;
+        random_fabric(&f);
+        var at: f64[3];
+        var side: f64[3];
+        var down: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            at[k] = -0.2;
+            side[k] = 0.0;
+            down[k] = 0.0;
+        }
+        side[0] = 0.4;
+        down[2] = 0.4;
+        tawami_cloth(&w, &at, &side, &down, 3 + below(4), 3 + below(4), &f);
+    }
+    if (below(3) > 0) {
+        var a: f64[3];
+        var b: f64[3];
+        a[0] = 0.3 * part();
+        a[1] = -0.35;
+        a[2] = 0.3 * part();
+        b[0] = 0.5 * part();
+        b[1] = 1.0;
+        b[2] = 0.5 * part();
+        var kind = below(3);
+        if (kind == 0) { tawami_floor(&w, &a, &b, 0.25 * f64_from(below(5))); }
+        if (kind == 1) { tawami_ball(&w, &a, 0.1, 0.25 * f64_from(below(5))); }
+        if (kind == 2) {
+            b[0] = 0.15;
+            b[1] = 0.0;
+            b[2] = 0.0;
+            var c: f64[3];
+            c[0] = 0.0;
+            c[1] = 0.05;
+            c[2] = 0.0;
+            tawami_box(&w, &a, &b, &c, 0.1, 0.25 * f64_from(below(5)));
+        }
+    }
+    tawami_each_other(&w, 0.25 * f64_from(below(5)));
+    tawami_rate(&w, 60, 5 + below(20));
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken("a scene was refused", turn); }
+    var clear = deepest(&w) == 0.0 && deepest_patch(&w, 4) == 0.0 && crossings(&w) == 0;
+    var most: f64 = lively(&w);
+    if (look == 1 && clear == 1) {
+        var before: TawamiBuf;
+        _tawami_buf_init(&before);
+        if (_tawami_buf_add(&before, tawami_points(&w), _TAWAMI_ROW) == 0) { broken("no memory", turn); }
+        for (var i = 0; i < 20 * w.steps; i = i + 1) {
+            var place: *TawamiBuf = _tawami_place(&w);
+            memcpy(before.ptr, place.ptr, tawami_points(&w) * _TAWAMI_ROW);
+            _tawami_steps(&w, 1, 0.0, 0.0);
+            if (passed(&w, &before) > 0) { broken("something has passed through something", turn); }
+            var deep: f64 = _tawami_more(deepest(&w), deepest_patch(&w, 4));
+            if (deep > 0.0000101) { broken("something is in a body", turn); }
+        }
+        _tawami_buf_drop(&before);
+        if (crossings(&w) > 0) { broken("something is in something", turn); }
+        if (lively(&w) > most + 0.000001 * (1.0 + f64_abs(most))) { broken("energy from a contact", turn); }
+    } else {
+        for (var i = 0; i < 20 * w.steps; i = i + 1) { _tawami_steps(&w, 1, 0.0, 0.0); }
+    }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken("something got lost", turn); }
+    var sum = digest(&w);
+    tawami_drop(&w);
+    return sum;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    var h: *Shape = new_shape();
+    for (var turn = 0; turn < 24; turn = turn + 1) {
+        var first = bump(h, turn, 0, 1);
+        if (bump(h, turn, 1, 0) != first) { broken("the loops in Cyrius do something else", turn); }
+        if (bump(h, turn, 2, 0) != first) { broken("threads do something else", turn); }
+    }
+    fl_free(h);
+    println("fuzz: 24 worlds in which solids are thrown at each other, at bodies and at cloths, three ways each");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

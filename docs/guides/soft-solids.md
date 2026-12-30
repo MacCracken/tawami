@@ -1,6 +1,6 @@
 # Soft solids
 
-Jelly, foam and rubber in any closed shape. The [cord](../examples/rubber.cyr) is a whole program.
+Jelly, foam and rubber in any closed shape. The [cord](../examples/rubber.cyr) and the [ball in a vice](../examples/vice.cyr) are whole programs.
 
 ## A solid in a game
 
@@ -27,14 +27,51 @@ tawami_solid_surface(&w, solid, &places);                # where the corners are
 
 `tawami_solid` returns the number of its first point, and has `tawami_solid_points` of them. They are points like any others: `tawami_hold` holds one, a spring can pull at it, `tawami_push` gives it a speed. A solid needs no rope or cloth beside it, and goes with either.
 
-A solid falls, swings and is held. **It doesn't touch anything yet**: contact is the next phase.
+Go through them from the first one on, and take `tawami_solid_points` of them. Behind them there may be more, for the corners of its surface that ride between them. Those can be looked at (`tawami_where`), but holding, moving or pushing one is an error.
+
+## What it touches
+
+- **Bodies**, from the beginning: `tawami_floor`, `tawami_ball` and the others. Nothing has to be switched on.
+- **Cloths, ropes, other solids, and itself**, once `tawami_each_other(&w, rub)` is called. As with cloth, they must not be in each other to begin with.
+- `tawami_solid_thick(&w, solid, far)` keeps it that far away from bodies, and from other things by what both of them keep. Without it things stay a tenth of a millimetre apart.
+- `tawami_pressure` says how hard all of it presses on a body.
+
+```cyrius
+var ground = tawami_floor(&w, &place, &up, 0.5);         # rubs with half of what presses
+var one = tawami_solid(&w, &shape, 0.025, &stuff);
+var two = tawami_solid(&w, &shape, 0.025, &stuff);
+tawami_solid_put(&w, two, &above, &side, &up);
+tawami_each_other(&w, 0.5);
+tawami_sleep(&w, 0.001);                                 # what has come to rest costs nothing
+```
+
+What touches is the shape's surface, cut so finely that no side is longer than one and a half cubes ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)).
+
+- **How exact the pressure is spread** depends on the cubes under it. Where a ball is pressed flat, and that is three cubes wide from its middle to its rim, the force is within 2 % of Hertz's formula. With two it is 4 %, and with one 19 %. How much something presses in all is right for any number of cubes.
+- **Take no finer surface than you need.** One with sides about as long as the cubes is right. Each side and face is looked at when something is near, and that is most of what contact costs.
+- **What two hard blows leave of a spin** is a tenth to a quarter too little.
+- **Wind blows past it.** Only cloth and rope feel the air.
 
 ## How large the cubes should be
 
 - **Two across the thinnest part** are enough for 1 to 2 %, as long as its sides go along the cubes. One is enough for a wobble that only has to look right, but not for a band that is stretched by more than a fifth between two hooks: that would twist by itself.
 - **Lay it straight, then turn it.** The cubes lie along x, y and z of the shape. A bar that lies askew in them is up to 44 % off with two cubes across ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). So make the shape with its long sides along the axes, and turn the solid with `tawami_solid_put`.
 - **The surface bends only where it has corners.** A long side with corners at its ends stays flat while the solid bends. Give it a ring of corners for each cube or so.
-- **1,000 cubes take 3 ms a frame** with one thread and 20 small steps, and 0.9 ms with eight. 64 cubes take 0.2 ms.
+- **1,000 cubes take 3 ms a frame** with one thread and 20 small steps, and 0.9 ms with eight. 64 cubes take 0.2 ms. What it costs when they touch is [below](#what-contact-costs).
+
+## What contact costs
+
+A frame of 20 small steps, in ms, on a Ryzen 7 5800H with half of its threads busy with other work:
+
+| | 1 thread | 8 |
+|---|---|---|
+| a block of 1,000 cubes, in the air | 3.7 | 1.2 |
+| the same, on a floor | 4.2 | 1.6 |
+| a ball of 300 cubes on a floor | 3.7 | |
+| two such balls, one falling over the other | 24 | 7.6 |
+| a cloth of 16 × 16 points over such a ball | 15 | |
+
+A box is the cheapest thing to touch, as the corners of its surface are points of its lattice. What isn't a box takes more, and most of that is the search for what is near what, as soon as `tawami_each_other` is on. So give a round thing no more corners than you need, and let what lies still sleep.
 
 ## How many small steps
 
@@ -59,7 +96,7 @@ tawami_settle(&w, 10.0);                                 # seconds: the cubes le
 var left: f64 = tawami_unrest(&w);                       # newtons that nothing holds
 ```
 
-`tawami_rest` is for cloth and rope. It leaves solids where they are, so settle them before.
+`tawami_rest` is for cloth and rope. It leaves solids where they are, so settle them before. A cloth that lies on a solid comes to rest on it.
 
 While it settles, a solid that carries a lot needs enough small steps for what it has learned, or it flies apart. `tawami_steps_wanted` counts that in, but knows it only once it has settled a little. Begin with 100 for soft stuff and 200 for rubber, and ask then.
 

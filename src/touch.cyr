@@ -31,7 +31,8 @@ fn _tawami_touches_of(w: *TawamiWorld, i): *TawamiTouch {
 }
 
 # Lets the `count` points from number `first` on keep `far` metres away from bodies: half the thickness of a cloth, or
-# the radius of a rope. From 0, as they are made, to 1000. An error code.
+# the radius of a rope. From 0, as they are made, to 1000. Of a solid only what can touch at all does so
+# (tawami_solid_thick). An error code.
 fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     if (first < 0 || count < 0 || count > tawami_points(w) || first > tawami_points(w) - count) {
@@ -41,7 +42,7 @@ fn tawami_thick(w: *TawamiWorld, first, count, far: f64): i64 {
     _tawami_wake_all(w);
     for (var i = 0; i < count; i = i + 1) {
         var q: *TawamiFour = _tawami_row(_tawami_was(w), first + i);
-        q.w = far;
+        if (q.w >= 0.0) { q.w = far; }
     }
     w.horizon = 0.0;                                 # for src/close.cyr
     return TAWAMI_ERR_NONE;
@@ -172,6 +173,7 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64, least): i64 {
     var p: *f64 = _tawami_row(_tawami_place(w), j);
     var q: *f64 = _tawami_row(_tawami_was(w), j);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), j);
+    if (!(v.w > 0.0)) { return 0; }                  # a rider, which src/ride.cyr looks after
     var reach: f64 = f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
     var gaps: f64[8];
     var ways: f64[24];
@@ -257,7 +259,7 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
             t.force_y = t.knows_y;
             t.force_z = t.knows_z;
             if (i == 0) { l.w = 0.0; }
-            if (p.w > 0.0) {
+            if (p.w > 0.0 && v.w > 0.0) {            # what has no mass is a rider, and has its own turn
                 var gap: f64 = n.w - q.w;
                 # Not into the body, or not further than it was.
                 if (_tawami_meet(s.rub, -_tawami_more(gap, 0.0), n, t, p, q, v.w * hh) == 1) { l.w = 1.0; }
@@ -321,6 +323,14 @@ fn tawami_pressure(w: *TawamiWorld, i, out: *f64): i64 {
     if (w.wide == 0 || i >= b.len / w.wide) { return 1; }      # nothing has moved since it came
     var t: *TawamiTouch = _tawami_touches_of(w, i);
     for (var n = w.wide; n > 0; n = n - 1) {
+        out[0] = out[0] - t.force;
+        out[1] = out[1] - t.force_y;
+        out[2] = out[2] - t.force_z;
+        t = t + 1;
+    }
+    var riders: *TawamiBuf = _tawami_ride_touches(w);
+    t = _tawami_ride_touch_of(w, i, 0);
+    for (var n = w.ride_wide; n > 0 && riders.len > i * w.ride_wide; n = n - 1) {
         out[0] = out[0] - t.force;
         out[1] = out[1] - t.force_y;
         out[2] = out[2] - t.force_z;

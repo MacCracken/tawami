@@ -25,10 +25,13 @@ fn _tawami_as_guests(p): *TawamiGuest { return p; }
 fn _tawami_rounds_list(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, list); }
 fn _tawami_rounds_cuts(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, cuts); }
 
-# Frees both lists.
+fn _tawami_rounds_riding(r: *TawamiRounds): *TawamiBuf { var p = r; return p + offsetof(TawamiRounds, riding); }
+
+# Frees the lists.
 fn _tawami_rounds_drop(r: *TawamiRounds): i64 {
     r.many = 0;
     _tawami_buf_drop(_tawami_rounds_list(r));
+    _tawami_buf_drop(_tawami_rounds_riding(r));
     return _tawami_buf_drop(_tawami_rounds_cuts(r));
 }
 
@@ -84,12 +87,21 @@ fn _tawami_give_rounds(guests: *TawamiGuest, many, taken: *i64): i64 {
 # stands in for those that are missing, with _TAWAMI_AGAIN added. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_sort_out(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
+    var all = c.count;
+    if (_tawami_ride_apart(w, c, r) == 0) { return 0; }
+    var fine = _tawami_sort_rest(w, c, r);
+    r.count = all;
+    return fine;
+}
+
+# The same for contacts without riders.
+#must_use
+fn _tawami_sort_rest(w: *TawamiWorld, c: *TawamiCrowd, r: *TawamiRounds): i64 {
     var list: *TawamiBuf = _tawami_rounds_list(r);
     var cuts: *TawamiBuf = _tawami_rounds_cuts(r);
     var taken: *TawamiBuf = _tawami_takens(w);
     var desk: *TawamiBuf = _tawami_seats(w);
     r.many = 0;
-    r.count = c.count;
     list.len = 0;
     cuts.len = 0;
     if (c.count == 0) { return 1; }

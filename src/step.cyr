@@ -288,6 +288,35 @@ fn _tawami_speed_up(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
+# Takes some more of their speed from some solids, while the world settles, and teaches what bodies do to points of
+# their lattices some more: after _tawami_touch it is as much as the cubes learn. A job.
+fn _tawami_calm_some(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_solids(w);
+    var tasks = _tawami_tasks(b.len, 1);
+    var keep: f64 = w.keep_cubes;
+    var more: f64 = (w.teach_cubes - w.teach) / (1.0 - w.teach);
+    for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), n.first);
+        for (var i = n.points + n.corners; i > 0; i = i - 1) {               # its riders come right after them
+            v.x = v.x * keep;
+            v.y = v.y * keep;
+            v.z = v.z * keep;
+            v = v + 1;
+        }
+        for (var i = 0; i < tawami_bodies(w) && n.corners == 0; i = i + 1) {
+            var t: *TawamiTouch = _tawami_touches_of(w, i) + n.first;
+            for (var c = n.points; c > 0; c = c - 1) {
+                t.knows = t.knows + more * (t.force - t.knows);
+                t.knows_y = t.knows_y + more * (t.force_y - t.knows_y);
+                t.knows_z = t.knows_z + more * (t.force_z - t.knows_z);
+                t = t + 1;
+            }
+        }
+    }
+    return 0;
+}
+
 # 1 when every point still is somewhere.
 #must_use
 fn _tawami_all_there(w: *TawamiWorld): i64 {
@@ -300,11 +329,11 @@ fn _tawami_all_there(w: *TawamiWorld): i64 {
 }
 
 # At the end of a small step: nothing is deeper in a body than it was, and nothing has passed through anything. What
-# puts the one right may break the other, so they take turns, and the second has the last word. touch: 1 when there
-# are bodies. 1, or 0 when memory is refused.
+# puts the one right may break the other, so they take turns. What can't be put right so stays where it was. touch: 1
+# when there are bodies. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
-    if (touch == 1 && _tawami_out_again(w) < 0) { return 0; }
+    if (touch == 1 && _tawami_out_again(w, w.nudged > 0) < 0) { return 0; }
     if (w.each == 0) { return 1; }
     var moved = 1;
     for (var turn = 0; turn < 5 && moved > 0; turn = turn + 1) {
@@ -312,8 +341,12 @@ fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
         if (moved < 0) { return 0; }
         if (moved == 0) { break; }
         _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
-        if (touch == 0 || turn == 4) { break; }
-        moved = _tawami_out_again(w);
+        if (touch == 0) { break; }
+        if (turn == 4) {
+            if (_tawami_stay(w) == 0) { return 0; }
+            break;
+        }
+        moved = _tawami_out_again(w, 1);
         if (moved < 0) { return 0; }
     }
     _tawami_close_end(w);
@@ -327,10 +360,23 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var h: f64 = w.small;
     w.keep = ganita_f64_exp_cr(-drag * h);
     w.teach = learn * h;
+    # While a world settles, solids lose their speed and learn faster than the rest (src/rest.cyr).
+    var calm: f64 = _tawami_more(f64_from(_TAWAMI_CALM_SOLIDS), drag);
+    w.teach_cubes = 0.0;
+    w.keep_cubes = 1.0;
+    if (learn > 0.0) {
+        w.teach_cubes = 0.5 * calm * h;
+        w.keep_cubes = ganita_f64_exp_cr((drag - calm) * h);
+    }
     _tawami_cubes_ready(w);
+    _tawami_riders_ready(w);
+    var riders: *TawamiBuf = _tawami_riders(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var rides = riders.len > 0;
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (touch == 1 && _tawami_ride_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (_tawami_desks_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     w.ahead = 0;
     var starts: *TawamiBuf = _tawami_starts(w);
@@ -346,6 +392,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (windy == 1 && _tawami_air_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         w.eased = 0;
+        w.nudged = 0;
         var woke = 0;
         if (w.nappers > 0) {
             if (w.each == 1) { woke = _tawami_nap_touched(w); }
@@ -362,6 +409,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (touch == 1) {
             _tawami_skin_remember(w);
             _tawami_for_two(w, &_tawami_touch_remember, &_tawami_remember_start, _TAWAMI_AHEAD_STARTED, w.each);
+            if (rides == 1) { _tawami_do(w, &_tawami_ride_remember, 0, _tawami_tasks(solids.len, 1)); }
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
@@ -374,20 +422,31 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             }
             pressing = pressing + _tawami_part(w, 0);
         }
+        if (touch == 1 && rides == 1) {
+            if (_tawami_ride_touch_all(w, 0) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        }
         _tawami_for_rules(w, &_tawami_pull);
         if (pressing > 0) {                          # backwards, so the seams come first
             _tawami_for_groups(w, &_tawami_pull_back, 1);
             _tawami_for_groups(w, &_tawami_pull_back, 0);
         }
         _tawami_for_rules(w, &_tawami_bend_some);
-        if (w.each == 1) { _tawami_part(w, 1); }
+        _tawami_carry_all(w, _tawami_place(w));
+        if (w.each == 1) {
+            _tawami_part(w, 1);
+            _tawami_carry_all(w, _tawami_place(w));
+        }
         if (touch == 1) {
             if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
             if (w.each == 1) {
                 var both = _TAWAMI_AHEAD_STIRRED | _TAWAMI_AHEAD_NEXT;
-                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, both, 1);
+                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_stir, both, 1 - rides);
             } else {
-                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_feel, _TAWAMI_AHEAD_NEXT, 1);
+                _tawami_for_two(w, &_tawami_touch, &_tawami_touch_feel, _TAWAMI_AHEAD_NEXT, 1 - rides);
+            }
+            if (rides == 1) {
+                if (_tawami_ride_touch_all(w, 1) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+                _tawami_carry_all(w, _tawami_place(w));
             }
         }
         if (_tawami_put_right(w, touch) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -399,6 +458,9 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
             _tawami_for_two(w, &_tawami_speed_up, &_tawami_speed_feel, _TAWAMI_AHEAD_FELT, touch == 1 && i + 1 < count);
         }
+        if (w.keep_cubes < 1.0 && solids.len > 0) {
+            _tawami_do(w, &_tawami_calm_some, 0, _tawami_tasks(solids.len, 1));
+        }
     }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }
@@ -408,6 +470,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    _tawami_riders_ready(w);
     if (w.nap > 0.0) {
         if (_tawami_nap_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         var moved = _tawami_nap_look(w);

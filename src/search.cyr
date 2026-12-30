@@ -56,7 +56,8 @@ fn _tawami_box_of(row: *TawamiBuf, e: *TawamiPatch, box: *TawamiBox): i64 {
     return 0;
 }
 
-# How far a search may look: not quite half as far as a thread is long, on the average.
+# How far a search may look: not quite half as far as a thread is long, on the average. In the coat of a solid it is
+# twice that, as what is less than a cube apart there is left out (_tawami_no_kin).
 fn _tawami_measure_mesh(w: *TawamiWorld): i64 {
     var b: *TawamiBuf = _tawami_patches(w);
     var e: *TawamiPatch = _tawami_as_patches(b.ptr);
@@ -64,7 +65,8 @@ fn _tawami_measure_mesh(w: *TawamiWorld): i64 {
     var many = 0;
     for (var i = 0; i < b.len; i = i + 1) {
         if (e.c < 0) {
-            sum = sum + _tawami_apart(w, e.a, e.b);
+            var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.a);
+            sum = sum + _tawami_apart(w, e.a, e.b) * (1.0 + f64_from(woven.w < 0.0));
             many = many + 1;
         }
         e = e + 1;
@@ -89,6 +91,10 @@ fn _tawami_own(w: *TawamiWorld): i64 {
     var heads = fl_alloc(8 * points + 48 * many);
     if (heads == 0) { return 0; }
     _tawami_measure_mesh(w);
+    if (_tawami_note_kins(w) == 0) {
+        fl_free(heads);
+        return 0;
+    }
     var links = heads + 8 * points;
     for (var i = 0; i < points; i = i + 1) { store64(heads + 8 * i, -1); }
     var b: *TawamiBuf = _tawami_patches(w);
@@ -129,6 +135,27 @@ fn _tawami_own(w: *TawamiWorld): i64 {
     return 1;
 }
 
+# Notes for each patch in which halves of cubes it lies, if there are solids. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_note_kins(w: *TawamiWorld): i64 {
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var kins: *TawamiBuf = _tawami_kins(w);
+    var b: *TawamiBuf = _tawami_patches(w);
+    kins.len = 0;
+    if (solids.len == 0) { return 1; }
+    if (_tawami_buf_add(kins, b.len, 24) == 0) { return 0; }
+    var to: *i64 = _tawami_i64s(kins.ptr);
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c = e.c;
+        if (c < 0) { c = e.b; }
+        _tawami_kin_of(w, e.a, e.b, c, to);
+        to = to + 3;
+        e = e + 1;
+    }
+    return 1;
+}
+
 # The bits of patch `i`.
 #inline
 fn _tawami_owned(w: *TawamiWorld, i): i64 {
@@ -163,7 +190,8 @@ fn _tawami_close_of(b: *TawamiBuf, kind, first, second): *TawamiClose {
 
 # How far apart the pair r stays: as far as both are thick. Where a cloth is folded as sharply as can be, two places
 # that are s apart along it are 2·s/π apart, as on half a circle. So they are never asked for more than that, or a
-# cloth with small meshes would push itself apart.
+# cloth with small meshes would push itself apart. Two places of a solid come nearer when it is pressed, and its law
+# says how hard that is: they are never asked for more than a tenth of what is between them at rest.
 fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
     var keep: *f64 = _tawami_row(_tawami_was(w), 0);
     var one: f64 = keep[4 * r.a + 3];
@@ -176,9 +204,11 @@ fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
     var b: *f64 = _tawami_row(row, r.b);
     var c: *f64 = _tawami_row(row, r.c);
     var d: *f64 = _tawami_row(row, r.d);
-    if (a[3] > 0.0 && a[3] == b[3] && a[3] == c[3] && a[3] == d[3]) {
+    if (a[3] != 0.0 && a[3] == b[3] && a[3] == c[3] && a[3] == d[3]) {
+        var part: f64 = 0.6366197723675814;
+        if (a[3] < 0.0) { part = 0.1; }
         # Most pairs are far from each other along the cloth, and one direction says so.
-        for (var k = 0; k < 2; k = k + 1) {
+        for (var k = 0; k < 2 && part > 0.5; k = k + 1) {
             var low: f64 = a[k];
             var high: f64 = a[k];
             if (r.kind == _TAWAMI_THREADS) {
@@ -195,7 +225,7 @@ fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
         memcpy(&flat, r, sizeof(TawamiClose));
         flat.thick = thick;
         _tawami_look_at(&flat, row);
-        if (0.6366197723675814 * flat.dist < thick) { thick = 0.6366197723675814 * flat.dist; }
+        if (part * flat.dist < thick) { thick = part * flat.dist; }
     }
     return thick;
 }
@@ -419,8 +449,79 @@ fn _tawami_near_ones(w: *TawamiWorld, s: *TawamiSearch, box: *TawamiBox, r: *Taw
     return kept;
 }
 
-# The same for the whole list, with a kernel where that can be. There is room for three more in the list. desk: as
-# _tawami_near_desk has made it.
+# ── kin ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+#
+# Parts of one solid's surface that are less than a cube apart in its shape are no pairs, nor are some of those up to
+# one and a half. They can't pass through each other unless a cube between them is turned inside out, and what brings
+# it back is its law. There are many of them, and all are near. How far they are is told by halves of cubes. So the two
+# sides of a plate that is two cubes thick, or one and a half, do keep apart.
+
+#inline
+fn _tawami_kins(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, kins); }
+
+# From which half of a cube to which one a stretch from x to y reaches, along a lattice whose cubes are `side` long.
+# Into the two words at `out`.
+fn _tawami_kin_reach(x: f64, y: f64, side: f64, out: *i64): i64 {
+    # A little more, so that rounding doesn't decide where something lies that is on the side between two.
+    out[0] = f64_to(_tawami_more(2.0 * _tawami_less(x, y) / side + 0.000001, 0.0));
+    out[1] = f64_to(_tawami_more(2.0 * _tawami_more(x, y) / side + 0.000001, 0.0));
+    return 0;
+}
+
+# In which halves of cubes the points a, b and c lie, into three words: the number of their solid, and 1 more, or 0
+# when they don't belong to one; the lowest half along each side, 21 bits for each; and the highest, two further, with
+# the guards.
+fn _tawami_kin_of(w: *TawamiWorld, a, b, c, out: *i64): i64 {
+    var row: *TawamiBuf = _tawami_woven_row(w);
+    var p: *f64 = _tawami_row(row, a);
+    var q: *f64 = _tawami_row(row, b);
+    var r: *f64 = _tawami_row(row, c);
+    out[0] = 0;
+    if (!(p[3] < 0.0) || q[3] != p[3] || r[3] != p[3]) { return 0; }
+    var n: *TawamiSolid = _tawami_solid_at(w, f64_to(-p[3]) - 1);
+    var from: f64[3];
+    var side: f64[3];
+    from[0] = n.x;
+    from[1] = n.y;
+    from[2] = n.z;
+    side[0] = n.long;
+    side[1] = n.high;
+    side[2] = n.deep;
+    out[0] = f64_to(-p[3]);
+    out[1] = 0;
+    out[2] = _TAWAMI_GUARDS;
+    for (var k = 0; k < 3; k = k + 1) {
+        var reach: i64[2];
+        var low: f64 = _tawami_less(p[k], _tawami_less(q[k], r[k])) - from[k];
+        var high: f64 = _tawami_more(p[k], _tawami_more(q[k], r[k])) - from[k];
+        _tawami_kin_reach(low, high, side[k], &reach);
+        out[1] = out[1] | (reach[0] << (21 * k));
+        out[2] = out[2] + ((reach[1] + 2) << (21 * k));
+    }
+    return 0;
+}
+
+# Leaves of a list of patches those that are no kin of the one with the three words at `mine`: how many.
+fn _tawami_no_kin(w: *TawamiWorld, mine: *i64, ids: *i64, many): i64 {
+    var b: *TawamiBuf = _tawami_kins(w);
+    var solid = mine[0];
+    var low = mine[1];
+    var high = mine[2];
+    var kept = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        var k: *i64 = _tawami_i64s(b.ptr + 24 * ids[i]);
+        # A guard goes when what is taken away is more: then there are two halves between them, or more.
+        if (k[0] == solid) {
+            if (((high - k[1]) & (k[2] - low) & _TAWAMI_GUARDS) == _TAWAMI_GUARDS) { continue; }
+        }
+        ids[kept] = ids[i];
+        kept = kept + 1;
+    }
+    return kept;
+}
+
+# _tawami_near_ones for the whole list, with a kernel where that can be. There is room for three more in the list.
+# desk: as _tawami_near_desk has made it.
 fn _tawami_near_all(w: *TawamiWorld, s: *TawamiSearch, box: *TawamiBox, r: *TawamiClose, ids: *i64, dists: *f64, many,
   desk: *i64): i64 {
     if (w.fours == 0 || s.coarse == 1) { return _tawami_near_ones(w, s, box, r, ids, dists, 0, many, 0); }
@@ -496,7 +597,10 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
     var desk: *i64 = _tawami_near_desk(w, s, &room);
     var other: i64[_TAWAMI_DESK + 8];
     var words: *i64 = _tawami_words_desk(s, &other);
+    var kins: *TawamiBuf = _tawami_kins(w);
+    var mine: i64[3];
     for (var i = from; i < to; i = i + 1) {
+        if (of[i] < 0) { continue; }                 # it touches nothing
         var t: *TawamiTile = _tawami_tile_at(w, of[i]);
         if (t.near_many == 0) { continue; }
         var box: TawamiBox;
@@ -545,6 +649,11 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
             _tawami_ask(w, s, t, r.kind == _TAWAMI_THREADS, &box, after, found);
         }
         if (quiet == 1) { _tawami_only_lively(w, found); }
+        if (kins.len > 0) {
+            if (r.kind == _TAWAMI_THREADS) { _tawami_kin_of(w, r.a, r.b, r.b, &mine); }
+            else { _tawami_kin_of(w, r.a, r.a, r.a, &mine); }
+            if (mine[0] > 0) { found.len = _tawami_no_kin(w, &mine, ids, found.len); }
+        }
         if (found.len == 0) { continue; }
         var dists: *f64 = _tawami_f64s(ids + most);
         var many = _tawami_near_all(w, s, &box, &r, ids, dists, found.len, desk);

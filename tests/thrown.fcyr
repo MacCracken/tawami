@@ -19,12 +19,13 @@ fn thrown(h: *Shape, turn, way): i64 {
     tawami_init(&w);
     if (way == 1) { w.fours = 0; }
     if (way == 2) { tawami_threads(&w, 2 + turn % 7); }
-    if (tawami_solid(&w, s, side, random_stuff()) < 0) { broken("a lump was refused", turn); }
+    var lump = tawami_solid(&w, s, side, random_stuff());
+    if (lump < 0) { broken("a lump was refused", turn); }
     var shake: f64 = 0.0;
     if (below(3) > 0) { shake = side * (0.05 + 0.1 * f64_from(below(20))); }
     var holds = below(3) * 5;
     var x: f64 = 5.0 * part();
-    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+    for (var i = 0; i < tawami_solid_points(&w, lump); i = i + 1) {
         var p: f64[3];
         tawami_where(&w, i, &p);
         if (below(3) == 0) { tawami_move(&w, i, p[0] + shake * part(), p[1] + shake * part(), p[2] + shake * part()); }

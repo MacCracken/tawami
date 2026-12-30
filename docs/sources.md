@@ -42,6 +42,8 @@ The methods that tawami's code will follow. A function names its source in its c
 | Slopes from complex numbers, in the second calculation | Squire and Trapp, *Using Complex Variables to Estimate Derivatives of Real Functions*, SIAM Review 40(1), 1998 | 4.2 |
 | How a bar swings and how sound runs through it | the first number of a clamped beam, 1.8751, and √(E/ρ), as in Timoshenko, *Vibration Problems in Engineering* | 4.2 |
 | Sums of polynomials over a triangle | Dunavant, *High Degree Efficient Symmetrical Gaussian Quadrature Rules for the Triangle*, International Journal for Numerical Methods in Engineering 21, 1985, the rule with six places; checked with 50 digits | 4.1 |
+| A ball between two plates | Hertz, *Über die Berührung fester elastischer Körper*, Journal für die reine und angewandte Mathematik 92, 1881. How the force on the other plate moves the place: Boussinesq's answer for a force on an elastic half-space, on the line of the force. Both as in Timoshenko and Goodier, *Theory of Elasticity*; put together here (`tests/soft-touch.tcyr`) | 4.3 |
+| Which way leads out of a solid, and more than one way that separates | ours ([ADR 0030](adr/0030-a-solid-touches-with-its-surface.md)) | 4.3 |
 | How a bar bends and twists, and a block hangs | Saint-Venant; Timoshenko and Goodier, *Theory of Elasticity*, section 102 | 4.1 |
 
 The [plan](development/plan.md#10-methods) has links, and the sources of the later milestones.

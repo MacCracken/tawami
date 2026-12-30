@@ -39,7 +39,7 @@ wrongly. The points share the mass by it.
 - **Positive** — Fewer rules: a cube has one law and its four patterns, where it had five or ten tetrahedra.
 - **Positive** — The mass, its middle and its products x·y, y·z and z·x are those of the shape, whatever the size of the cubes. In 1,500 random lumps what is filled agrees with a formula for pyramids to ten digits.
 - **Negative** — When the shape lies askew in the lattice it is less exact. A bar at 45 degrees is off by up to 44 % with two cubes across, 19 % with three and 11 % with four, square or round (`scripts/probes/lattice_cut.py`). So a shape is best laid with its long sides along x, y and z, and then put where it belongs (`tawami_solid_put`). Bars along the lattice that don't fit its cubes are within 4 % when bent, and within 11 % when twisted.
-- **Negative** — A surface bends only where it has corners. A long face with corners at its ends stays flat while the solid bends.
+- **Negative** — A surface bends only where it has corners. A long face with corners at its ends stays flat while the solid bends. (What touches is cut finer, [ADR 0030](0030-a-solid-touches-with-its-surface.md). What is drawn is not.)
 - **Negative** — Points of a cube that is hardly filled weigh next to nothing. None weighs less than 1e-12 kg, which adds to the mass that much for each of them.
 - **Neutral** — A shape has to be closed, and may not go through itself. That is checked as far as the cubes can see it: an overlap that is smaller than a cube may go unnoticed, and is counted twice.
 

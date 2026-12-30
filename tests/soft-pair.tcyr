@@ -1,0 +1,303 @@
+# soft-pair.tcyr — solids with each other and with cloth: what collides, stands on, slides on and hangs in what,
+# against formulas. Solids with bodies are in tests/soft-touch.tcyr.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/cross.cyr"
+include "tests/soft.cyr"
+
+# Adds a solid of the shape in `s`, of jelly as stiff as `young`, with its (0, 0, 0) at (x, y, z). Its first point.
+fn placed(w: *TawamiWorld, s: *TawamiShape, size: f64, young: f64, poisson: f64, x: f64, y: f64, z: f64): i64 {
+    var m: *TawamiStuff = stuff();
+    m.young = young;
+    m.poisson = poisson;
+    var id = tawami_solid(w, s, size, m);
+    var at: f64[3];
+    var side: f64[3];
+    var up: f64[3];
+    at[0] = x;
+    at[1] = y;
+    at[2] = z;
+    for (var k = 0; k < 3; k = k + 1) {
+        side[k] = f64_from(k == 0);
+        up[k] = f64_from(k == 1);
+    }
+    tawami_solid_put(w, id, &at, &side, &up);
+    return id;
+}
+
+# Gives all points of a solid a speed.
+fn thrown(w: *TawamiWorld, id, x: f64, y: f64, z: f64) {
+    for (var i = id; i < id + tawami_solid_points(w, id); i = i + 1) { tawami_push(w, i, x, y, z); }
+    return 0;
+}
+
+# A smooth floor, or one that rubs, at height 0.
+fn ground(w: *TawamiWorld, rub: f64) {
+    var a: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        up[k] = f64_from(k == 1);
+    }
+    tawami_floor(w, &a, &up, rub);
+    return 0;
+}
+
+# What a world's pairs press with, upward on the solid whose points are from `from` to `to`, in newtons.
+fn carried(w: *TawamiWorld, from, to): f64 {
+    var sum: f64 = 0.0;
+    var b: *TawamiBuf = _tawami_closes(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, i);
+        if (r.awake == 0) { continue; }
+        if (r.a >= from && r.a < to) { sum = sum + r.force_y; }
+        if (r.c >= from && r.c < to) { sum = sum - r.force_y; }
+    }
+    return sum;
+}
+
+# Two lumps, two blocks, and one of each meet in the air. All motion together stays what it is; there is no more energy
+# than before; nothing passes; and they part. A tenth to a quarter of the spin gets lost: a solid that turns loses some
+# in each small step, and what rubs acts at two places that are a small step's way apart.
+fn test_collide() {
+    test_group("two solids meet in the air");
+    var h: *Shape = new_shape();
+    for (var kind = 0; kind < 4; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        var ids: i64[2];
+        for (var i = 0; i < 2; i = i + 1) {
+            var s: *TawamiShape = begin(h);
+            if (((kind >> i) & 1) == 0) {
+                add_box(s, -0.04, -0.02, -0.03, 0.04, 0.02, 0.03, 0);
+                turn(s, 0.2, 0.3, 0.4, 0.0, 0.0, 0.0);
+            } else {
+                var far: f64[40];
+                for (var k = 0; k < 40; k = k + 1) { far[k] = 0.04; }
+                add_ball(s, 6, 4, &far);
+            }
+            ids[i] = placed(&w, s, 0.03, 20000.0 * f64_from(1 + 9 * i), 0.4, -0.06 + 0.12 * f64_from(i), 0.0,
+              0.01 * f64_from(i));
+            thrown(&w, ids[i], 2.0 - 4.0 * f64_from(i), 0.0, 0.0);
+        }
+        tawami_each_other(&w, 0.3);
+        tawami_rate(&w, 60, 40);
+        var before: f64[7];
+        var after: f64[7];
+        motion(&w, &before);
+        var most: f64 = 0.0;
+        var passing = 0;
+        var last: TawamiBuf;
+        _tawami_buf_init(&last);
+        assert(_tawami_buf_add(&last, tawami_points(&w), _TAWAMI_ROW) != 0, "there is memory");
+        for (var i = 0; i < 600; i = i + 1) {
+            var place: *TawamiBuf = _tawami_place(&w);
+            memcpy(last.ptr, place.ptr, tawami_points(&w) * _TAWAMI_ROW);
+            _tawami_steps(&w, 1, 0.0, 0.0);
+            passing = passing + passed(&w, &last);
+            motion(&w, &after);
+            most = _tawami_more(most, after[6] / before[6]);
+        }
+        _tawami_buf_drop(&last);
+        var lost: f64 = 0.0;
+        var spin: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            lost = worse(lost, after[k] - before[k]);
+            spin = worse(spin, after[3 + k] - before[3 + k]);
+        }
+        var apart: f64 = middle(&w, ids[1], 0, 1) - middle(&w, ids[0], 0, 1);
+        told("motion that is lost, kg·m/s", lost);
+        spin = spin / f64_abs(before[4]);
+        told("  spin, as a part", spin);
+        told("  the most energy, beside that of the start", most);
+        told("  what is left of it", after[6] / before[6]);
+        told("  they part with, m/s", apart);
+        assert(lost < 0.000000000001, "motion stays");
+        assert(spin < 0.3, "and so does most of the spin");
+        assert(most < 1.0000001, "no energy is won");
+        assert_eq(passing, 0, "nothing has passed through anything");
+        assert(apart > 0.3 && apart < 4.0, "and they part");
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# The motion of all points together, three numbers, their spin around (0, 0, 0), three more, and their energy.
+fn motion(w: *TawamiWorld, out: *f64) {
+    for (var k = 0; k < 7; k = k + 1) { out[k] = 0.0; }
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        for (var k = 0; k < 3; k = k + 1) {
+            var l = (k + 1) % 3;
+            var m = (k + 2) % 3;
+            out[k] = out[k] + v[3] * v[k];
+            out[3 + k] = out[3 + k] + v[3] * (p[l] * v[m] - p[m] * v[l]);
+        }
+        out[6] = out[6] + 0.5 * v[3] * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    }
+    return 0;
+}
+
+# Three blocks on each other. With a Poisson's ratio of 0 each layer of cubes is pressed by what is above its
+# middle, so the height follows from the law, with 0.2 mm between two blocks and 0.1 between the lowest and the floor.
+fn test_tower() {
+    test_group("a tower of three blocks");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, -0.02, 0.0, -0.02, 0.02, 0.03, 0.02, 0);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var ids: i64[3];
+    for (var i = 0; i < 3; i = i + 1) {
+        ids[i] = placed(&w, s, 0.015, 20000.0, 0.0, 0.0, 0.0001 + 0.0302 * f64_from(i), 0.0);
+        tawami_solid_thick(&w, ids[i], 0.0001);
+    }
+    ground(&w, 0.5);
+    tawami_each_other(&w, 0.5);
+    tawami_settle(&w, 3.0);
+    var high: f64 = 0.0001 + 2.0 * 0.0002;
+    for (var j = 0; j < 6; j = j + 1) {
+        high = high + 0.015 * pressed_to(9810.0 * 0.015 * (f64_from(j) + 0.5), 20000.0, 0.0);
+    }
+    var top: f64 = 0.0;
+    var far: f64 = 0.0;
+    for (var i = ids[2]; i < ids[2] + tawami_solid_points(&w, ids[2]); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        top = _tawami_more(top, p[1]);
+        far = worse(far, p[0]);
+    }
+    var weight: f64 = 9810.0 * 0.04 * 0.04 * 0.03;
+    var f: f64[3];
+    tawami_pressure(&w, 0, &f);
+    told("how high it is, m", top);
+    told("  beside the law, m", top - high);
+    told("  the floor carries, beside its weight", -f[1] / (3.0 * weight) - 1.0);
+    var two: f64 = carried(&w, ids[1], ids[2]);
+    var three: f64 = carried(&w, ids[2], tawami_points(&w));
+    told("  the third is carried, beside its weight", three / weight - 1.0);
+    told("  the second, less what it carries itself", two / weight - 1.0);
+    told("  force that is left, N", tawami_unrest(&w));
+    assert(f64_abs(top - high) < 0.000000001, "it is as high as the law says");
+    assert(f64_abs(f[1] / (3.0 * weight) + 1.0) < 0.000000001, "the floor carries all three");
+    assert(f64_abs(three / weight - 1.0) < 0.000000001, "the third rests with its weight");
+    assert(f64_abs(two / weight - 1.0) < 0.000000001, "and so does the second");
+    assert(far < 0.0201, "and nothing has slipped");
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# A block on a longer one that is held, both turned with gravity: it sticks, or slides as Coulomb says.
+fn test_slide() {
+    test_group("a block that slides on another");
+    var h: *Shape = new_shape();
+    for (var kind = 0; kind < 2; kind = kind + 1) {
+        var rub: f64 = 0.6;
+        if (kind == 1) { rub = 0.1; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var s: *TawamiShape = begin(h);
+        add_box(s, -0.05, -0.03, -0.04, 0.35, 0.0, 0.04, 0);
+        var under = placed(&w, s, 0.04, 50000.0, 0.3, 0.0, 0.0, 0.0);
+        for (var i = under; i < tawami_points(&w); i = i + 1) { tawami_hold(&w, i); }
+        s = begin(h);
+        add_box(s, -0.03, 0.0, -0.03, 0.03, 0.02, 0.03, 0);
+        var id = placed(&w, s, 0.02, 50000.0, 0.3, 0.0, 0.0001, 0.0);
+        tawami_each_other(&w, rub);
+        var tilt: f64 = 0.3;
+        tawami_gravity(&w, 9.81 * ganita_f64_sin_cr(tilt), -9.81 * ganita_f64_cos_cr(tilt), 0.0);
+        for (var i = 0; i < 12; i = i + 1) { tawami_frame(&w); }
+        var before: f64 = middle(&w, id, 0, 1);
+        for (var i = 0; i < 15; i = i + 1) { tawami_frame(&w); }
+        var after: f64 = middle(&w, id, 0, 1);
+        var free: f64 = 9.81 * ganita_f64_sin_cr(tilt);
+        var slides: f64 = free - rub * 9.81 * ganita_f64_cos_cr(tilt);
+        told("speed that it wins, beside a free one", (after - before) / 0.25 / free);
+        if (kind == 1) {
+            told("  that of the law", slides / free);
+            assert(f64_abs((after - before) / 0.25 - slides) < 0.0001 * free, "it slides as Coulomb says");
+        } else {
+            assert(f64_abs(after) < 0.002, "it sticks");
+        }
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# A lump of jelly in a cloth that is held at two sides: the cloth carries its weight, and the hands that of both.
+fn test_carried() {
+    test_group("a cloth that carries a lump");
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    var far: f64[40];
+    for (var k = 0; k < 40; k = k + 1) { far[k] = 0.04; }
+    add_ball(s, 6, 4, &far);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var id = placed(&w, s, 0.03, 50000.0, 0.4, 0.0, 0.0405, 0.0);
+    var end = tawami_points(&w);
+    var f: TawamiFabric;
+    f.mass = 0.3;
+    f.along = 2000.0;
+    f.across = 2000.0;
+    f.shear = 100.0;
+    f.bend_along = 0.0005;
+    f.bend_across = 0.0005;
+    var at: f64[3];
+    var side: f64[3];
+    var down: f64[3];
+    at[0] = -0.1;
+    at[1] = 0.0;
+    at[2] = -0.1;
+    side[0] = 0.2;
+    side[1] = 0.0;
+    side[2] = 0.0;
+    down[0] = 0.0;
+    down[1] = 0.0;
+    down[2] = 0.2;
+    var c = tawami_cloth(&w, &at, &side, &down, 8, 8, &f);
+    tawami_thick(&w, c, 81, 0.0003);
+    for (var i = 0; i < 81; i = i + 1) { if (i % 9 == 0 || i % 9 == 8) { tawami_hold(&w, c + i); } }
+    tawami_each_other(&w, 0.4);
+    tawami_rate(&w, 60, 40);
+    tawami_settle(&w, 4.0);
+    var weight: f64 = 9810.0 * tawami_solid_volume(&w, id);
+    var held: f64 = 0.0;
+    var rows: *TawamiBuf = _tawami_load(&w);
+    var left: f64 = tawami_unrest(&w);
+    for (var i = 0; i < 81; i = i + 1) {
+        var l: *TawamiFour = _tawami_row(rows, c + i);
+        if (i % 9 == 0 || i % 9 == 8) { held = held - l.y; }
+    }
+    told("the cloth carries, beside its weight", carried(&w, id, end) / weight - 1.0);
+    told("  the hands hold, beside both", held / (weight + 0.3 * 9.81 * 0.04) - 1.0);
+    told("  how deep it hangs, m", middle(&w, id, 1, 0));
+    told("  force that is left, N", left);
+    assert(f64_abs(carried(&w, id, end) / weight - 1.0) < 0.001, "the cloth carries it");
+    assert(f64_abs(held / (weight + 0.3 * 9.81 * 0.04) - 1.0) < 0.001, "and the hands hold both");
+    assert_eq(crossings(&w), 0, "and nothing goes through anything");
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_collide();
+    test_tower();
+    test_slide();
+    test_carried();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

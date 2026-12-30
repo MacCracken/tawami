@@ -1185,6 +1185,7 @@ fn tawami_rest(w: *TawamiWorld): f64 {
             }
             s = s + 1;
         }
+        _tawami_riders_ready(w);                     # they have what is left of the others
         if (back == 0) { _tawami_rest_now(w); }
     }
     fl_free(held);

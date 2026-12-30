@@ -1,0 +1,372 @@
+# coat.cyr — what of a soft solid can touch: its surface, cut as finely as its cubes (ADR 0030).
+#
+# The surface that a shape comes with may have a long side in one piece, which stays flat while the solid under it
+# bends. What presses on its middle would then be felt at its far corners. So the coat has edges no longer than one and
+# a half cubes, and each of its corners is where the solid is.
+#
+# When the shape fills all of its cubes, as a box does, the coat is made of their sides, and its corners are points of
+# the lattice. Else it is the shape's own surface, whose long edges are cut in halves, and all its corners ride in the
+# cubes (src/ride.cyr). Either way they are threads and faces like those of a cloth (src/skin.cyr). The other points of
+# a lattice lie inside of the solid, or in the air beside it, and touch nothing.
+
+# While a coat is being cut. places: three f64s for each corner, where the shape has it. faces: three corners for each
+# triangle, from outside counter-clockwise. ids: the point that each corner has become, or -1.
+struct TawamiCoat { places: TawamiBuf; faces: TawamiBuf; ids: TawamiBuf; }
+
+fn _tawami_coat_places(c: *TawamiCoat): *TawamiBuf { var p = c; return p + offsetof(TawamiCoat, places); }
+fn _tawami_coat_faces(c: *TawamiCoat): *TawamiBuf { var p = c; return p + offsetof(TawamiCoat, faces); }
+fn _tawami_coat_ids(c: *TawamiCoat): *TawamiBuf { var p = c; return p + offsetof(TawamiCoat, ids); }
+
+#inline
+fn _tawami_rims(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, rims); }
+#inline
+fn _tawami_rim_of(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, rim_of); }
+
+# How far what touches nothing keeps away from bodies: so little that none is ever near.
+#inline
+fn _tawami_bare(): f64 { return -1000000000000.0; }
+
+# How long an edge of a coat may be, in sides of a cube. The side of a cube is cut in two triangles, and what is
+# between them is 1.41 long.
+#inline
+fn _tawami_coat_edge(): f64 { return 1.5; }
+
+# Adds a triangle: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_face(c: *TawamiCoat, i, j, k): i64 {
+    var to: *i64 = _tawami_i64s(_tawami_buf_add(_tawami_coat_faces(c), 1, 24));
+    if (to == 0) { return 0; }
+    to[0] = i;
+    to[1] = j;
+    to[2] = k;
+    return 1;
+}
+
+# Adds a corner at p: its number, or -1 when memory is refused.
+fn _tawami_coat_corner(c: *TawamiCoat, p: *f64): i64 {
+    var b: *TawamiBuf = _tawami_coat_places(c);
+    var to: *f64 = _tawami_f64s(_tawami_buf_add(b, 1, 24));
+    if (to == 0) { return -1; }
+    for (var k = 0; k < 3; k = k + 1) { to[k] = p[k]; }
+    return b.len - 1;
+}
+
+# 1 when every cube that has something in it is full.
+fn _tawami_all_full(l: *TawamiLaying): i64 {
+    for (var i = 0; i < l.nx * l.ny * l.nz; i = i + 1) {
+        var c: *f64 = l.cells + _TAWAMI_CELL * i;
+        if (c[0] != 0.0 && c[0] != 8.0) { return 0; }
+    }
+    return 1;
+}
+
+# Adds the sides of a lattice's cubes that have no other cube behind them, two triangles for each, cut one way in one
+# and the other way in the next. Their corners are numbers of points. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_sides(c: *TawamiCoat, l: *TawamiLaying): i64 {
+    var many: i64[3];
+    many[0] = l.nx;
+    many[1] = l.ny;
+    many[2] = l.nz;
+    for (var i = 0; i < l.nx * l.ny * l.nz; i = i + 1) {
+        if (l.cube[i] < 0) { continue; }
+        var at: i64[3];
+        at[0] = i / (l.ny * l.nz);
+        at[1] = i / l.nz % l.ny;
+        at[2] = i % l.nz;
+        for (var side = 0; side < 6; side = side + 1) {
+            var k = side / 2;                        # along which axis, and at which end
+            var up = side % 2;
+            var next: i64[3];
+            for (var j = 0; j < 3; j = j + 1) { next[j] = at[j]; }
+            next[k] = at[k] + 2 * up - 1;
+            if (next[k] >= 0 && next[k] < many[k]) {
+                if (l.cube[(next[0] * l.ny + next[1]) * l.nz + next[2]] >= 0) { continue; }
+            }
+            # Its corners, as they lie from outside.
+            var u = (k + 1) % 3;
+            var v = (k + 2) % 3;
+            var ids: i64[4];
+            for (var j = 0; j < 4; j = j + 1) {
+                var there = j;
+                if (up == 0) { there = 3 - j; }
+                var bits = up << k;
+                if (there == 1 || there == 2) { bits = bits | (1 << u); }
+                if (there >= 2) { bits = bits | (1 << v); }
+                ids[j] = l.number[_tawami_knot(l, at[0], at[1], at[2], bits)];
+            }
+            var turn = (at[u] + at[v] + up) % 2;
+            if (_tawami_coat_face(c, ids[turn], ids[1 + turn], ids[(2 + turn) % 4]) == 0) { return 0; }
+            if (_tawami_coat_face(c, ids[turn], ids[(2 + turn) % 4], ids[(3 + turn) % 4]) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# How long the edge between two corners is, squared: the same bits either way round.
+fn _tawami_coat_long(places: *f64, a, b): f64 {
+    if (a > b) { return _tawami_coat_long(places, b, a); }
+    var x: f64 = places[3 * b] - places[3 * a];
+    var y: f64 = places[3 * b + 1] - places[3 * a + 1];
+    var z: f64 = places[3 * b + 2] - places[3 * a + 2];
+    return x * x + y * y + z * z;
+}
+
+# Which edge of a triangle is its longest: 0 for that from its first corner to the second, and so on. Of two that are
+# as long, all triangles take the same one.
+fn _tawami_coat_longest(places: *f64, f: *i64): i64 {
+    var best = 0;
+    for (var k = 1; k < 3; k = k + 1) {
+        var a = f[k];
+        var b = f[(k + 1) % 3];
+        var c = f[best];
+        var d = f[(best + 1) % 3];
+        var one: f64 = _tawami_coat_long(places, a, b);
+        var two: f64 = _tawami_coat_long(places, c, d);
+        var later = a + b > c + d || (a + b == c + d && a * b > c * d);
+        if (one > two || (one == two && later == 1)) { best = k; }
+    }
+    return best;
+}
+
+# Where the edge a-b stands in a table of `size` places, or where there is room for it. from, to: its two ends in it.
+fn _tawami_coat_seat(from: *i64, to: *i64, size, a, b): i64 {
+    if (a > b) { return _tawami_coat_seat(from, to, size, b, a); }
+    var at = _tawami_place_of(a, b, 0, size);
+    while (from[at] >= 0 && (from[at] != a || to[at] != b)) { at = (at + 1) & (size - 1); }
+    from[at] = a;
+    to[at] = b;
+    return at;
+}
+
+# Cuts edges that are longer than `most`, squared, in halves, each time those that are the longest of all triangles at
+# them. The longest one of all is always one of these, so in the end none is left, and what two triangles share is cut
+# in both. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_cut(c: *TawamiCoat, most: f64): i64 {
+    var faces: *TawamiBuf = _tawami_coat_faces(c);
+    var places: *TawamiBuf = _tawami_coat_places(c);
+    while (1 == 1) {
+        var size = 16;
+        while (size < 6 * faces.len) { size = 2 * size; }
+        # For each edge its ends, how many triangles have it, less those for which it is the longest, and its middle.
+        var desk: *i64 = _tawami_i64s(fl_alloc(8 * (4 * size + faces.len)));
+        if (desk == 0) { return 0; }
+        var from: *i64 = desk;
+        var to: *i64 = desk + size;
+        var need: *i64 = desk + 2 * size;
+        var middle: *i64 = desk + 3 * size;
+        var cut: *i64 = desk + 4 * size;             # for each triangle its longest edge, or -1 when it isn't too long
+        for (var i = 0; i < size; i = i + 1) {
+            from[i] = -1;
+            need[i] = 0;
+            middle[i] = -1;
+        }
+        var long = 0;
+        for (var i = 0; i < faces.len; i = i + 1) {
+            var f: *i64 = _tawami_i64s(faces.ptr) + 3 * i;
+            var p: *f64 = _tawami_f64s(places.ptr);
+            var best = _tawami_coat_longest(p, f);
+            cut[i] = -1;
+            if (_tawami_coat_long(p, f[best], f[(best + 1) % 3]) <= most) { continue; }
+            cut[i] = best;
+            long = long + 1;
+            for (var k = 0; k < 3; k = k + 1) {
+                var at = _tawami_coat_seat(from, to, size, f[k], f[(k + 1) % 3]);
+                need[at] = need[at] + (k != best);
+            }
+        }
+        var fine = 1;
+        var many = faces.len;
+        for (var i = 0; i < many && long > 0 && fine == 1; i = i + 1) {
+            if (cut[i] < 0) { continue; }
+            var f: *i64 = _tawami_i64s(faces.ptr) + 3 * i;
+            var a = f[cut[i]];
+            var b = f[(cut[i] + 1) % 3];
+            var o = f[(cut[i] + 2) % 3];
+            var at = _tawami_coat_seat(from, to, size, a, b);
+            if (need[at] > 0) { continue; }          # another triangle has a longer one, which comes first
+            if (middle[at] < 0) {
+                var p: *f64 = _tawami_f64s(places.ptr);
+                var m: f64[3];
+                for (var k = 0; k < 3; k = k + 1) { m[k] = 0.5 * (p[3 * from[at] + k] + p[3 * to[at] + k]); }
+                middle[at] = _tawami_coat_corner(c, &m);
+                if (middle[at] < 0) { fine = 0; }
+            }
+            if (fine == 1) { fine = _tawami_coat_face(c, middle[at], b, o); }
+            f = _tawami_i64s(faces.ptr) + 3 * i;     # the list may have moved
+            f[0] = a;
+            f[1] = middle[at];
+            f[2] = o;
+        }
+        fl_free(desk);
+        if (fine == 0) { return 0; }
+        if (long == 0) { return 1; }
+    }
+    return 1;
+}
+
+# Takes over the surface of a shape, corners at the same place as one, without triangles that have shrunk to a line. 1,
+# or 0 when memory is refused.
+#must_use
+fn _tawami_coat_shape(c: *TawamiCoat, s: *TawamiShape): i64 {
+    var size = 16;
+    while (size < 2 * s.corners) { size = 2 * size; }
+    var same: *i64 = _tawami_i64s(fl_alloc(8 * (size + s.corners)));
+    if (same == 0) { return 0; }
+    var table: *i64 = same + s.corners;
+    for (var i = 0; i < size; i = i + 1) { table[i] = -1; }
+    _tawami_weld(s, same, table, size);
+    var fine = 1;
+    for (var i = 0; i < s.corners && fine == 1; i = i + 1) {
+        fine = _tawami_coat_corner(c, s.places + 3 * i) >= 0;
+    }
+    for (var i = 0; i < s.triangles && fine == 1; i = i + 1) {
+        var x = same[s.faces[3 * i]];
+        var y = same[s.faces[3 * i + 1]];
+        var z = same[s.faces[3 * i + 2]];
+        if (x == y || y == z || z == x) { continue; }
+        fine = _tawami_coat_face(c, x, y, z);
+    }
+    fl_free(same);
+    return fine;
+}
+
+# Makes points of the corners that the triangles have, and puts their numbers in place of the corners'. 1, or 0 when
+# memory is refused.
+#must_use
+fn _tawami_coat_points(w: *TawamiWorld, c: *TawamiCoat, l: *TawamiLaying, solid): i64 {
+    var places: *TawamiBuf = _tawami_coat_places(c);
+    var faces: *TawamiBuf = _tawami_coat_faces(c);
+    var ids: *TawamiBuf = _tawami_coat_ids(c);
+    if (_tawami_buf_add(ids, places.len, 8) == 0) { return 0; }
+    var id: *i64 = _tawami_i64s(ids.ptr);
+    for (var i = 0; i < ids.len; i = i + 1) { id[i] = -1; }
+    var f: *i64 = _tawami_i64s(faces.ptr);
+    for (var i = 0; i < 3 * faces.len; i = i + 1) {
+        if (id[f[i]] < 0) {
+            id[f[i]] = _tawami_ride_at(w, l, _tawami_f64s(places.ptr) + 3 * f[i], solid);
+            if (id[f[i]] < 0) { return 0; }
+        }
+        f[i] = id[f[i]];
+    }
+    return 1;
+}
+
+# Adds the threads and faces of a coat whose corners are points: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_sew(w: *TawamiWorld, c: *TawamiCoat): i64 {
+    var faces: *TawamiBuf = _tawami_coat_faces(c);
+    var size = 16;
+    while (size < 6 * faces.len) { size = 2 * size; }
+    var from: *i64 = _tawami_i64s(fl_alloc(24 * size));
+    if (from == 0) { return 0; }
+    var to: *i64 = from + size;
+    var seen: *i64 = to + size;
+    for (var i = 0; i < size; i = i + 1) {
+        from[i] = -1;
+        seen[i] = 0;
+    }
+    var fine = _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + 4 * faces.len, sizeof(TawamiPatch));
+    var f: *i64 = _tawami_i64s(faces.ptr);
+    for (var i = 0; i < faces.len && fine == 1; i = i + 1) {
+        if (f[0] != f[1] && f[1] != f[2] && f[2] != f[0]) {
+            for (var k = 0; k < 3; k = k + 1) {
+                var a = f[k];
+                var b = f[(k + 1) % 3];
+                var at = _tawami_coat_seat(from, to, size, a, b);
+                if (seen[at] == 0 && _tawami_patch(w, a, b, -1) < 0) { fine = 0; }
+                seen[at] = 1;
+                var q: *TawamiFour = _tawami_row(_tawami_was(w), a);
+                q.w = 0.0;                           # it can touch
+            }
+            if (_tawami_patch(w, f[0], f[1], f[2]) < 0) { fine = 0; }
+        }
+        f = f + 3;
+    }
+    fl_free(from);
+    return fine;
+}
+
+# Notes for each corner of a coat, whose threads begin with patch `patch`, which others a side joins it to. 1, or 0
+# when memory is refused.
+#must_use
+fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
+    var rims: *TawamiBuf = _tawami_rims(w);
+    var of: *TawamiBuf = _tawami_rim_of(w);
+    var points = tawami_points(w);
+    if (rims.len == 0 && _tawami_buf_add(rims, 1, 8) == 0) { return 0; }     # so that no list begins at 0
+    if (_tawami_buf_add(of, points - of.len, 8) == 0) { return 0; }
+    var at: *i64 = _tawami_i64s(of.ptr);
+    var b: *TawamiBuf = _tawami_patches(w);
+    # First how many each has, then where its list begins, and then who is in it.
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var list: *i64 = _tawami_i64s(rims.ptr);
+        for (var i = patch; i < b.len; i = i + 1) {
+            var e: *TawamiPatch = _tawami_as_patches(b.ptr) + i;
+            if (e.c >= 0) { continue; }
+            var ids: i64[3];
+            ids[0] = e.a;
+            ids[1] = e.b;
+            ids[2] = e.a;
+            for (var k = 0; k < 2; k = k + 1) {
+                if (turn == 0) {
+                    at[ids[k]] = at[ids[k]] + 1;
+                } else {
+                    var from = at[ids[k]];
+                    list[from] = list[from] + 1;
+                    list[from + list[from]] = ids[k + 1];
+                }
+            }
+        }
+        for (var i = 0; i < points && turn == 0; i = i + 1) {
+            var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), i);
+            var solids: *TawamiBuf = _tawami_solids(w);
+            if (woven.w != -f64_from(solids.len) || at[i] == 0) { continue; }
+            var many = at[i];
+            at[i] = rims.len;
+            if (_tawami_buf_add(rims, many + 1, 8) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# Lets all of a solid that can touch keep `far` metres away from what it touches, from 0, as it is made, to 1000: from
+# a body that far, and from another part twice that. An error code.
+fn tawami_solid_thick(w: *TawamiWorld, solid, far: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var s: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (s == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
+    tawami_thick(w, s.first, s.points, far);
+    return tawami_thick(w, s.corner, s.corners, far);
+}
+
+# Gives the solid `n`, whose lattice has just been laid, its coat. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_coat_on(w: *TawamiWorld, n: *TawamiSolid, l: *TawamiLaying, s: *TawamiShape, solid): i64 {
+    for (var i = n.first; i < n.first + n.points; i = i + 1) {
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), i);
+        q.w = _tawami_bare();
+    }
+    n.patch = tawami_patches(w);
+    n.corner = tawami_points(w);
+    var c: TawamiCoat;
+    memset(&c, 0, sizeof(TawamiCoat));
+    var fine = 1;
+    if (_tawami_all_full(l) == 1) {
+        fine = _tawami_coat_sides(&c, l);
+    } else {
+        var side: f64 = _tawami_coat_edge() * _tawami_more(l.long, _tawami_more(l.high, l.deep));
+        fine = _tawami_coat_shape(&c, s);
+        if (fine == 1) { fine = _tawami_coat_cut(&c, side * side); }
+        if (fine == 1) { fine = _tawami_coat_points(w, &c, l, solid); }
+    }
+    if (fine == 1) { fine = _tawami_coat_sew(w, &c); }
+    if (fine == 1) { fine = _tawami_coat_rims(w, n.patch); }
+    _tawami_buf_drop(_tawami_coat_places(&c));
+    _tawami_buf_drop(_tawami_coat_faces(&c));
+    _tawami_buf_drop(_tawami_coat_ids(&c));
+    n.corners = tawami_points(w) - n.corner;
+    n.patches = tawami_patches(w) - n.patch;
+    return fine;
+}

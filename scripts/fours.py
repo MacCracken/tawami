@@ -1407,11 +1407,16 @@ def stirred_all():
     return k.finish()
 
 
+def touches(k):
+    """Which of four points can touch something: what keeps less than nothing away from bodies can't (src/coat.cyr)."""
+    return k.turn(*[k.row(i, 'was') for i in range(4)])[3] >= k.zero
+
+
 def furthest_of(name, about, numbers, others, way):
-    """The largest square of a way."""
-    k = Rows(name, about, ('most',) + numbers, others)
+    """The largest square of a way, of those points that can touch something."""
+    k = Rows(name, about + ' At the end 0, and behind the others the row of `was`.', ('most',) + numbers + ('zero',), others + ('was',))
     x = k.turn(*[way(k, i) for i in range(4)], want=3)
-    k.store(k.most.at, k.more(k.load(k.most.at), k.dot(x, x)))
+    k.store(k.most.at, k.more(k.load(k.most.at), k.dot(x, x) & touches(k)))
     return k.finish()
 
 
@@ -1428,14 +1433,15 @@ def surprise(): return furthest_of('_tawami_surprise_fours', '_tawami_surprise. 
 
 
 def come():
-    k = Rows('_tawami_come_fours', '_tawami_come. desk: how far they have come at most, and in this small step; -0; then `to` and the rows of `marks`, `was` and `load`.',
-             ('most', 'step', 'sign'), ('marks', 'was', 'loads'))
+    k = Rows('_tawami_come_fours', '_tawami_come. desk: how far they have come at most, and in this small step; -0 and 0; then `to` and the rows of `marks`, `was` and `load`.',
+             ('most', 'step', 'sign', 'zero'), ('marks', 'was', 'loads'))
     def way(other):
         x = [k.without(a, k.sign) for a in k.turn(*[k.row(i) - k.row(i, other) for i in range(4)], want=3)]
         return x[0] + x[1] + x[2]
-    k.store(k.most.at, k.more(k.load(k.most.at), way('marks')))
+    can = touches(k)
+    k.store(k.most.at, k.more(k.load(k.most.at), way('marks') & can))
     step = way('was')
-    k.store(k.number('step').at, k.more(k.load(k.number('step').at), step))
+    k.store(k.number('step').at, k.more(k.load(k.number('step').at), step & can))
     r = k.at['loads']
     k.node(f'vmovlpd [rsi+{r}], x{{1}}', [step])
     k.node(f'vmovhpd [rsi+{r}+32], x{{1}}', [step])
@@ -2301,6 +2307,82 @@ _tawami_cube_hold_ones, four cubes at a time{', which learn as well' if learns e
     return k.finish()
 
 
+# Where a rider has what (src/ride.cyr), in bytes.
+RIDER = {'point': 0, 'ids': 32, 'parts': 96, 'size': 160}
+
+
+def carry():
+    k = Rows('_tawami_carry_fours', """
+_tawami_carry for riders, which come one after the other from `from` on. desk: 0; then `to`, and the row that they are carried in.""",
+             ('zero',), ('row',), step=4 * RIDER['size'])
+    def row_at(i, field):
+        k.raw(f'mov rax, [rsi+{RIDER["size"] * i + field}]')
+        k.raw('shl rax, 5')
+        return f'[{k.at["row"]}+rax]'
+    sums = [k.zero] * 4
+    for j in range(8):                         # what a rider doesn't have, has a part of 0
+        for i in range(4):
+            p = k.load(row_at(i, RIDER['ids'] + 8 * j))
+            sums[i] = sums[i] + k.broadcast(f'[rsi+{RIDER["size"] * i + RIDER["parts"] + 8 * j}]') * p
+    for i in range(4):
+        at = row_at(i, RIDER['point'])
+        k.store(at, k.with_last(sums[i], k.load(at)))
+    return k.finish()
+
+
+def ride_turn():
+    k = Loop('_tawami_ride_turn_fours', """
+_tawami_ride_turn_ones, one contact after the other, each with x, y and z side by side. desk: 0, -0, one over h², 1, and how far one
+has moved at most; then `to`.""", ('from', 'places', 'was', 'desk'), ('zero', 'sign', 'hh', 'one', 'moved'), (), 32)
+    lane = lambda v, how: k.node(f'vpermpd {{0}}, {{1}}, {how}', [v], True)
+    def sum3(m): return lane(m + lane(m, 85) + lane(m, 170), 0)
+    k.raw('mov r8, [rsi]')
+    k.raw('mov r9, [rsi+8]')
+    k.raw('mov r10, [rsi+16]')
+    k.raw('mov r11, [r8]')
+    k.raw('shl r11, 5')
+    w = k.broadcast('[rdi+r11+24]')
+    k.node('vmovmskpd eax, {1}', [w > k.zero])
+    k.raw('test eax, eax')
+    k.raw('jz 8f')
+    def carrier(j):
+        k.raw(f'mov rax, [r8+{RIDER["ids"] + 8 * j}]')
+        k.raw('shl rax, 5')
+        return '[rdi+rax]'
+    part = lambda j: k.broadcast(f'[r8+{RIDER["parts"] + 8 * j}]')
+    p = k.zero
+    for j in range(8):
+        row = k.load(carrier(j))
+        p = p + part(j) * row
+    q, n = k.load('[rcx+r11]'), k.load('[r10]')
+    old = k.load('[r9+24]')
+    f = k.with_last(old, k.zero)
+    gap = lane(n, 255) - lane(q, 255)
+    least = k.negative(k.more(gap, k.zero))
+    d = p - q
+    into, held = sum3(d * n), sum3(f * n)
+    stiff = k.hh / w
+    push = held + stiff * (least - into)
+    presses = push > k.zero
+    k.node('vmovmskpd eax, {1}', [presses | k.differs(f, k.zero)])
+    k.raw('test eax, eax')
+    k.raw('jz 8f')
+    side = f - held * n - stiff * (d - into * n)
+    most = k.broadcast('[rsi+24]') * push
+    pull = sum3(side * side)
+    side = side * k.pick(pull > most * most, most / k.sqrt(pull), k.one)
+    new = (side + push * n) & presses
+    way = (new - f) / stiff
+    k.store('[r9+24]', k.with_last(new, old))
+    k.store(k.moved.at, k.more(k.load(k.moved.at), sum3(k.without(way, k.sign))))
+    much = k.one / w
+    for j in range(8):
+        at = carrier(j)
+        row = k.load(at)
+        k.store(at, k.with_last(row + much * part(j) * lane(row, 255) * way, row))
+    return k.finish()
+
+
 def cube_remember():
     k = Cubes('_tawami_cube_remember_fours', """
 _tawami_cube_remember_ones, four cubes at a time. desk: as that of _tawami_cube_hold_fours, but with h in place of h².""")
@@ -2344,7 +2426,7 @@ HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine c
 """
 
 
-SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember)
+SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carry, ride_turn)
 
 MORE = """# more.cyr — the kernels of soft solids: four cubes at a time, as machine code for processors with AVX2 (ADR 0026).
 #
