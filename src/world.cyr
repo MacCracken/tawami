@@ -90,6 +90,9 @@ struct TawamiWorld {
     # src/bent.cyr: what can stay bent, and what the meshes of each sheet have in common.
     creases: TawamiBuf; meshes: TawamiBuf; plates: TawamiBuf;
     dents: TawamiBuf;                                # src/dent.cyr: the forms of cubes that can stay deformed
+    # src/tear.cyr. rips: the cloths that can tear; lates: the rules that have come since the plan was made, as the plan
+    # lists them: springs, late_springs of them, and then bends.
+    rips: TawamiBuf; lates: TawamiBuf; late_springs;
     leads: TawamiBuf;                                # who is led in the next frame, and where to (tawami_lead)
     fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
@@ -288,6 +291,8 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_plates(w));
     _tawami_buf_drop(_tawami_leads(w));
     _tawami_buf_drop(_tawami_dents(w));
+    _tawami_rips_drop(w);
+    _tawami_buf_drop(_tawami_lates(w));
     _tawami_buf_drop(_tawami_cloths(w));
     _tawami_buf_drop(_tawami_solids(w));
     _tawami_buf_drop(_tawami_cubes(w));

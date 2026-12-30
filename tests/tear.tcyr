@@ -1,0 +1,281 @@
+# Tests for src/tear.cyr: what a cut leaves of the rules, who may tear, and the strengths. The laws of tearing are in
+# tests/tear-test.tcyr.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+
+# A cloth of m by n meshes of `l` metres, flat on x and y, which can tear.
+fn torn_cloth(w: *TawamiWorld, m, n, l: f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = l * f64_from(m * (k == 0));
+        c[k] = l * f64_from(n * (k == 1));
+    }
+    var f: TawamiFabric;
+    f.mass = 0.2;
+    f.along = 5000.0;
+    f.across = 3000.0;
+    f.shear = 40.0;
+    f.bend_along = 0.00002;
+    f.bend_across = 0.00001;
+    var id = tawami_cloth(w, &a, &b, &c, m, n, &f);
+    var s: TawamiStrength;
+    strength(&s);
+    tawami_tears(w, id, &s);
+    return id;
+}
+
+# Such as a cotton has.
+fn strength(s: *TawamiStrength) {
+    s.along = 15000.0;
+    s.across = 10000.0;
+    s.longer_along = 0.2;
+    s.longer_across = 0.25;
+    s.tear_along = 20.0;
+    s.tear_across = 15.0;
+    return 0;
+}
+
+# The sums of everything that a cut may not change: the mass, how stiff all threads and all diagonals are together, how
+# many faces there are, and how much twist is resisted. And how stiff all bends are together, which may only fall.
+fn all_of(w: *TawamiWorld, out: *f64) {
+    for (var k = 0; k < 5; k = k + 1) { out[k] = 0.0; }
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        out[0] = out[0] + v.w;
+    }
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        out[1] = out[1] + 1.0 / s.soft;
+    }
+    for (var i = 0; i < tawami_twists(w); i = i + 1) {
+        var s: *TawamiTwist = _tawami_twist_at(w, i);
+        out[2] = out[2] + 1.0 / s.soft;
+    }
+    var b: *TawamiBuf = _tawami_patches(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var e: *TawamiPatch = _tawami_as_patches(b.ptr) + i;
+        out[3] = out[3] + f64_from(e.c >= 0);
+    }
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var s: *TawamiBend = _tawami_bend_at(w, i);
+        out[4] = out[4] + 1.0 / s.soft;
+    }
+    return 0;
+}
+
+# How stiff the spring from a to b is, or 0.0.
+fn spring_of(w: *TawamiWorld, a, b): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        if ((s.a == a && s.b == b) || (s.a == b && s.b == a)) { sum = sum + 1.0 / s.soft; }
+    }
+    return sum;
+}
+
+# The stiffness of all bends along a, b, c.
+fn bend_of(w: *TawamiWorld, a, b, c): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < tawami_bends(w); i = i + 1) {
+        var s: *TawamiBend = _tawami_bend_at(w, i);
+        if (s.a == a && s.b == b && s.c == c) { sum = sum + 1.0 / s.soft; }
+    }
+    return sum;
+}
+
+# How many patches have these points, c = -1 for a thread.
+fn patches_of(w: *TawamiWorld, a, b, c): i64 {
+    var many = 0;
+    var buf: *TawamiBuf = _tawami_patches(w);
+    for (var i = 0; i < buf.len; i = i + 1) {
+        var e: *TawamiPatch = _tawami_as_patches(buf.ptr) + i;
+        many = many + (e.a == a && e.b == b && e.c == c);
+    }
+    return many;
+}
+
+# How far a cut cloth is from what its meshes say it should be: each mesh adds half of each of its four sides, its
+# diagonals, and half of each bend that it shares with the mesh beyond a side. Worked out from tawami_mesh alone. The
+# largest difference in stiffness, as a part.
+fn by_meshes(w: *TawamiWorld, c, m, n, l: f64): f64 {
+    var worst: f64 = 0.0;
+    var along: f64[2];
+    var f: TawamiFabric;
+    f.along = 5000.0;
+    f.across = 3000.0;
+    f.shear = 40.0;
+    _tawami_threads(&f, 1.0, &along, &along + 8);
+    var at: i64[4];
+    var to: i64[4];
+    for (var j = 0; j < n; j = j + 1) {
+        for (var i = 0; i < m; i = i + 1) {
+            assert_quiet(tawami_mesh(w, c, i, j, &at));
+            # A side is as stiff as the meshes that have both of its ends say.
+            for (var k = 0; k < 4; k = k + 1) {
+                var a = at[(k == 1) * 2 + (k == 3)];
+                var b = at[1 + (k == 1) * 2 + (k == 2) + 2 * (k == 3)];
+                var x = i + (k == 3) - (k == 2);
+                var y = j + (k == 1) - (k == 0);
+                var both = 1;
+                if (tawami_mesh(w, c, x, y, &to) == 1) {
+                    var p = to[(k == 0) * 2 + (k == 2)];
+                    var q = to[1 + (k == 0) * 2 + (k == 3) + 2 * (k == 2)];
+                    both = both + (p == a && q == b);
+                }
+                var must: f64 = 0.5 * f64_from(both) * along[k > 1];
+                worst = worse(worst, spring_of(w, a, b) / must - 1.0);
+                assert_quiet(patches_of(w, a, b, -1) == 1);
+            }
+            worst = worse(worst, spring_of(w, at[0], at[3]) / 40.0 - 1.0);
+            worst = worse(worst, spring_of(w, at[1], at[2]) / 40.0 - 1.0);
+            var odd = (i + j) % 2;
+            assert_quiet(patches_of(w, at[0], at[1], at[3 - odd]) == 1);
+            assert_quiet(patches_of(w, at[odd], at[3], at[2]) == 1);
+            assert_quiet(patches_of(w, at[odd], at[3 - odd], -1) == 1);
+            # Along the rows: this mesh and the next one, at their upper sides and at their lower ones.
+            for (var way = 0; way < 2; way = way + 1) {
+                if (tawami_mesh(w, c, i + 1 - way, j + way, &to) == 0) { continue; }
+                for (var side = 0; side < 2; side = side + 1) {
+                    var a = at[side * (2 - way)];
+                    var b = at[side * (2 - way) + 1 + way];
+                    var d = to[side * (2 - way) + 1 + way];
+                    if (to[side * (2 - way)] != b) { continue; }             # they don't hang together there
+                    # Do the two on the other side have the same three points?
+                    var both = 1;
+                    var u: i64[4];
+                    var v: i64[4];
+                    var x = i + way * (2 * side - 1);
+                    var y = j + (1 - way) * (2 * side - 1);
+                    if (tawami_mesh(w, c, x, y, &u) == 1 && tawami_mesh(w, c, x + 1 - way, y + way, &v) == 1) {
+                        var s = (1 - side) * (2 - way);
+                        both = both + (u[s] == a && u[s + 1 + way] == b && v[s] == b && v[s + 1 + way] == d);
+                    }
+                    # 4·B·(half the width of a mesh)/l³
+                    var stiff: f64 = 0.00002;
+                    if (way == 1) { stiff = 0.00001; }
+                    var must: f64 = 2.0 * stiff * f64_from(both) / (l * l);
+                    worst = worse(worst, bend_of(w, a, b, d) / must - 1.0);
+                }
+            }
+        }
+    }
+    return worst;
+}
+
+var quiet = 0;
+# Counts what is wrong, without a line for each.
+fn assert_quiet(fine) { if (fine == 0) { quiet = quiet + 1; } return 0; }
+
+# Cloths that are cut at random places again and again are what their meshes say.
+fn test_cuts() {
+    test_group("a cloth in pieces");
+    var worst: f64 = 0.0;
+    var apart: f64 = 0.0;
+    var split = 0;
+    for (var turn = 0; turn < 20; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var m = 1 + below(6);
+        var n = 1 + below(6);
+        var c = torn_cloth(&w, m, n, 0.02);
+        var then: f64[5];
+        var now: f64[5];
+        all_of(&w, &then);
+        for (var i = 0; i < 12; i = i + 1) {
+            var down = below(2);
+            var did = tawami_cut(&w, c, below(m + 1), below(n + 1), down);
+            assert_quiet(did >= 0);
+            split = split + did;
+            if (i % 4 != 3) { continue; }
+            worst = worse(worst, by_meshes(&w, c, m, n, 0.02));
+            all_of(&w, &now);
+            for (var k = 0; k < 4; k = k + 1) { apart = worse(apart, now[k] / then[k] - 1.0); }
+            assert_quiet(now[4] <= then[4] * (1.0 + 0.0000000000001));
+        }
+        assert_quiet(tawami_torn(&w, c) == tawami_points(&w) - (m + 1) * (n + 1));
+        assert_quiet(tawami_error(&w) == TAWAMI_ERR_NONE);
+        tawami_drop(&w);
+    }
+    told("points that became two", f64_from(split));
+    told("off from what the meshes say", worst);
+    told("off in the sums", apart);
+    assert(worst < 0.000000000001, "every rule is as stiff as its meshes say");
+    assert(apart < 0.000000000001, "and nothing has gone lost");
+    assert_eq(quiet, 0, "and all the rest is right");
+    assert(split > 80, "and there were many");
+    return 0;
+}
+
+# Who can tear, and what is refused.
+fn test_asked() {
+    test_group("who tears");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var c = torn_cloth(&w, 3, 2, 0.02);
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "a cloth can");
+    assert_eq(tawami_torn(&w, c), 0, "and is whole");
+    assert_eq(tawami_torn(&w, 77), 0, "as is what isn't there");
+    var ids: i64[4];
+    assert_eq(tawami_mesh(&w, c, 2, 1, &ids), 1, "it has six meshes");
+    assert(ids[0] == 6 && ids[1] == 7 && ids[2] == 10 && ids[3] == 11, "with these corners");
+    assert_eq(tawami_mesh(&w, c, 3, 1, &ids) + tawami_mesh(&w, c, 0, -1, &ids), 0, "no more");
+    assert_eq(tawami_mesh(&w, 1, 0, 0, &ids), 0, "and there is no other cloth");
+    assert_eq(tawami_cut(&w, c, 0, 0, 0) + tawami_cut(&w, c, 1, 0, 0), 0, "nothing hangs together at these places");
+    assert_eq(tawami_cut(&w, c, 1, 0, 1), 1, "and here it does");
+    assert_eq(tawami_cut(&w, c, 1, 0, 1), 0, "but no longer");
+    assert_eq(tawami_torn(&w, c), 1, "one point is two");
+    tawami_drop(&w);
+    for (var kind = 0; kind < 10; kind = kind + 1) {
+        var id = torn_cloth(&w, 3, 2, 0.02);
+        var s: TawamiStrength;
+        strength(&s);
+        var bad = TAWAMI_ERR_CLOTH;
+        if (kind == 0) { tawami_tears(&w, id, &s); }                         # it can already
+        if (kind == 1) { tawami_tears(&w, id + 1, &s); }
+        if (kind == 2) { tawami_cut(&w, id + 1, 0, 0, 0); }
+        if (kind == 3) {
+            tawami_cut(&w, id, 4, 0, 0);
+            bad = TAWAMI_ERR_COUNT;
+        }
+        if (kind > 3) {
+            var corner: f64[3];
+            var side: f64[3];
+            var down: f64[3];
+            for (var k = 0; k < 3; k = k + 1) {
+                corner[k] = 0.0;
+                side[k] = 0.1 * f64_from(k == 0);
+                down[k] = 0.1 * f64_from(k == 2);
+            }
+            var f: TawamiFabric;
+            tawami_fabric(TAWAMI_WOOL_162, &f);
+            id = tawami_cloth(&w, &corner, &side, &down, 5, 5, &f);
+            var its: *f64 = _tawami_f64s(&s);
+            its[kind - 4] = odd();
+            while (its[kind - 4] > 0.0 && f64_is_finite(its[kind - 4]) == 1) { its[kind - 4] = odd(); }
+            tawami_tears(&w, id, &s);
+            bad = TAWAMI_ERR_FABRIC;
+        }
+        assert_eq(tawami_error(&w), bad, "that can't be");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    test_asked();
+    test_cuts();
+    var bad = assert_summary();
+    if (bad > 255) { bad = 255; }
+    return bad;
+}
+
+var r = main();
+sys_exit_group(r);

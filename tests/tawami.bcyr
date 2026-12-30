@@ -380,11 +380,71 @@ fn clay() {
     return 0;
 }
 
+# A cloth of 1,024 points that can tear: hanging from two corners, which is not enough for that, and with a corner that
+# somebody pulls away with 5 m/s.
+fn tearing() {
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    for (var kind = 0; kind < 4; kind = kind + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            c[k] = 0.0;
+            a[k] = 0.62 * f64_from(k == 0);
+            b[k] = 0.62 * f64_from(k == 2);
+        }
+        var w: TawamiWorld;
+        var f: TawamiFabric;
+        tawami_init(&w);
+        tawami_fabric(TAWAMI_WOOL_162, &f);
+        var first = tawami_cloth(&w, &c, &a, &b, 31, 31, &f);
+        var s: TawamiStrength;
+        s.along = 8000.0;
+        s.across = 6000.0;
+        s.longer_along = 0.25;
+        s.longer_across = 0.3;
+        s.tear_along = 10.0;
+        s.tear_across = 8.0;
+        if (kind > 0) { tawami_tears(&w, first, &s); }
+        tawami_hold(&w, first);
+        tawami_hold(&w, first + 31);
+        if (kind == 0) { frames("tear/32x32_that_never_tears", &w, 30); }
+        if (kind == 1) { frames("tear/32x32_that_could", &w, 30); }
+        if (kind == 2) { frames_by_eight("tear/32x32_that_could_by_8_threads", &w, 30); }
+        if (kind == 3) {
+            tawami_cut(&w, first, 0, 4, 0);
+            var worst = 0;
+            var all = 0;
+            for (var t = 0; t < 40; t = t + 1) {
+                for (var j = 0; j < 3; j = j + 1) {
+                    if (t == 0) { tawami_hold(&w, first + 32 * j); }
+                    tawami_lead(&w, first + 32 * j, -0.0833 * f64_from(t), 0.3, 0.02 * f64_from(j));
+                }
+                var begin = clock_now_ns();
+                tawami_frame(&w);
+                var long = clock_now_ns() - begin;
+                all = all + long;
+                if (long > worst) { worst = long; }
+            }
+            print("  tear/a corner pulled away: points became two ", 47);
+            fmt_int(tawami_torn(&w, first));
+            print(", µs for a frame in the mean ", 30);
+            fmt_int(all / 40000);
+            print(", and at most ", 14);
+            fmt_int(worst / 1000);
+            println("");
+        }
+        if (tawami_error(&w) != TAWAMI_ERR_NONE) { println(tawami_error_text(tawami_error(&w))); }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
 # All of them.
 fn main(): i64 {
     alloc_init();
     sheets();
     clay();
+    tearing();
     var w: TawamiWorld;
     cloth(&w, 32);
     frames("frame/cloth_32x32", &w, 10);

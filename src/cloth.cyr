@@ -11,8 +11,9 @@
 struct TawamiFabric { mass: f64; along: f64; across: f64; shear: f64; bend_along: f64; bend_across: f64; }
 
 # What is remembered of a piece of fabric: its first point, its meshes along `side` and `down`, and how long these two
-# sides are while nothing pulls, in metres.
-struct TawamiCloth { first; m; n; long: f64; deep: f64; }
+# sides are while nothing pulls, in metres. springs, bends, twists, patches: the first of each that it has, and sheet: 1
+# when it is one.
+struct TawamiCloth { first; m; n; long: f64; deep: f64; springs; bends; twists; patches; sheet; }
 
 #inline
 fn _tawami_as_cloths(p): *TawamiCloth { return p; }
@@ -121,6 +122,9 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
     var slant: f64 = f64_sqrt(x * x + y * y);
     var brace: f64 = f.shear * slant * slant / (2.0 * x * y);
     var spring = tawami_springs(w);
+    var bend = tawami_bends(w);
+    var turn = tawami_twists(w);
+    var patch = tawami_patches(w);
     for (var j = 0; j <= n; j = j + 1) {
         for (var i = 0; i <= m; i = i + 1) {
             var p = first + j * row + i;
@@ -175,5 +179,10 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
     c.n = n;
     c.long = f64_sqrt(far);
     c.deep = f64_sqrt(deep);
+    c.springs = spring;
+    c.bends = bend;
+    c.twists = turn;
+    c.patches = patch;
+    c.sheet = s != 0;
     return first;
 }

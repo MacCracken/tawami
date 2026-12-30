@@ -262,6 +262,18 @@ fn kin(w: *TawamiWorld, ids: *i64, kind): i64 {
     return 1;
 }
 
+# 1 when the two parts that four points make had a place in common: they were joined then. kind as in passes.
+fn joined(from: *TawamiBuf, ids: *i64, kind): i64 {
+    for (var i = 0; i <= kind; i = i + 1) {
+        for (var j = kind + 1; j < 4; j = j + 1) {
+            var p: *f64 = _tawami_row(from, ids[i]);
+            var q: *f64 = _tawami_row(from, ids[j]);
+            if (p[0] == q[0] && p[1] == q[1] && p[2] == q[2]) { return 1; }
+        }
+    }
+    return 0;
+}
+
 # How many parts of the world have passed through each other on the way from `from`, a row of all points, to where
 # they are: threads through threads, and points through faces.
 fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
@@ -290,7 +302,9 @@ fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
                     ids[3] = f.b;
                     var r: *f64 = _tawami_row(to, f.b);
                     if (far_apart(p, q, q, _tawami_row(to, f.a), r, r, 2.0 * far) == 0) {
-                        if (passes(from, to, &ids, 1) == 1) { many = many + 1 - kin(w, &ids, 1); }
+                        if (passes(from, to, &ids, 1) == 1 && joined(from, &ids, 1) == 0) {
+                            many = many + 1 - kin(w, &ids, 1);
+                        }
                     }
                 }
                 f = f + 1;
@@ -304,7 +318,9 @@ fn passed(w: *TawamiWorld, from: *TawamiBuf): i64 {
                 ids[0] = j;
                 var o: *f64 = _tawami_row(to, j);
                 if (far_apart(p, q, _tawami_row(to, e.c), o, o, o, 2.0 * far) == 0) {
-                    if (passes(from, to, &ids, 0) == 1) { many = many + 1 - kin(w, &ids, 0); }
+                    if (passes(from, to, &ids, 0) == 1 && joined(from, &ids, 0) == 0) {
+                        many = many + 1 - kin(w, &ids, 0);
+                    }
                 }
             }
         }

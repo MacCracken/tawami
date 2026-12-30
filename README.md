@@ -46,7 +46,7 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice, the [eleventh](docs/examples/spring-back.cyr) bends four strips of metal and lets them go, and in the [twelfth](docs/examples/clay.cyr) lumps of jelly and clay fall from a metre.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice, the [eleventh](docs/examples/spring-back.cyr) bends four strips of metal and lets them go, in the [twelfth](docs/examples/clay.cyr) lumps of jelly and clay fall from a metre, and in the [thirteenth](docs/examples/canvas.cyr) a strip of canvas carries a weight until it tears.
 
 ## Fabrics
 
@@ -101,6 +101,19 @@ var sheet = tawami_sheet(&w, &corner, &side, &down, 30, 20, &s);
 ```
 
 Metal, paper and plastic spring back while they are bent a little, and stay bent when it was too much ([guide](docs/guides/sheets.md)). A strip of steel that is bent around a metre keeps 31 % of that, as the formula of the textbooks says ([ADR 0031](docs/adr/0031-a-sheet-remembers-its-bends.md)).
+
+## Tears
+
+```cyrius
+var strength: TawamiStrength;
+strength.along = 20000.0;                                       # N/m: how hard a strip is pulled when it breaks
+strength.longer_along = 0.15;                                   # and how much longer it is then
+strength.tear_along = 30.0;                                     # N, in the trouser test
+...                                                             # and the same across
+tawami_tears(&w, cloth, &strength);
+```
+
+Cloth parts along its threads where it is pulled too hard, and a tear goes on with less, as in your hands ([guide](docs/guides/tearing.md)). A strip of canvas of 40 cm carries 800 kg when it is whole, and 90 with a cut of 4 cm ([ADR 0033](docs/adr/0033-a-tear-goes-by-energy.md)). `tawami_cut` is a pair of scissors.
 
 ## Sleep
 

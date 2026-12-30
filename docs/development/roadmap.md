@@ -83,7 +83,7 @@ source.
 *Done when* a steel strip that is bent too far springs back as far as the formula says, and a cloth tears where it is pulled hardest.
 
 - [x] **5.1 What stays bent** (2026-12-29), at dravya's limits. `tawami_sheet`, for metal, paper and plastic ([ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)): a strip of steel springs back as far as the formula says. `tawami_solid_yields`, for clay, wax and soft metals ([ADR 0032](../adr/0032-a-cube-takes-on-a-form.md), [guide](../guides/soft-solids.md#what-keeps-a-dent)). Beyond the plan: no point of a lattice weighs next to nothing any more, which cured a rare blow-up of all solids.
-- [ ] **5.2 What parts**: cloth along its threads, then solids.
+- [ ] **5.2 What parts.** Cloth is done (2026-12-29): `tawami_tears`, along its threads, by strength where it is whole and by energy where it has torn ([ADR 0033](../adr/0033-a-tear-goes-by-energy.md), [guide](../guides/tearing.md)). Solids are next.
 - [ ] **Release 0.4.0**
 
 ## 0.5.0 — Grains and snow

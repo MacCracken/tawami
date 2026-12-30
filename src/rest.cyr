@@ -153,7 +153,9 @@ fn tawami_unrest(w: *TawamiWorld): f64 {
     var n = tawami_points(w);
     var rows: *TawamiBuf = _tawami_load(w);
     _tawami_nap_lift(w, 1);
+    var held = _tawami_ties_hold(w, 1);
     _tawami_add_up(w);
+    _tawami_ties_hold(w, held);
     for (var i = 0; i < n; i = i + 1) {
         var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
         var l: *TawamiFour = _tawami_row(rows, i);
@@ -187,5 +189,6 @@ fn tawami_energy(w: *TawamiWorld): f64 {
         }
     }
     e = e + _tawami_bend_energy(w) + _tawami_bent_energy(w) + _tawami_cube_energy(w);
+    _tawami_yarns_at_rest(w, &e);
     return e;
 }

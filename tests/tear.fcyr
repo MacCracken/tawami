@@ -1,0 +1,208 @@
+# tear.fcyr — random cloths that tear: jerked apart, thrown at bodies and at each other, blown at, and cut. Some fly
+# free, and must keep their motion and never win energy, however much of them parts. In all of them the rules have to
+# hang on the right points, and nothing may pass through anything.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/cross.cyr"
+
+# Three numbers.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# 10 to the power of a number between a and b.
+fn power(a: f64, b: f64): f64 {
+    var x: f64 = 0.5 * (a + b) + 0.5 * (b - a) * part();
+    var y: f64 = ganita_f64_exp_cr(2.302585092994046 * x);
+    return y;
+}
+
+# A cloth of random fabric in a random place, as weak as it likes, thrown, turning and jerked.
+fn random_rag(w: *TawamiWorld, x: f64, y: f64, z: f64): i64 {
+    var m = 2 + below(8);
+    var n = 2 + below(8);
+    var l: f64 = power(-2.0, -1.5);
+    var f: TawamiFabric;
+    f.mass = power(-1.3, 0.0);
+    f.along = power(2.7, 4.3);
+    f.across = power(2.7, 4.3);
+    f.shear = 5.0 + 45.0 * f64_abs(part());
+    f.bend_along = 0.000001 * f64_from(1 + below(100));
+    f.bend_across = 0.000001 * f64_from(1 + below(100));
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    set(&c, x, y, z);
+    var q: f64 = 3.0 * part();
+    set(&a, l * f64_from(m) * ganita_f64_cos_cr(q), l * f64_from(m) * ganita_f64_sin_cr(q), 0.0);
+    set(&b, 0.0, 0.0, l * f64_from(n));
+    var first = tawami_cloth(w, &c, &a, &b, m, n, &f);
+    if (first < 0) { return first; }
+    var s: TawamiStrength;
+    s.along = power(0.5, 3.5);
+    s.across = power(0.5, 3.5);
+    s.longer_along = power(-1.3, -0.3);
+    s.longer_across = power(-1.3, -0.3);
+    s.tear_along = power(-3.0, 0.5);
+    s.tear_across = power(-3.0, 0.5);
+    tawami_tears(w, first, &s);
+    tawami_thick(w, first, (m + 1) * (n + 1), 0.03 * l * (1.0 + f64_abs(part())));
+    var v: f64[3];
+    var o: f64[3];
+    set(&v, 2.0 * part(), 2.0 * part(), 2.0 * part());
+    set(&o, 12.0 * part(), 12.0 * part(), 12.0 * part());
+    var jolt: f64 = power(-1.0, 0.7);
+    for (var i = first; i < first + (m + 1) * (n + 1); i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        tawami_push(w, i, v[0] + o[1] * (p[2] - z) - o[2] * (p[1] - y) + jolt * part(),
+          v[1] + o[2] * (p[0] - x) - o[0] * (p[2] - z) + jolt * part(),
+          v[2] + o[0] * (p[1] - y) - o[1] * (p[0] - x) + jolt * part());
+    }
+    if (below(3) == 0) { tawami_hold(w, first + below((m + 1) * (n + 1))); }
+    for (var i = below(4); i > 0; i = i - 1) { tawami_cut(w, first, below(m + 1), below(n + 1), below(2)); }
+    return first;
+}
+
+# Motion and energy, four numbers.
+fn all_of(w: *TawamiWorld, out: *f64) {
+    for (var k = 0; k < 4; k = k + 1) { out[k] = 0.0; }
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        for (var k = 0; k < 3; k = k + 1) {
+            out[k] = out[k] + v[3] * v[k];
+            out[3] = out[3] + 0.5 * v[3] * v[k] * v[k];
+        }
+    }
+    return 0;
+}
+
+# Where everything was before the last small step: `then` had that for `many` points. Those that a tear has added since
+# were where the point was that lies in the same place of the same cloth.
+fn with_new_ones(w: *TawamiWorld, then: *TawamiBuf, many) {
+    var points = tawami_points(w);
+    if (_tawami_buf_room(then, points, 32) == 0) { broken("memory", 0); }
+    then.len = points;
+    for (var i = many; i < points; i = i + 1) {
+        var a: *f64 = _tawami_row(_tawami_woven_row(w), i);
+        for (var j = 0; j < i; j = j + 1) {
+            var b: *f64 = _tawami_row(_tawami_woven_row(w), j);
+            if (a[0] == b[0] && a[1] == b[1] && a[3] == b[3]) {
+                memcpy(_tawami_row(then, i), _tawami_row(then, j), 32);
+                break;
+            }
+        }
+    }
+    return 0;
+}
+
+# How many worlds had something that tore by itself, and how many points became two in all.
+var ripped = 0;
+var points_more = 0;
+
+# World `turn`, made anew from its number, by some threads and with or without kernels. judge: whether somebody looks.
+# The places of all points at the end, mixed into one number.
+fn world(turn, threads, fours, judge): i64 {
+    seed = 88172645463325252 + 7000003 * turn;
+    for (var i = 0; i < 8; i = i + 1) { next(); }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    w.fours = w.fours & fours;
+    tawami_threads(&w, threads);
+    tawami_rate(&w, 1000, 1);                        # so that somebody can look after each
+    var free = turn % 3 == 0;
+    if (free == 1) { tawami_gravity(&w, 0.0, 0.0, 0.0); }
+    var a: f64[3];
+    var b: f64[3];
+    if (free == 0) {
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &b, 0.5);
+        set(&a, 0.05, 0.06, 0.05);
+        tawami_ball(&w, &a, 0.06, 0.3);
+        set(&a, -0.1, 0.05, 0.0);
+        set(&b, -0.1, 0.09, 0.05);
+        tawami_disc(&w, &a, &b, 0.05, 0.2);
+        if (below(3) == 0) { random_air(&w, 1); }
+    }
+    var held = 0;
+    random_rag(&w, -0.05 + 0.05 * part(), 0.18, 0.05 * part());
+    if (turn % 3 == 2) {
+        random_rag(&w, 0.1 * part(), 0.42, 0.05 * part());
+        tawami_each_other(&w, 0.3);
+    }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken(tawami_error_text(tawami_error(&w)), turn); }
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(&w), i);
+        held = held + (p.w == 0.0);
+    }
+    if (below(4) == 0) { tawami_sleep(&w, 0.001); }
+    var begin = tawami_points(&w);
+    var before: f64[4];
+    var now: f64[4];
+    all_of(&w, &before);
+    var top: f64 = before[3];
+    var then: TawamiBuf;
+    _tawami_buf_init(&then);
+    for (var i = 0; i < 400; i = i + 1) {
+        var many = tawami_points(&w);
+        if (judge == 1) {
+            if (_tawami_buf_room(&then, many, 32) == 0) { broken("memory", turn); }
+            memcpy(then.ptr, _tawami_row(_tawami_place(&w), 0), 32 * many);
+            then.len = many;
+        }
+        tawami_frame(&w);
+        if (judge == 0) { continue; }
+        if (w.each == 1) {
+            with_new_ones(&w, &then, many);
+            if (passed(&w, &then) > 0) { broken("something passed through something", turn); }
+        }
+        if (free == 1) {
+            all_of(&w, &now);
+            if (!(now[3] <= top * 1.0000000001)) { broken("energy was won", turn); }
+        }
+    }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken(tawami_error_text(tawami_error(&w)), turn); }
+    if (judge == 1 && free == 1 && held == 0) {
+        var size: f64 = f64_sqrt(before[3]);
+        for (var k = 0; k < 3; k = k + 1) {
+            if (!(f64_abs(now[k] - before[k]) < 0.0000000001 * (f64_abs(before[k]) + size))) { broken("motion", turn); }
+        }
+    }
+    if (judge == 1) {
+        ripped = ripped + (tawami_points(&w) > begin);
+        points_more = points_more + tawami_points(&w) - begin;
+    }
+    var mix = 1469598103934665603;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: *i64 = _tawami_row(_tawami_place(&w), i);
+        for (var k = 0; k < 3; k = k + 1) { mix = (mix ^ p[k]) * 1099511628211; }
+    }
+    _tawami_buf_drop(&then);
+    tawami_drop(&w);
+    return mix;
+}
+
+# Every world three ways: looked at, by three threads, and without kernels.
+fn main(): i64 {
+    alloc_init();
+    for (var turn = 0; turn < 48; turn = turn + 1) {
+        var one = world(turn, 1, 1, 1);
+        if (world(turn, 3, 1, 0) != one) { broken("three threads", turn); }
+        if (world(turn, 1, 0, 0) != one) { broken("no kernels", turn); }
+    }
+    print("fuzz: 48 random worlds with cloth that tears, three ways each; it did in ", 73);
+    fmt_int(ripped);
+    print(", and points became two: ", 25);
+    fmt_int(points_more);
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

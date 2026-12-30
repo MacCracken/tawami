@@ -1205,6 +1205,18 @@ fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
     if (tawami_points(w) == 0) { return 0.0; }
     _tawami_wake_all(w);
+    # Threads that become stiff (src/tear.cyr) may turn out to be on the other side of that. Then once more.
+    _tawami_ties_hold(w, 1);
+    var left: f64 = _tawami_rest_solids_held(w);
+    for (var i = 0; i < 12 && w.error == TAWAMI_ERR_NONE && _tawami_yarns_at_rest(w, 0) > 0; i = i + 1) {
+        left = _tawami_rest_solids_held(w);
+    }
+    _tawami_ties_hold(w, 0);
+    return left;
+}
+
+# The same, with every thread as stiff as it is. -1.0 when the world has an error.
+fn _tawami_rest_solids_held(w: *TawamiWorld): f64 {
     var solids: *TawamiBuf = _tawami_solids(w);
     if (solids.len == 0) { return _tawami_rest_now(w); }
     var held = fl_alloc(tawami_points(w));           # which of their points were held before

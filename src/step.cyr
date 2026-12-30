@@ -393,8 +393,21 @@ fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
 
 # `count` small steps with a drag, and a rate of learning for each second. An error code.
 fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
-    if (tawami_points(w) == 0) { w.done = w.done + count; return TAWAMI_ERR_NONE; }
     if (_tawami_notes_ready(w) == 0 || _tawami_lay_out(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    while (count > 0) {
+        if (_tawami_lates_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        count = count - _tawami_steps_whole(w, count, drag, learn);
+        if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+        # Something has torn: there are more points now, and everything has to be counted anew.
+        if (count > 0 && w.nap > 0.0 && _tawami_nap_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    }
+    return TAWAMI_ERR_NONE;
+}
+
+# As many of `count` small steps as go by until something tears: how many. When the world has an error, that is why it
+# stopped.
+fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
+    if (tawami_points(w) == 0) { w.done = w.done + count; return count; }
     var h: f64 = w.small;
     w.keep = ganita_f64_exp_cr(-drag * h);
     w.teach = learn * h;
@@ -414,6 +427,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (leads.len > 0) { _tawami_lead_speed(w, count); }
     var dents: *TawamiBuf = _tawami_dents(w);
     var rides = riders.len > 0;
+    var rips: *TawamiBuf = _tawami_rips(w);
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -447,7 +461,10 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             return _tawami_fail(w, TAWAMI_ERR_MEMORY);
         }
         if (dents.len > 0) { _tawami_do(w, &_tawami_dents_flow_some, 0, 2 * w.strips - 1); }
-        if (w.knows == 1) { _tawami_for_rules(w, &_tawami_remember_some); }
+        if (w.knows == 1) {
+            _tawami_for_rules(w, &_tawami_remember_some);
+            _tawami_for_lates(w, &_tawami_remember_ones, &_tawami_bend_remember_ones);
+        }
         if (touch == 1) {
             _tawami_skin_remember(w);
             _tawami_for_two(w, &_tawami_touch_remember, &_tawami_remember_start, _TAWAMI_AHEAD_STARTED, w.each);
@@ -468,12 +485,17 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (touch == 1 && rides == 1) {
             if (_tawami_ride_touch_all(w, 0) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         }
+        if (rips.len > 0) { _tawami_tie_all(w, 0); }
         _tawami_for_rules(w, &_tawami_pull);
+        _tawami_for_lates(w, &_tawami_pull_ones, 0);
         if (pressing > 0) {                          # backwards, so the seams come first
+            _tawami_for_lates(w, &_tawami_pull_back_ones, 0);
             _tawami_for_groups(w, &_tawami_pull_back, 1);
             _tawami_for_groups(w, &_tawami_pull_back, 0);
         }
+        if (rips.len > 0) { _tawami_tie_all(w, 1); }
         _tawami_for_rules(w, &_tawami_bend_some);
+        _tawami_for_lates(w, 0, &_tawami_straighten_ones);
         _tawami_carry_all(w, _tawami_place(w));
         if (w.each == 1) {
             _tawami_part(w, 1);
@@ -504,10 +526,15 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (w.keep_cubes < 1.0 && solids.len > 0) {
             _tawami_do(w, &_tawami_calm_some, 0, _tawami_tasks(solids.len, 1));
         }
+        if (rips.len > 0) {
+            var torn = _tawami_tears_go(w);
+            if (torn < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+            if (torn > 0) { count = i + 1; }
+        }
     }
     w.done = w.done + count;
-    if (_tawami_all_there(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_LOST); }
-    return TAWAMI_ERR_NONE;
+    if (_tawami_all_there(w) == 0) { _tawami_fail(w, TAWAMI_ERR_LOST); }
+    return count;
 }
 
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.

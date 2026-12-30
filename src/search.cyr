@@ -192,7 +192,11 @@ fn _tawami_close_of(b: *TawamiBuf, kind, first, second): *TawamiClose {
 # that are s apart along it are 2·s/π apart, as on half a circle. So they are never asked for more than that, or a
 # cloth with small meshes would push itself apart. Two places of a solid come nearer when it is pressed, and its law
 # says how hard that is: they are never asked for more than a tenth of what is between them at rest.
-fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
+#
+# now: how far apart they are. Two parts of a cloth that lie in one place of it, and still are a pair, have been torn
+# from each other (src/tear.cyr). They are asked to stay as far apart as they are, and at least as thin things do, and
+# so they grow to their thickness while they go away from each other.
+fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose, now: f64): f64 {
     var keep: *f64 = _tawami_row(_tawami_was(w), 0);
     var one: f64 = keep[4 * r.a + 3];
     var two: f64 = _tawami_more(keep[4 * r.c + 3], keep[4 * r.d + 3]);
@@ -225,7 +229,12 @@ fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose): f64 {
         memcpy(&flat, r, sizeof(TawamiClose));
         flat.thick = thick;
         _tawami_look_at(&flat, row);
-        if (part * flat.dist < thick) { thick = part * flat.dist; }
+        if (part * flat.dist < thick) {
+            if (part > 0.5 && flat.dist < 0.000000001) {
+                return _tawami_less(_tawami_more(now, _tawami_thin()), thick);
+            }
+            thick = part * flat.dist;
+        }
     }
     return thick;
 }
@@ -743,7 +752,7 @@ fn _tawami_put_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
         }
         _tawami_pair_with(w, r, f.second);
         r.free = f.dist;                             # w.gone begins at 0 with each search
-        r.thick = _tawami_room_of(w, r);
+        r.thick = _tawami_room_of(w, r, f.dist);
         r.hue = -1;
         store64(slack, r.free - r.thick);
         slack = slack + 8;

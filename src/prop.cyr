@@ -239,7 +239,9 @@ fn _tawami_prop_gauge(w: *TawamiWorld, r: *TawamiProp, move): i64 {
     o.b = r.b;
     o.c = r.c;
     o.d = r.d;
-    o.thick = _tawami_room_of(w, &o);
+    var rips: *TawamiBuf = _tawami_rips(w);
+    if (rips.len > 0) { _tawami_look_at(&o, place); }        # how far they are apart now, for what is torn
+    o.thick = _tawami_room_of(w, &o, o.dist);
     _tawami_look_at(&o, place);
     var same: f64 = o.nx * r.nx + o.ny * r.ny + o.nz * r.nz;
     if (same < 0.0) {                                # which side the first one is on is what it was

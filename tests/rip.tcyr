@@ -1,0 +1,387 @@
+# Tests for the laws in src/tear.cyr: a cloth in the laboratory's tests, a slit against another calculation, and what
+# becomes of the pieces.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+
+# A cloth of m by n meshes of `l` metres on x and y, 5000 N/m stiff in both directions.
+fn piece(w: *TawamiWorld, m, n, l: f64, mass: f64, shear: f64, s: *TawamiStrength): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = l * f64_from(m * (k == 0));
+        c[k] = l * f64_from(n * (k == 1));
+    }
+    var f: TawamiFabric;
+    f.mass = mass;
+    f.along = 5000.0;
+    f.across = 5000.0;
+    f.shear = shear;
+    f.bend_along = 0.00001;
+    f.bend_across = 0.00001;
+    var id = tawami_cloth(w, &a, &b, &c, m, n, &f);
+    tawami_tears(w, id, s);
+    return id;
+}
+
+# The same strength in both directions.
+fn strong(s: *TawamiStrength, pull: f64, longer: f64, tear: f64) {
+    s.along = pull;
+    s.across = pull;
+    s.longer_along = longer;
+    s.longer_across = longer;
+    s.tear_along = tear;
+    s.tear_across = tear;
+    return 0;
+}
+
+# What the cloth does to the corner `corner` of mesh `mesh`, in direction k, in newtons.
+fn tug(w: *TawamiWorld, c, mesh, corner, k): f64 {
+    var t: TawamiTug;
+    _tawami_tug(w, _tawami_rip_of(w, c), mesh, corner, &t);
+    var f: *f64 = _tawami_f64s(&t);
+    return f[k];
+}
+
+# The trouser test: a strip whose cut runs along its length, and whose two legs are pulled apart. turned: 1 when the
+# legs are along the `side` of the cloth. The pull settles at the force that tears it, which is given for the threads
+# across the cut; the others would take three times that. weak = 1: the threads across the cut are eight times as strong
+# as the others. Then the tear turns, as it does in a laboratory, where such a test doesn't count.
+fn test_trousers(turned, weak) {
+    test_group("the trouser test");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 50);
+    tawami_drag(&w, 6.0);
+    var s: TawamiStrength;
+    strong(&s, 15000.0, 0.2, 20.0);
+    var other: f64 = 60.0;
+    if (weak == 1) { other = 2.5; }
+    if (turned == 1) { s.tear_along = other; } else { s.tear_across = other; }
+    var m = 6;
+    var n = 13;
+    var l: f64 = 0.02;
+    if (turned == 1) {
+        m = 13;
+        n = 6;
+    }
+    var c = piece(&w, m, n, l, 6.0, 100.0, &s);
+    for (var j = 0; j < 5; j = j + 1) {
+        if (turned == 1) { tawami_cut(&w, c, j, 3, 0); } else { tawami_cut(&w, c, 3, j, 1); }
+    }
+    var cut = tawami_torn(&w, c);
+    assert_eq(cut, 5, "a cut of five points");
+    var ids: i64[4];
+    var ends: i64[12];                               # two points for each mesh at the end of the legs
+    for (var i = 0; i < 6; i = i + 1) {
+        if (turned == 1) { tawami_mesh(&w, c, 0, i, &ids); } else { tawami_mesh(&w, c, i, 0, &ids); }
+        ends[2 * i] = ids[0];
+        ends[2 * i + 1] = ids[1 + turned];
+        tawami_hold(&w, ids[0]);
+        tawami_hold(&w, ids[1 + turned]);
+    }
+    # The legs' ends go in a quarter of a circle to above and below the end of the cut, and then on.
+    var long: f64 = 5.0 * l;
+    var far: f64 = 0.97 * long;
+    var most: f64 = 0.0;
+    var sum: f64 = 0.0;
+    var many = 0;
+    for (var t = 0; t < 150; t = t + 1) {
+        var q: f64 = 1.5707963267948966 * f64_from(t) / 60.0;
+        if (t > 60) {
+            q = 1.5707963267948966;
+            far = far + 0.002;
+        }
+        for (var i = 0; i < 12; i = i + 1) {
+            var up: f64 = 1.0;
+            if (i > 5) { up = -1.0; }
+            var x: f64 = l * f64_from(i / 2 + i % 2);
+            var y: f64 = long - far * ganita_f64_cos_cr(q);
+            var z: f64 = up * far * ganita_f64_sin_cr(q);
+            if (turned == 1) { tawami_lead(&w, ends[i], y, x, z); } else { tawami_lead(&w, ends[i], x, y, z); }
+        }
+        tawami_frame(&w);
+        if (t < 60) { continue; }
+        var pull: f64 = 0.0;
+        for (var i = 0; i < 6; i = i + 1) {
+            var mesh = i;
+            if (turned == 1) { mesh = i * m; }
+            var f: f64 = tug(&w, c, mesh, 0, 2) + tug(&w, c, mesh, 1 + turned, 2);
+            if (i < 3) { f = -f; }
+            pull = pull + 0.5 * f;
+        }
+        most = _tawami_more(most, pull);
+        # Once it has begun.
+        if (tawami_torn(&w, c) > cut + 1) {
+            sum = sum + pull;
+            many = many + 1;
+        }
+    }
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    # And straight on: every point that has parted lies on the line of the cut.
+    var off = 0;
+    for (var i = (m + 1) * (n + 1); i < tawami_points(&w); i = i + 1) {
+        var o: *f64 = _tawami_row(_tawami_woven_row(&w), i);
+        off = off + !(f64_abs(o[turned] - 3.0 * l) < 0.000001);
+    }
+    if (weak == 1) {
+        told("points that have parted to the side", f64_from(off));
+        assert(off >= 2, "it turns to the side");
+        tawami_drop(&w);
+        return 0;
+    }
+    assert_eq(off, 0, "straight on");
+    told("points that have parted", f64_from(tawami_torn(&w, c) - cut));
+    told("  the most it took, over 20 N", most / 20.0);
+    told("  and in the mean", sum / f64_from(many) / 20.0);
+    assert(tawami_torn(&w, c) - cut >= 4, "it tears on");
+    assert(f64_abs(most / 20.0 - 1.0) < 0.15, "at the force that was asked for");
+    assert(sum / f64_from(many) > 16.0, "and goes on taking most of it");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A sheet with a slit across its middle, pulled along by its two ends. When does it tear on? `must` is where the energy
+# that such a net gives away for each mesh is what tearing it takes, as another program has worked out from a full
+# system of equations (scripts/probes/slit.py), in N/m. The cloth is as heavy as a board of oak: lighter ones want more
+# small steps for this, or give way as if they were softer, and tear a tenth too early (note 021).
+fn test_slit(half, shear: f64, must: f64) {
+    test_group("a slit");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 50);
+    tawami_drag(&w, 20.0);
+    var s: TawamiStrength;
+    strong(&s, 15000.0, 100.0, 1.0);
+    var l: f64 = 0.01;
+    var c = piece(&w, 16, 16, l, 60.0, shear, &s);
+    for (var i = 8 - half; i <= 8 + half; i = i + 1) { tawami_cut(&w, c, i, 8, 0); }
+    var cut = tawami_torn(&w, c);
+    for (var i = 0; i <= 16; i = i + 1) {
+        tawami_hold(&w, i);
+        tawami_hold(&w, 272 + i);
+    }
+    var most: f64 = 0.0;
+    var t = 0;
+    while (t < 400 && tawami_torn(&w, c) == cut) {
+        t = t + 1;
+        var far: f64 = 0.08 * f64_from(t) * 0.0008;
+        for (var i = 0; i <= 16; i = i + 1) {
+            tawami_lead(&w, i, l * f64_from(i), -far, 0.0);
+            tawami_lead(&w, 272 + i, l * f64_from(i), 0.16 + far, 0.0);
+        }
+        tawami_frame(&w);
+        if (tawami_torn(&w, c) > cut) { break; }
+        var pull: f64 = 0.0;
+        for (var i = 0; i < 16; i = i + 1) {
+            for (var k = 0; k < 2; k = k + 1) {
+                pull = pull + 0.5 * tug(&w, c, i, k, 1) - 0.5 * tug(&w, c, 240 + i, 2 + k, 1);
+            }
+        }
+        most = pull / 0.16;
+    }
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    told("it tears at, N/m", most);
+    told("  over what the energy says", most / must);
+    assert(f64_abs(most / must - 1.0) < 0.07, "when the cloth gives away what that takes");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A strip that is pulled until it breaks: how hard, and how long it is then.
+fn test_strip() {
+    test_group("a strip");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 50);
+    tawami_drag(&w, 20.0);
+    var s: TawamiStrength;
+    strong(&s, 3000.0, 0.15, 5.0);
+    var l: f64 = 0.01;
+    var c = piece(&w, 4, 12, l, 800.0, 50.0, &s);
+    for (var i = 0; i <= 4; i = i + 1) {
+        tawami_hold(&w, i);
+        tawami_hold(&w, 60 + i);
+    }
+    var most: f64 = 0.0;
+    var long: f64 = 0.0;
+    for (var t = 1; t < 400 && tawami_torn(&w, c) == 0; t = t + 1) {
+        for (var i = 0; i <= 4; i = i + 1) {
+            tawami_lead(&w, i, l * f64_from(i), -0.00006 * f64_from(t), 0.0);
+            tawami_lead(&w, 60 + i, l * f64_from(i), 0.12 + 0.00006 * f64_from(t), 0.0);
+        }
+        tawami_frame(&w);
+        if (tawami_torn(&w, c) > 0) { break; }
+        var pull: f64 = 0.0;
+        for (var i = 0; i < 4; i = i + 1) {
+            for (var k = 0; k < 2; k = k + 1) { pull = pull - tug(&w, c, 44 + i, 2 + k, 1); }
+        }
+        most = pull / 0.04;
+        long = 0.00012 * f64_from(t) / 0.12;
+    }
+    told("it breaks at, N/m", most);
+    told("  when it is longer by", long);
+    assert(f64_abs(most / 3000.0 - 1.0) < 0.05, "as hard as it was said to");
+    assert(f64_abs(long / 0.15 - 1.0) < 0.05, "and as long");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A strip that hangs, so heavy that its upper half is beyond the knee: each link is as long as its law says for what
+# hangs below it.
+fn test_hung() {
+    test_group("a strip that hangs");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var s: TawamiStrength;
+    strong(&s, 5000.0, 0.2, 5.0);
+    # 0.5 m of 2 kg/m² are 1 kg for each metre of width; the knee is at 500 N/m.
+    tawami_gravity(&w, 0.0, 1000.0, 0.0);
+    var c = piece(&w, 2, 10, 0.05, 2.0, 0.0000001, &s);
+    for (var i = 0; i < 3; i = i + 1) { tawami_hold(&w, i); }
+    tawami_rate(&w, 60, 100);
+    tawami_settle(&w, 0.5);
+    var left: f64 = tawami_rest(&w);
+    told("newtons left", left);
+    assert(left >= 0.0 && left < 0.000001, "it is at rest");
+    var off: f64 = 0.0;
+    var stiff = 0;
+    for (var j = 0; j < 10; j = j + 1) {
+        var a: f64[3];
+        var b: f64[3];
+        tawami_where(&w, 3 * j + 1, &a);
+        tawami_where(&w, 3 * j + 4, &b);
+        var load: f64 = 2.0 * 0.05 * (f64_from(9 - j) + 0.5) * 1000.0;        # N/m, from what is below
+        # 10 % longer at 500 N/m, and 20 % at 5000.
+        var law: f64 = load / 5000.0;
+        if (load > 500.0) {
+            law = 0.1 + 0.1 * (load - 500.0) / 4500.0;
+            stiff = stiff + 1;
+        }
+        off = worse(off, (b[1] - a[1]) / 0.05 - 1.0 - law);
+    }
+    told("off from the law, as a part of a link", off);
+    assert(off < 0.0000001, "every link is as long as its law says");
+    assert_eq(stiff, 5, "half of them beyond the knee");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Exact rest for a cloth that has torn: one that hangs with a slit in it, and one whose threads are just parting, which
+# a tie holds.
+fn test_torn_rest() {
+    test_group("rest, though torn");
+    for (var kind = 0; kind < 2; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 9.81, 0.0);
+        tawami_rate(&w, 60, 30);
+        var s: TawamiStrength;
+        strong(&s, 15000.0, 0.2, 0.4);
+        var c = piece(&w, 6, 6, 0.05, 1.0, 40.0, &s);
+        for (var i = 0; i < 7; i = i + 1) { tawami_hold(&w, i); }
+        for (var i = 2; i < 5; i = i + 1) { tawami_cut(&w, c, i, 3, 0); }
+        if (kind == 1) {
+            # It gets heavier until something parts, and is as light as before then.
+            tawami_drag(&w, 5.0);
+            var t = 0;
+            while (tawami_torn(&w, c) == 3 && t < 600) {
+                t = t + 1;
+                tawami_gravity(&w, 0.0, 9.81 + f64_from(t), 0.0);
+                tawami_frame(&w);
+            }
+            told("it parts when it is so many times as heavy", (9.81 + f64_from(t)) / 9.81);
+            tawami_gravity(&w, 0.0, 9.81, 0.0);
+            var ties: *TawamiBuf = _tawami_rip_ties(_tawami_rip_of(&w, c));
+            assert(ties.len > 0, "a tie holds it");
+        }
+        var torn = tawami_torn(&w, c);
+        tawami_settle(&w, 1.5);
+        told("newtons left after settling", tawami_unrest(&w));
+        var left: f64 = tawami_rest(&w);
+        told("  and at rest", left);
+        assert(left >= 0.0 && left < 0.000000001, "it is at rest");
+        assert_eq(tawami_torn(&w, c), torn, "and as torn as before");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A cloth that hangs and is cut right across: the lower part falls as everything does, the upper one stays, and each of
+# them falls asleep by itself.
+fn test_pieces() {
+    test_group("two pieces");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var a: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 1.5 * f64_from(k == 1);
+        up[k] = -f64_from(k == 1);
+    }
+    tawami_floor(&w, &a, &up, 0.5);                  # y goes down here
+    tawami_gravity(&w, 0.0, 9.81, 0.0);
+    var s: TawamiStrength;
+    strong(&s, 15000.0, 0.2, 20.0);
+    var c = piece(&w, 4, 6, 0.05, 0.2, 40.0, &s);
+    for (var i = 0; i < 5; i = i + 1) { tawami_hold(&w, i); }
+    tawami_settle(&w, 2.0);
+    tawami_each_other(&w, 0.3);
+    var then: f64[3];
+    var now: f64[3];
+    var high: f64[3];
+    tawami_where(&w, 32, &then);
+    for (var i = 0; i < 5; i = i + 1) { tawami_cut(&w, c, i, 3, 0); }
+    assert_eq(tawami_torn(&w, c), 5, "cut in two");
+    for (var t = 0; t < 12; t = t + 1) { tawami_frame(&w); }
+    tawami_where(&w, 32, &now);
+    # What has been held up lets go of what it was stretched by, some hundredths of a millimetre.
+    var must: f64 = 0.5 * 9.81 * 240.0 * 241.0 / (1200.0 * 1200.0);
+    told("it has fallen, over what the law says", (now[1] - then[1]) / must);
+    assert(f64_abs((now[1] - then[1]) / must - 1.0) < 0.002, "it falls");
+    tawami_where(&w, 12, &high);
+    assert(high[1] < 0.101, "the rest stays");
+    tawami_drag(&w, 1.0);
+    tawami_sleep(&w, 0.001);
+    for (var t = 0; t < 600; t = t + 1) { tawami_frame(&w); }
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    tawami_where(&w, 32, &now);
+    assert(now[1] > 1.499 && now[1] <= 1.5, "it lies on the floor");
+    assert(tawami_asleep(&w, 32) == 1 && tawami_asleep(&w, 7) == 1, "and both sleep");
+    tawami_push(&w, 7, 0.0, 0.0, 0.5);
+    tawami_frame(&w);
+    assert(tawami_asleep(&w, 32) == 1 && tawami_asleep(&w, 7) == 0, "each by itself");
+    tawami_drop(&w);
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    test_trousers(0, 0);
+    test_trousers(1, 0);
+    test_trousers(1, 1);
+    test_torn_rest();
+    test_slit(1, 1000.0, 388.0);
+    test_slit(3, 100.0, 211.0);
+    test_strip();
+    test_hung();
+    test_pieces();
+    var bad = assert_summary();
+    if (bad > 255) { bad = 255; }
+    return bad;
+}
+
+var r = main();
+sys_exit_group(r);

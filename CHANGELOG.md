@@ -15,6 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `tawami_solid_flowed` says how much a solid has flowed, for a game that wants to tell a scratch from a wreck.
 - An example, [three lumps](docs/examples/clay.cyr) of jelly, clay and soft clay that fall from a metre.
 - Four kernels for cubes with forms of their own. A ball of clay of 300 cubes on a floor takes 14 ms for a frame of 20 small steps with one thread and 8 with eight. Without kernels it is 71.
+- **Cloth that tears** (`tawami_tears`, `TawamiStrength`) along its threads, with the numbers of a data sheet: how hard a strip is pulled when it breaks, how much longer it is then, and the force of the trouser test ([ADR 0033](docs/adr/0033-a-tear-goes-by-energy.md), [guide](docs/guides/tearing.md)). A whole cloth parts by strength, and a tear goes on by the energy that the cloth gives away. In the trouser test the pull rises to 1.08 times the force asked for, and a sheet with a slit tears within 4 % of where another calculation says. Torn cloths touch, sleep, rest, feel the wind and become models as whole ones do.
+- `tawami_cut` cuts a cloth with scissors, `tawami_torn` says how often it has torn, and `tawami_mesh` which points a mesh has now.
+- An example, a [strip of canvas](docs/examples/canvas.cyr) that carries 800 kg, and 90 with a cut of 4 cm.
+- `tests/tear.fcyr`, the fourteenth fuzzer: 48 random worlds with cloth that is jerked, cut, blown at and thrown. Nothing passes through anything, no energy is won, motion stays, and threads and kernels change nothing.
 - `tests/clay.fcyr`, the thirteenth fuzzer: 40 random worlds with lumps that yield, are thrown and hit each other. No energy is won, motion stays, and threads and kernels change nothing.
 
 ### Fixed

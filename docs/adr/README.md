@@ -53,3 +53,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0030](0030-a-solid-touches-with-its-surface.md) | A solid touches with its surface, and its corners ride on the cubes | — |
 | [0031](0031-a-sheet-remembers-its-bends.md) | A sheet remembers its bends, by the force and not by the length | — |
 | [0032](0032-a-cube-takes-on-a-form.md) | A cube that can't take more takes on another form | — |
+| [0033](0033-a-tear-goes-by-energy.md) | A tear goes by energy, and runs between the meshes | — |

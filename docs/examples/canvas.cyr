@@ -1,0 +1,77 @@
+# canvas.cyr — a strip of canvas of 40 cm carries a weight that grows, until it tears: whole, with a cut of 4 cm in its
+# middle, and with one of 12.
+#
+#     cyrius build docs/examples/canvas.cyr build/canvas && build/canvas
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in
+# docs/guides/tearing.md.
+
+include "dist/tawami.cyr"
+
+# Hangs up a strip with a cut through `cuts` places, and prints how much it carries. A weight hangs on each point of its
+# lower side, and what grows is gravity.
+fn carry(name: cstring, cuts) {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 100);
+    tawami_drag(&w, 8.0);
+    var corner: f64[3];
+    var side: f64[3];
+    var down: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        corner[k] = 0.0;
+        side[k] = 0.4 * f64_from(k == 0);
+        down[k] = -0.4 * f64_from(k == 1);
+    }
+    var canvas: TawamiFabric;
+    canvas.mass = 0.4;                               # kg/m²
+    canvas.along = 20000.0;                          # N/m
+    canvas.across = 20000.0;
+    canvas.shear = 200.0;
+    canvas.bend_along = 0.0001;                      # N·m
+    canvas.bend_across = 0.0001;
+    var cloth = tawami_cloth(&w, &corner, &side, &down, 20, 20, &canvas);
+    var strength: TawamiStrength;
+    strength.along = 20000.0;                        # N/m: 1000 N for a strip of 5 cm
+    strength.across = 20000.0;
+    strength.longer_along = 0.15;                    # when it breaks it is 15 % longer
+    strength.longer_across = 0.15;
+    strength.tear_along = 30.0;                      # N, in the trouser test
+    strength.tear_across = 30.0;
+    tawami_tears(&w, cloth, &strength);
+    for (var i = 0; i < 21; i = i + 1) {
+        tawami_hold(&w, cloth + i);
+        var half: f64 = 1.0;
+        if (i == 0 || i == 20) { half = 0.5; }       # the threads at the edge are half as many
+        var at: f64[3];
+        tawami_where(&w, cloth + 420 + i, &at);
+        var weight = tawami_point(&w, at[0], at[1] - 0.05, at[2], half);
+        tawami_spring(&w, cloth + 420 + i, weight, 0.05, 1000000.0 * half);
+    }
+    for (var i = 0; i < cuts; i = i + 1) { tawami_cut(&w, cloth, 10 - cuts / 2 + i, 10, 0); }
+    # Twenty kilograms hang there. In each second they are as heavy as 200 more.
+    var kilograms: f64 = 0.0;
+    var whole = tawami_torn(&w, cloth);
+    while (tawami_torn(&w, cloth) < whole + 10 && kilograms < 2000.0) {
+        kilograms = kilograms + 200.0 / 60.0;
+        tawami_gravity(&w, 0.0, -9.81 * kilograms / 20.0, 0.0);
+        tawami_frame(&w);
+    }
+    print(name, strlen(name));
+    fmt_int(f64_to(kilograms + 0.5));
+    println(" kg");
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { println(tawami_error_text(tawami_error(&w))); }
+    tawami_drop(&w);
+    return 0;
+}
+
+# All three of them.
+fn main(): i64 {
+    carry("whole, it tears at:       ", 0);
+    carry("with a cut of 4 cm at:    ", 1);
+    carry("with a cut of 12 cm at:   ", 5);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

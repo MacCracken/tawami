@@ -162,6 +162,7 @@ fn _tawami_tile_of(w: *TawamiWorld, e: *TawamiPatch, of: *i64): i64 {
     var r: *TawamiFour = q;
     if (e.c >= 0) { r = _tawami_row(woven, e.c); }
     if (p.w != q.w || p.w != r.w) { return -1; }
+    if (of[e.b] < 0 || (e.c >= 0 && of[e.c] < 0)) { return -1; }             # a point that a tear has added
     var t: *TawamiTile = _tawami_tile_at(w, of[e.a]);
     var row = t.row;
     var first = f64_to(p.w) - 1;

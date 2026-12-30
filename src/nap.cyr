@@ -235,7 +235,7 @@ fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
         var s: *TawamiSpring = _tawami_spring_at(w, r);
         ids[0] = s.a;
         ids[1] = s.b;
-        return 2;
+        return 2 - (s.soft == _tawami_limp());       # a tie that is gone joins nothing (src/tear.cyr)
     }
     r = r - tawami_springs(w);
     if (r < tawami_bends(w)) {
@@ -243,6 +243,7 @@ fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
         ids[0] = b.a;
         ids[1] = b.b;
         ids[2] = b.c;
+        if (b.soft == _tawami_limp()) { return 1; }
         return 3;
     }
     r = r - tawami_bends(w);

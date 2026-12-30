@@ -117,6 +117,50 @@ fn test_single() {
     return 0;
 }
 
+# The same board, with a slit from its left side to its middle, one on from the end of that at right angles to it, and a
+# hole of its own. It has as much volume as before, and as much more surface as the sides of the slits have.
+fn test_torn() {
+    test_group("a torn one");
+    for (var kind = 0; kind < 2; kind = kind + 1) {
+        var w: TawamiWorld;
+        var m: KatachiMesh;
+        var cloth = aslant(&w, 10, 6, 0.5, 0.3);
+        var s: TawamiStrength;
+        s.along = 10000.0;
+        s.across = 10000.0;
+        s.longer_along = 0.2;
+        s.longer_across = 0.2;
+        s.tear_along = 10.0;
+        s.tear_across = 10.0;
+        tawami_tears(&w, cloth, &s);
+        for (var i = 0; i < 4; i = i + 1) { tawami_cut(&w, cloth, i, 2, 0); }
+        for (var j = 2; j < 5; j = j + 1) { tawami_cut(&w, cloth, 4, j, 1); }
+        tawami_cut(&w, cloth, 8, 3, 0);
+        var more = tawami_points(&w) - 77;
+        assert_eq(more, 8, "eight points are two");
+        var paint = red(&m);
+        tawami_to_katachi(&w, cloth, &m, "cloth", paint, 0.25, 0.002 * f64_from(kind));
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it is a part");
+        if (kind == 0) {
+            # Where the second slit begins, two meshes have no more than a corner in common: that is two vertices.
+            assert_eq(katachi_vertices(&m), 77 + more + 1, "a vertex for all that hang together at a point");
+            assert_eq(katachi_faces(&m), 120, "and as many triangles as before");
+            assert(off_texture(&m, 0.25) < 0.000001, "the texture stays where it was");
+        } else {
+            # The slits are four, four and two meshes of 5 cm long: a cut reaches half a mesh to either side.
+            told("volume, beside the board's", volume_of(&m) / 0.0003 - 1.0);
+            told("surface, beside that with the slits", area_of(&m) / (0.3 + 0.0032 + 2.0 * 10.0 * 0.05 * 0.002) - 1.0);
+            assert(f64_abs(volume_of(&m) / 0.0003 - 1.0) < 0.00001, "it has the volume of the board");
+            assert(f64_abs(area_of(&m) / 0.3052 - 1.0) < 0.00001, "and the surface of its sides and slits");
+            assert_eq(katachi_faces(&m), 240 + 2 * (32 + 20), "two triangles for each link of every rim");
+        }
+        assert_eq(mistakes(&m), 0, "and katachi finds nothing wrong");
+        katachi_drop(&m);
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
 # A thickness of 2 mm on a flat cloth of 50 by 30 cm: a board with sharp edges.
 fn test_thick() {
     test_group("a thickness");
@@ -387,6 +431,7 @@ fn main() {
     alloc_init();
     test_single();
     test_thick();
+    test_torn();
     test_bent();
     test_weights();
     test_refused();
