@@ -20,7 +20,8 @@ mass-spring networks → a separate library*. That library does not exist. Check
 |---|---|---|
 | **It stays in one piece and gives way: cloth, rope, rubber, leather, a sheet that dents, until it tears** | **this library** | **nothing there** |
 | It is rigid | impetus 2.1.0 | done; in 3D without hinges |
-| It flows: water, mud, sand, snow | pravash | water as particles in 3D; sand and a jelly-like solid in 3D since its 2.2.0, which was written for this plan. No snow (§5) |
+| It flows: water, mud | pravash | water as particles in 3D. Its sand in 3D is for what is computed beforehand |
+| It is grains: sand, gravel, snow | **tawami**, since 0.5.0 | grains as points, for games (§5) |
 | How stiff, how strong, when it yields or breaks | dravya 2.2.0 | 13 solids, all with a source, and the laws. It moves nothing. **No fabrics** |
 | Its shape before anything happens | katachi | done for shapes |
 | How it looks, how it sounds | hada and soorat; garjan 2.9.0 | hada's cloth is planned (its 6.3). garjan has a flag, a cape, a sail and a tarp to listen to |
@@ -114,7 +115,7 @@ one that lost it: then the middle frame of the run with 8 took 71 ms in place of
 | **D7** | Numbers of materials | **Measured, in SI units, each with its source.** Solids from dravya. Fabrics too, once dravya takes them (S1), and here until then | Knobs from 0 to 1, as in most games |
 | **D8** | Speed | **Threads, with the same bits for any number of them**: the cloth is cut into strips, always the same ones; first all strips at once, then all seams at once ([ADR 0006](../adr/0006-strips-for-threads.md)), and contacts in rounds ([ADR 0020](../adr/0020-contacts-in-rounds.md)). A graphics card later, if asked for | Only one core: M3's goal is out of reach |
 | **D9** | Two bundles | `dist/tawami.cyr`: the solver, no other library. `dist/tawami-model.cyr`: from and to katachi, and materials from dravya | One: every game would compile a modeler |
-| **D10** | **pravash** | **Its 3D sand and snow are part of this plan (M6)**, but the work is done in pravash's repository, by its rules, and as its release | A second solver for grains here |
+| **D10** | **Sand and snow** | **Grains are points of this library**, for games ([ADR 0035](../adr/0035-grains-are-points-of-this-library.md)). Decided on 2026-12-30; before, this was to be pravash's part | A method on a grid: too slow for a game by a factor of ten and more |
 | **D11** | License, toolchain | GPL-3.0-only; cyrius 6.7.24, hisab 3.6.0, dravya 2.2.0, pravash 2.1.0, impetus 2.1.0, as they are now | — |
 | **D12** | **The resting place** (accepted later, 2026-12-28) | **When a cloth has come to rest, a last calculation takes it to where no force is left that rubbing doesn't hold** ([ADR 0010](../adr/0010-the-resting-place.md)): Newton's method, as in the second calculation. For models the mistake is then far below a micrometre in place of millimetres, whatever the number of steps. It is in the second bundle, and adds two phases to 0.1.0 | Only more steps: for a fine cloth hundreds in each frame, and still a mistake. Only in the tests, as D5 says |
 
@@ -145,8 +146,9 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M3 Real fabrics, in real time** | six fabrics or more with sources; wind; threads; sleep when nothing moves | 1,024 points with 20 small steps take 4 ms or less on eight cores, with the same bits as on one |
 | **M4 Soft solids** | a lattice of cubes in any closed shape (tetrahedra in the first plan, [ADR 0028](../adr/0028-cubes-not-tetrahedra.md)), rubber's law, dravya's numbers | a rubber block pressed together, and one that hangs, agree with their formulas; the shape's surface follows |
 | **M5 Dents and tears** | what stays bent, and what parts, at dravya's limits | a steel strip bent too far springs back as far as the formula says; a cloth tears where it is pulled hardest |
-| **M6 Grains and snow** | pravash's part (§5), and grains that meet cloth and solids | dry sand poured out rests at the angle its friction gives, in 3D; a cloth carries a heap of it |
+| **M6 Grains and snow** | grains as points (§5), that meet cloth and solids, and stick when they are wet or snow | dry sand poured out rests at the angle that was said, in 3D; a cloth carries a heap of it |
 | **M7 In the engine** | after kiran's port: a component, impetus's bodies pushed back, soorat draws a mesh that changes, garjan hears it; clothes on a figure of ayatsuri | a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops |
+| **M8 Hair** (added 2026-12-30, by the maintainer) | some hundreds of strands with a shape that lead the many that are drawn, in contact with a head, and with each other by a grid | a head of 300 leading strands turns, and nothing is in the head, longer by more than 1 %, or slower than 2 ms ([roadmap](roadmap.md#070--hair)) |
 | 0.9.0, 1.0.0 | hardening and stable, as in katachi's roadmap | two users: katachi, and kiran or the frontend |
 
 **Releases:** 0.1.0 M1 and M2, 0.2.0 M3, 0.3.0 M4, 0.4.0 M5, 0.5.0 M6, 0.6.0 M7. The [roadmap](roadmap.md) cuts them into phases.
@@ -171,39 +173,20 @@ spring balance as well.
 
 ---
 
-## 5. pravash's part
+## 5. Grains
 
-pravash has the material point method (`src/mpm.cyr`): particles that carry how they are deformed, on a grid. It knows a fluid, a neo-Hookean solid and
-Drucker-Prager sand. **It was 2D** (2 × 2 matrices, a grid of nx × ny) up to 2.1.0, and it runs on one core. One step for 80 grains takes 160 µs, about 2 µs a grain, and
-P4 found up to 7 µs in 3D. So 10,000 grains need some 40 to 70 ms for one step, and a frame takes several. This is for pictures and models computed beforehand; V4 helps, but
-it doesn't make a heap of sand for a game.
+**Decided on 2026-12-30** ([ADR 0035](../adr/0035-grains-are-points-of-this-library.md)): sand is wanted in games, so grains are small balls in this library's own solver, with contact and rubbing. That is for sand that is poured, dug and kicked up, with tens of thousands of grains
+at most on a processor.
 
-| # | Work in pravash | Remarks |
+| Step | What | Remarks |
 |---|---|---|
-| **V1** ✅ | **3D**: particles with 3 × 3 matrices, a grid with a third direction, and the 3 × 3 decomposition that sand needs. **In 2.2.0**, as `PvMpmSolver3d` | **new types beside the old ones.** Its roadmap asks for that: a new field in a public struct breaks its users |
-| **V2** ✅ | **Smoother weights and transfers** (quadratic, APIC or MLS-MPM). **In 2.2.0**, for the 3D solver; the 2D one keeps its recorded results | on its roadmap already: today's lose energy. Before V3, whose tests depend on it |
-| **V3** | **Snow** as a fourth material, and sand's angle of rest as a test in 3D | after Stomakhin and others (2013), and Klár and others (2016) |
-| **V4** | **Threads**, with the same bits for any number, as its SPH and grid solvers have; and a function for the longest safe step | the second half is on its roadmap already |
-| **V5** | **Meeting others**: the grid pushes the points of a cloth or a solid and is pushed back | the types are plain arrays of places, speeds and forces, so neither library needs the other |
+| **6.2** | Grains among themselves and with bodies | search, contact, rubbing, threads, sleep |
+| **6.3** | Grains meet cloth and solids | each pushes the other. A cloth carries a heap |
+| **6.4** | Grains that stick | wet sand, and snow that is pressed and breaks |
 
-**What V1 and V2 brought**, released in 2.2.0 on 2026-12-28: 2.0 to 3.0 µs for a particle and step; four steps within 2e-15 of a second
-implementation in 60-digit arithmetic; momentum and angular momentum kept; walls that rub. A wall pushes and never pulls, so a sticky fluid comes away from it.
+**Perhaps later**: sand as heights over the ground, which slide where the slope is steeper than it stands, for dunes, tracks and trenches. pravash's shallow water moves heights already. Mud is pravash's too: it has fluids with a yield stress.
 
-The fluid solvers stay as they are. V3 and V4 can be done at any time, also before M1, and are useful without this library.
-
-### 5.1 Sand for games
-
-**Open, for the maintainer; it would change D10.** pravash's method carries each grain to 27 nodes of a grid and back, which suits what is computed beforehand. On 2026-12-28 the
-maintainer brought other ways that games take:
-
-| Way | What there is | Fits |
-|---|---|---|
-| Grains as small balls in this library's own solver, with contact and rubbing | the solver; contact comes with 1.4 and 2.1. No grid | sand that is poured, dug and kicked up; tens of thousands of grains at most on a processor |
-| Sand as heights over the ground, which slide where the slope is steeper than the angle of rest | pravash's shallow water moves heights already; sliding sand is not in it | dunes, tracks and trenches |
-| Both: heights for the ground, balls where it flies | both of the above | large landscapes |
-| SPH with a yield stress | pravash has SPH with Bingham and Herschel–Bulkley fluids | mud and wet sand |
-
-It is decided before phase 6.2. The first way costs little to try once contact is there.
+What pravash did for this plan before that decision, sand and solids in 3D (its 2.2.0), is there for what is computed beforehand. Neither library needs the other.
 
 ---
 
@@ -219,6 +202,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 | S4 | garjan | **Cloth that sounds as it moves.** Today it takes a wind from 0 to 1 | M7 |
 | S5 | kiran | **A component for cloth**, after 2.0.0. "Cloth, hair" stands on its roadmap under the graphics card | M7 |
 | S6 | hisab | **A direct solver for sparse symmetric systems**, with an order that adds little. Its two solvers for sparse systems creep up to the answer. tawami has one now, which could move there ([ADR 0013](../adr/0013-a-solver-of-its-own.md)) | nothing waits for it |
+| S7 | soorat | **Draw strands.** Rows of points with a thickness, each as a ribbon that faces the viewer, with the light of hair (Kajiya and Kay, 1989, or Marschner and others, 2003), and edges that don't flicker. New points in every frame, as in S2. ayatsuri asks for the same (its R13) | M8, its phase 8.5 only |
 
 ---
 
@@ -235,7 +219,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 
 ## 8. Not planned
 
-- **Hair and fur** in large numbers. A few strands are rope.
+- **Hair one by one**, and fur all over a body. Hair as some hundreds of strands that lead the others is M8 since 2026-12-30. A few strands are rope, today.
 - **Rigid things that break into rigid pieces**: cutting the shape is katachi's kind of work, the pieces are impetus's. When somebody asks.
 - **Strength of buildings and machines** (finite elements for engineers): the numbers here are for motion, and nobody should build a bridge by them.
 - **Sewing patterns**, and knitted cloth thread by thread.
@@ -252,8 +236,6 @@ Nothing has been filed. Each is checked against the target's issues first.
 | Cloth that passes through itself is the hardest part, with endless special cases | M2 is about nothing else, and counts crossings with a second program |
 | Two new libraries at once, beside the kiran port | nothing here blocks the port; the maintainer says which begins |
 | Good numbers for fabrics are rare, and their terms unclear | ask the authors, or measure (P3); fewer fabrics, each with a source |
-| **Patents.** A search for the sources of M6 also found a US patent on this method for grains ([US 10019827](https://patents.google.com/patent/US10019827)). It was not read | somebody qualified reads it. That concerns the sand in pravash 2.2.0 as well, not only V3. The ways of §5.1 need no grid; whether that settles it is for the same person to say |
-| pravash grows by a half that its other users don't need | V1 adds types and changes none; unused code is left out of a program |
 
 ---
 
@@ -271,6 +253,4 @@ To be cited in the code. Titles, authors and years were looked up on 2026-12-28;
 | Measured fabrics | Wang, O'Brien and Ramamoorthi, *Data-Driven Elastic Models for Cloth: Modeling and Measurement*, SIGGRAPH 2011 ([page](https://wanghmin.github.io/publication/wang-2011-dde)) |
 | Tests from the laboratory | Romero and others, *Physical Validation of Simulators in Computer Graphics*, ACM Transactions on Graphics 40(4), 2021 ([record](https://hal.archives-ouvertes.fr/hal-03217459v2)) |
 | Soft solids | Macklin and Müller, *A Constraint-based Formulation of Stable Neo-Hookean Materials*, MIG 2021 ([PDF](https://matthias-research.github.io/pages/publications/neohookean.pdf)). In the end it was done another way ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md)) |
-| Snow | Stomakhin, Schroeder, Chai, Teran and Selle, *A Material Point Method for Snow Simulation*, ACM Transactions on Graphics 32(4), 2013 ([PDF](https://www.math.ucdavis.edu/~jteran/papers/SSCTS13.pdf)) |
-| Sand | Klár and others, *Drucker-Prager Elastoplasticity for Sand Animation*, ACM Transactions on Graphics 35(4), 2016 ([PDF](https://math.ucdavis.edu/~jteran/papers/KGPSJT16.pdf)) |
-| Transfers | Hu and others, *A Moving Least Squares Material Point Method with Displacement Discontinuity and Two-Way Rigid Body Coupling*, ACM Transactions on Graphics 37(4), 2018 ([PDF](https://par.nsf.gov/servlets/purl/10088895)) |
+| Sand | Coulomb's law between balls that don't turn. Tests: Janssen, *Versuche über Getreidedruck in Silozellen*, 1895, in Sperl's translation, Granular Matter 8, 2006 ([page](https://arxiv.org/abs/cond-mat/0511618)) |

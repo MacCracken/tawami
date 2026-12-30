@@ -13,8 +13,9 @@ keeps priority over all of this.
 | **0.2.0** | Real fabrics, in real time | M3 | released 2026-12-29 |
 | **0.3.0** | Soft solids | M4 | released 2026-12-29 |
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
-| **0.5.0** | Grains and snow, with pravash | M6 | |
+| **0.5.0** | Grains and snow | M6 | begun 2026-12-30 |
 | **0.6.0** | In the engine | M7 | after kiran's port |
+| **0.7.0** | Hair | M8 | asked for on 2026-12-30; 8.1 to 8.4 wait for nothing but 0.5.0 |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -90,14 +91,15 @@ Left out of it: sheets of metal and paper that tear. `tawami_tears` refuses them
 
 ## 0.5.0 — Grains and snow
 
-The work is pravash's (V1 to V5 in the [plan](plan.md#5-pravashs-part)) and can be done at any time. For games there may be another way, with grains as points of this
-library (the plan, §5.1): the maintainer decides before 6.2. Before snow, somebody looks at the patent.
+For games: grains are points of this library ([ADR 0035](../adr/0035-grains-are-points-of-this-library.md)), as the maintainer decided on 2026-12-30.
 
-*Done when* dry sand rests at the angle its friction gives, in 3D, and a cloth carries a heap of it.
+*Done when* dry sand rests at the angle that was said, in 3D, and a cloth carries a heap of it.
 
-- [x] **6.1 V1 and V2** in pravash: 3D, smoother weights (2026-12-28, ahead of the others, for its 2.2.0)
-- [ ] **6.2 V3 and V4** in pravash: snow, threads, the longest safe step
-- [ ] **6.3 V5**: grains meet cloth and solids
+- [x] **6.1 Sand and solids in 3D in pravash** (2026-12-28, ahead of the others, for its 2.2.0), for what is computed beforehand
+- [x] **6.2 Grains** (2026-12-30) among themselves and with bodies: `tawami_sand`, `tawami_grain` ([guide](../guides/sand.md)). A heap stands as steeply as was said and comes to rest to the last bit, and a bin carries its sand with its walls, as in Janssen's experiment ([note 023](../architecture/023-what-makes-a-heap-stand.md)). Beyond the plan: heaps sleep, and points that lie on a body
+      are held four at a time.
+- [ ] **6.3 Grains meet cloth and solids**
+- [ ] **6.4 Grains that stick**: wet sand and snow
 - [ ] **Release 0.5.0**
 
 ## 0.6.0 — In the engine
@@ -110,6 +112,43 @@ It waits for kiran's port, and for S2 in soorat.
 - [ ] **7.2 On the screen**: soorat draws a mesh that changes
 - [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan
 - [ ] **Release 0.6.0**
+
+## 0.7.0 — Hair
+
+Asked for by the maintainer on 2026-12-30, for games. Until then nobody had it: this roadmap had it out of scope, ayatsuri's pointed to kiran, and kiran's to a graphics
+card. The **movement** of hair is this library's, where it grows and how it is combed is ayatsuri's (its 0.7.0), and drawing it is soorat's (S7). It may come before 0.6.0:
+only 8.5 needs anybody else.
+
+*Done when* a head with 300 leading strands, down to its shoulders, turns by 90° in half a second: no strand is in the head or the neck, none is longer than it was by more
+than 1 %, waves are still waves when it hangs again, and a frame takes 2 ms or less with eight threads, with the same bits as with one.
+
+**What is there already.** `tawami_rope` with `tawami_bend` swings and bends as a beam does, `tawami_lead` takes held points along, `tawami_thick` keeps it out of balls and
+capsules, `tawami_wind` moves it, and what lies still sleeps. A rope of 1,000 links takes 0.7 ms for one thread. By that 300 strands of 16 links are some 3 ms, and as each
+is a strip of its own, threads should share them well. That is an estimate from one long rope, and 8.1 has to measure it. A ponytail or a few locks can be made today.
+
+**What isn't.** A rope only wants to be straight, so nothing holds a wave or a curl. `tawami_each_other` looks at every thread that is near, which is too dear for hair. And
+nobody can draw it.
+
+- [ ] **8.1 A trial, and which method.** 100, 300 and 1,000 strands of 8, 16 and 32 links on a ball that turns, with one thread and with eight; how many small steps it
+      takes until none stretches by more than 1 %, as hair is light and hardly stretches at all. Then a decision, as an ADR, between two ways to hold a shape: distances to
+      the next points but one and but two, which the solver has, and links that have a direction, which can twist (Kugelstadt and Schömer, 2016). Müller, Kim and Chentanez
+      (2012) keep the length for next to nothing and pay with a damping that isn't there in nature: to be tried as well.
+  - *Done when* there is a table of times and mistakes, and the ADR.
+- [ ] **8.2 A strand with a shape.** `tawami_bend` with an angle at which it is at rest, and for curls a twist. The numbers of hair, each with its source: how thick, how
+      heavy, how stiff. A strand here stands for many hairs, so its mass is theirs and its bending the sum of theirs.
+  - *Done when* a strand that is held at one end bends under its own weight by the formula of a beam, a curl that hangs gets longer by that of a spring, and both go back.
+- [ ] **8.3 A head of hair in one call.** From a list of strands, each a row of points from its root on: `tawami_hair`, `tawami_hair_lead` for the roots of all of them with a
+      direction for each, so that a strand leaves the head as it grows. Contact with bodies, wind, sleep; and a head that jumps to another place takes its hair along.
+  - *Done when* the goal above holds without 8.4, and a fuzzer finds nobody inside of a body.
+- [ ] **8.4 Hair among hair.** Not strand against strand. In a coarse grid each strand takes on some of the speed of those around it, and where there are too many they are
+      pushed apart (Petrovic, Henne and Anderson, 2005). That gives hair its body, and keeps it from falling into one line.
+  - *Done when* hair that hangs over a shoulder keeps its thickness, stated and measured, and 8.3's time grows by a third at most.
+- [ ] **8.5 What is drawn.** Between the leading strands lie the many that are seen, 10,000 or more: each goes along with the three that lead around it, and is moved on
+      without a rule of its own. Out come rows of f32 points with a thickness, for soorat (**S7**), and for a far figure fewer of them.
+  - *Waits for* S7, and for ayatsuri's 8.1 where the roots are on a figure. Without S7 it can be tested by its numbers alone.
+- [ ] **Release 0.7.0**
+
+Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur all over a body. Short fur is a matter of drawing.
 
 ## 0.9.0 — Hardening
 
@@ -136,7 +175,7 @@ It waits for kiran's port, and for S2 in soorat.
 
 ## Out of scope for 1.0
 
-- Hair in large numbers, sewing patterns, knitted cloth thread by thread
+- Hair one by one, 100,000 on a head: 0.7.0 moves some hundreds that lead the others. Sewing patterns, knitted cloth thread by thread
 - Rigid things that break into rigid pieces
 - Strength of buildings and machines
 - A graphics card, unless somebody needs more than M3 gives
