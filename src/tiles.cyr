@@ -648,9 +648,11 @@ fn _tawami_tile_swell(w: *TawamiWorld, about, k): i64 {
 }
 
 # How far tiles a and b have to look for each other in a search that looks as far as `far` at most: some small steps
-# ahead, by how fast these two go against each other in the one that begins. What lies still beside something fast
-# isn't looked at any more closely for that.
+# ahead, by how fast these two go against each other in the one that begins. What lies still beside a fast grain isn't
+# looked at any more closely for that. Where there are no thick single points all look equally far: then most things go
+# as fast as others, and a search lasts longer that way.
 fn _tawami_tile_far(w: *TawamiWorld, a, b, far: f64): f64 {
+    if (w.bulky == 0) { return far; }
     var x: *TawamiTile = _tawami_tile_at(w, a);
     var y: *TawamiTile = _tawami_tile_at(w, b);
     var u: f64 = x.sx - y.sx;
@@ -859,7 +861,7 @@ fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
             if (y.from > last) { break; }
             var gap: f64 = _tawami_more(x.low - y.high, y.low - x.high);
             if (gap <= wide) { gap = _tawami_more(gap, _tawami_more(x.near - y.far, y.near - x.far)); }
-            if (gap <= wide && _tawami_tiles_lone(w, x.id, y.id) == 0) {
+            if (gap <= wide && (w.bulky == 0 || _tawami_tiles_lone(w, x.id, y.id) == 0)) {
                 var p: *TawamiTilePair = _tawami_as_tile_pairs(_tawami_buf_add(list, 1, sizeof(TawamiTilePair)));
                 if (p == 0) {
                     note.bad = 1;
@@ -954,7 +956,7 @@ fn _tawami_tile_near_quick(w: *TawamiWorld, g: *TawamiTiling, note: *TawamiNote,
         }
         var p: *TawamiTilePair = _tawami_as_tile_pairs(list.ptr) + list.len;
         for (var n = 0; n < many; n = n + 1) {
-            if (_tawami_tiles_lone(w, ids[i], ids[i + load64(found.ptr + 8 * n)]) == 1) { continue; }
+            if (w.bulky == 1 && _tawami_tiles_lone(w, ids[i], ids[i + load64(found.ptr + 8 * n)]) == 1) { continue; }
             list.len = list.len + 1;
             p.a = ids[i];
             p.b = ids[i + load64(found.ptr + 8 * n)];
@@ -1074,7 +1076,7 @@ fn _tawami_tile_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, mo
     then.len = points;
     var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
     _tawami_do(w, &_tawami_tile_begin, row, tasks);
-    _tawami_do(w, &_tawami_tile_swell, 0, tasks);
+    if (w.bulky == 1) { _tawami_do(w, &_tawami_tile_swell, 0, tasks); }
     _tawami_do(w, &_tawami_tile_steps, moved, tasks);
     var g: TawamiTiling;
     g.far = far;

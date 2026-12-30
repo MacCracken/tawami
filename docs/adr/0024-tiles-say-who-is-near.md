@@ -35,7 +35,7 @@ the cloth as its triangles are high. If (l − d) times that is more than two th
 - **Negative** — A crumpled cloth has few smooth stretches, and gains only from searches that last longer.
 - **Neutral** — A search looks as far as before, a bit less than half a mesh. More and less were tried, as were tiles of 1 × 1 and 3 × 3 meshes, and other reserves. None was better in all scenes.
 
-- **Neutral** — Since 0.5.0 a point in a tile of its own that is thicker than all threads and faces, as a grain of sand is, has a box larger by that, and looks further by it. Two such points are no pair here. And how far two tiles look for each other follows from how fast these two go, not from the fastest in the world ([note 024](../architecture/024-what-carries-much-wants-small-steps.md)).
+- **Neutral** — Since 0.5.0 a point in a tile of its own that is thicker than all threads and faces, as a grain of sand is, has a box larger by that, and looks further by it. Two such points are no pair here. And where there are such points, how far two tiles look for each other follows from how fast these two go, not from the fastest in the world. Elsewhere that costs more than it saves: a search lasts less long, and solids that touch took 12 % more instructions ([note 024](../architecture/024-what-carries-much-wants-small-steps.md)).
 
 ## Alternatives considered
 

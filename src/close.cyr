@@ -1069,10 +1069,11 @@ fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
 }
 
 # 1 when the last search looked much further than one would now, as something was very fast then, and has found so much
-# that it is worth another one: else everybody goes on asking about pairs that are far from each other.
+# that it is worth another one: else everybody goes on asking about pairs that are far from each other. Only where there
+# are thick single points, as grains are.
 fn _tawami_too_wide(w: *TawamiWorld, far: f64): i64 {
     var b: *TawamiBuf = _tawami_closes(w);
-    if (b.len < 20 * tawami_points(w)) { return 0; }
+    if (w.bulky == 0 || b.len < 20 * tawami_points(w)) { return 0; }
     return w.horizon - w.thickest > 1.5 * _tawami_foresight(w, far);
 }
 

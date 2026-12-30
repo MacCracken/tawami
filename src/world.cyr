@@ -114,6 +114,7 @@ struct TawamiWorld {
     # on. near: how far a wake looks, and mesh: how far a search does at most. mean: the speed or the way that all
     # points have in common.
     thickest: f64; gone: f64; horizon: f64; turns; stopped;
+    bulky;                                           # 1 when a single point is thicker than that (src/tiles.cyr)
     # spare: where the next search puts the pairs; desk: what it works on.
     slacks: TawamiBuf; loaded: TawamiBuf; busy: TawamiBuf; anew;
     spare: TawamiBuf; desk: TawamiBuf;

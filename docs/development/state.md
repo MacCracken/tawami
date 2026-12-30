@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.4.0**, 2026-12-30: M5, dents and tears ([roadmap](roadmap.md)). Before it, all on 2026-12-29, 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
+**0.5.0**, 2026-12-30: M6, sand and snow ([roadmap](roadmap.md)). Before it, on the same day, 0.4.0 with M5, dents and tears, and all on 2026-12-29 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -48,7 +48,8 @@
 - **Phase 5.2 is done**: cloth tears along its threads (`tawami_tears`, [ADR 0033](../adr/0033-a-tear-goes-by-energy.md)), by the numbers of a strip test and a trouser test, and solids break between their cubes (`tawami_solid_tears`, [ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)), by their strength and what tearing takes ([guide](../guides/tearing.md)). With it M5 is done.
 - **Phase 6.2 is done**: sand, as grains that are points of this library (`tawami_sand`, `tawami_grain`, [ADR 0035](../adr/0035-grains-are-points-of-this-library.md), [guide](../guides/sand.md)). 
 - **Phase 6.3 is done**: grains on cloth, in bags and on solids, each pushing the other. 
-- **Phase 6.4 is done**: grains that stick, by a strength ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)), for wet sand and snow. With it M6 is done, and 0.5.0 can be released on the maintainer's word.
+- **Phase 6.4 is done**: grains that stick, by a strength ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)), for wet sand and snow. With it M6 is done.
+- **Next**: 0.7.0, hair, which waits for nobody, or 0.6.0, in the engine, which waits for kiran's port. The maintainer says which.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -94,7 +95,7 @@
 - the thirteenth: 40 random worlds with lumps that yield (`tests/clay.fcyr`), in 36 of which one keeps a dent: no energy is won, motion stays, and all ways of working end alike
 - the fourteenth: 48 random worlds with cloth that tears (`tests/tear.fcyr`), in 16 of which it does so by itself: nothing passes through anything, no energy is won, motion stays, and all ways of working end alike
 - the fifteenth: 30 random worlds with solids that break (`tests/rift.fcyr`): nothing passes through anything, no piece gets into a body, no energy is won, motion stays, and all ways of working end alike. 1,000 more were run at home
-- the sixteenth: 40 random worlds of sand, some with a cloth, ropes and jelly in it (`tests/sand.fcyr`), thrown, held, moved and let go: all grains that touch each other, a thread or a face are among the contacts, sand gains no energy by itself, a sleeper doesn't move by a bit, and all ways of working end alike. 700 more were run at home
+- the sixteenth: 40 random worlds of sand, some with a cloth, ropes and jelly in it (`tests/sand.fcyr`), thrown, held, moved and let go: all grains that touch each other, a thread or a face are among the contacts, sand gains no more energy than a hard hit echoes for one small step, a sleeper doesn't move by a bit, and all ways of working end alike. 700 more were run at home
 - all suites and that fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
 - seventeen examples with the output they must print
 - a small room with everything in it (`tests/room.cyr`), which takes each of the 92 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit

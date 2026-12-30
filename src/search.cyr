@@ -704,7 +704,7 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         s = usual;
         desk = _tawami_desk_at(&room);
         var bulk: f64 = 0.0;
-        if (i < points) { bulk = _tawami_bulk_of(w, i); }
+        if (i < points && w.bulky == 1) { bulk = _tawami_bulk_of(w, i); }
         if (bulk > 0.0) {
             wider = *usual;
             wider.far = usual.far + bulk;
@@ -923,11 +923,15 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved):
     # Single points, as grains are, don't count here: they have larger boxes instead (_tawami_bulk_of).
     var keep: *TawamiFour = _tawami_row(_tawami_was(w), 0);
     var thickest: f64 = 0.5 * _tawami_thin();
+    var alone: f64 = 0.0;
     for (var i = 0; i < points && patches > 0; i = i + 1) {
-        if (keep.w > thickest && _tawami_lone(w, i) == 0) { thickest = keep.w; }
+        if (keep.w > thickest) {
+            if (_tawami_lone(w, i) == 1) { alone = _tawami_more(alone, keep.w); } else { thickest = keep.w; }
+        }
         keep = keep + 1;
     }
     w.thickest = 2.0 * thickest;
+    w.bulky = alone > thickest;
     w.horizon = far + w.thickest;
     w.gone = 0.0;
     var old: *TawamiBuf = _tawami_closes(w);

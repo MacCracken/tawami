@@ -13,7 +13,7 @@ keeps priority over all of this.
 | **0.2.0** | Real fabrics, in real time | M3 | released 2026-12-29 |
 | **0.3.0** | Soft solids | M4 | released 2026-12-29 |
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
-| **0.5.0** | Grains and snow | M6 | begun 2026-12-30 |
+| **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
 | **0.6.0** | In the engine | M7 | after kiran's port |
 | **0.7.0** | Hair | M8 | asked for on 2026-12-30; 8.1 to 8.4 wait for nothing but 0.5.0 |
 | **0.9.0** | Hardening | | |
@@ -89,7 +89,7 @@ source.
 
 Left out of it: sheets of metal and paper that tear. `tawami_tears` refuses them.
 
-## 0.5.0 — Grains and snow
+## 0.5.0 — Grains and snow ✅
 
 For games: grains are points of this library ([ADR 0035](../adr/0035-grains-are-points-of-this-library.md)), as the maintainer decided on 2026-12-30.
 
@@ -100,7 +100,9 @@ For games: grains are points of this library ([ADR 0035](../adr/0035-grains-are-
       are held four at a time.
 - [x] **6.3 Grains meet cloth and solids** (2026-12-30), and each pushes the other: a hammock with gravel, a bag whose rim carries all that is in it, a heap that sleeps on jelly. What a cloth needs for that is small steps ([note 024](../architecture/024-what-carries-much-wants-small-steps.md)). Beyond the plan: a search that takes thin and thick things each by their own measure, and so finds 70 times fewer pairs.
 - [x] **6.4 Grains that stick** (2026-12-30), by a strength in Pa ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)): a block parts at what it was given, a wall of wet sand stands as high as it may, and snow falls loosely and packs when it is pressed ([note 025](../architecture/025-how-grains-hold-together.md)).
-- [ ] **Release 0.5.0**
+- [x] **Release 0.5.0** (2026-12-30)
+
+Left out of it: grains that stick to bodies and cloth, and sand as heights over the ground.
 
 ## 0.6.0 — In the engine
 

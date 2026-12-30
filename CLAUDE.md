@@ -8,7 +8,7 @@
 
 ## Project Identity
 
-**tawami** (撓み, Japanese: how far something gives way under a load) — cloth, rope and soft solids in motion
+**tawami** (撓み, Japanese: how far something gives way under a load) — cloth, rope, soft solids and sand in motion
 
 - **Type**: Library
 - **License**: GPL-3.0-only
