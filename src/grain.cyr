@@ -16,19 +16,22 @@
 # - radius: of a grain, in metres. uneven: by how much single grains are larger or smaller, as a part of that, from 0 to
 #   0.5. Without it they lie in rows, as cannonballs do. 0.1 is enough.
 # - density: of the stuff, not of the heap, in kg/m³: 2650 for quartz. A heap of balls has 0.6 of it.
-# - slope: how steep a heap of it stands: the tangent of that angle, 0.6 for dry sand, which is 31 degrees.
-struct TawamiSand { radius: f64; uneven: f64; density: f64; slope: f64; }
+# - slope: how steep a heap of it stands: the tangent of that angle, 0.67 for dry sand, which is 34 degrees.
+# - sticks: how hard one has to pull at it until it parts, in Pa: 0.0 when it is dry, and some hundreds for wet sand.
+struct TawamiSand { radius: f64; uneven: f64; density: f64; slope: f64; sticks: f64; }
 
-# The same as the world keeps it. rub: how one grain rubs on another.
-struct TawamiGrit { radius: f64; uneven: f64; density: f64; rub: f64; }
+# The same as the world keeps it. rub: how one grain rubs on another. sticks: with what force a contact holds, for each
+# square metre of a square as wide as a grain.
+struct TawamiGrit { radius: f64; uneven: f64; density: f64; rub: f64; sticks: f64; }
 
 # Points one after the other that are grains of one sort.
 struct TawamiSpan { first; many; sort; }
 
 # Four contacts that have no grain in common. a, b: how far their grains are from the first point, in bytes. near: how
 # far apart the middles of two are when they touch. rub: how they rub. x, y, z: with what force b pushes a, in newtons,
-# in the small step before. A lane that isn't needed has two points behind the last one that never touch.
-struct TawamiRubs { a: i64[4]; b: i64[4]; near: f64[4]; rub: f64[4]; x: f64[4]; y: f64[4]; z: f64[4]; }
+# in the small step before. stick: with what force the two hold each other once they have touched. A lane that isn't
+# needed has two points behind the last one that never touch.
+struct TawamiRubs { a: i64[4]; b: i64[4]; near: f64[4]; rub: f64[4]; x: f64[4]; y: f64[4]; z: f64[4]; stick: f64[4]; }
 
 # A cell of space with something in it. x, y, z: which one. first, many: its grains, in the order of the cells.
 # blocks: the first of the lists of contacts that belong to it, and 1 more, or 0; total: how many contacts these have.
@@ -114,6 +117,8 @@ fn _tawami_g_paths(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, o
 #inline
 fn _tawami_g_seats(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, seats)); }
 #inline
+fn _tawami_g_kinds(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, kinds)); }
+#inline
 fn _tawami_g_counts(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, counts)); }
 #inline
 fn _tawami_g_blocks(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, blocks)); }
@@ -158,6 +163,7 @@ fn _tawami_grains_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_g_ways(g));
     _tawami_buf_drop(_tawami_g_paths(g));
     _tawami_buf_drop(_tawami_g_seats(g));
+    _tawami_buf_drop(_tawami_g_kinds(g));
     _tawami_buf_drop(_tawami_g_counts(g));
     _tawami_buf_drop(_tawami_g_blocks(g));
     _tawami_buf_drop(_tawami_g_meetings(g));
@@ -183,6 +189,15 @@ fn _tawami_grain_rub(slope: f64): f64 {
     return (f64_sqrt(1.88 * 1.88 + 4.0 * 1.83 * (slope - 0.22)) - 1.88) / (2.0 * 1.83);
 }
 
+# What a contact has to hold on a square as wide as a grain, as a part of the strength of the stuff. If all contacts
+# in a section parted at once, that would be 0.67 when 0.6 of the space is full (Rumpf 1970). But they part one after
+# the other, and that takes less, the less they rub. The curve is through 50 blocks that were pulled apart with this
+# library (note 025).
+fn _tawami_grain_bond(slope: f64): f64 {
+    var part: f64 = 0.196 + 0.27 * slope * slope / (slope * slope + 0.22);
+    return 0.67 / part;
+}
+
 # Tells the world of a sand: its number, for tawami_grain, or -1 with an error: TAWAMI_ERR_STUFF when a number is out
 # of range. A grain has 10 µm to 10 m. A slope is at most 1.6, which is 58 degrees, and no heap is flatter than 0.22:
 # that is how it stands without any rubbing.
@@ -190,6 +205,7 @@ fn tawami_sand(w: *TawamiWorld, s: *TawamiSand): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     var fine = s.radius >= 0.00001 && s.radius <= 10.0 && s.uneven >= 0.0 && s.uneven <= 0.5;
     fine = fine && s.density > 0.0 && s.density <= 1000000.0 && s.slope >= 0.0 && s.slope <= 1.6;
+    fine = fine && s.sticks >= 0.0 && s.sticks <= 1000000000.0;
     if (fine == 0) { _tawami_fail(w, TAWAMI_ERR_STUFF); return -1; }
     var b: *TawamiBuf = _tawami_g_sorts(_tawami_grains(w));
     var to: *TawamiGrit = _tawami_as_grits(_tawami_buf_add(b, 1, sizeof(TawamiGrit)));
@@ -198,6 +214,11 @@ fn tawami_sand(w: *TawamiWorld, s: *TawamiSand): i64 {
     to.uneven = s.uneven;
     to.density = s.density;
     to.rub = _tawami_grain_rub(s.slope);
+    to.sticks = s.sticks * _tawami_grain_bond(s.slope);
+    if (s.sticks > 0.0) {
+        var g: *TawamiGrains = _tawami_grains(w);
+        g.sticky = 1;
+    }
     return b.len - 1;
 }
 
@@ -307,6 +328,14 @@ fn _tawami_grains_ready(w: *TawamiWorld): i64 {
         if (_tawami_buf_add(_tawami_g_starts(g), points - had, _TAWAMI_ROW) == 0) { return 0; }
         if (_tawami_buf_add(_tawami_g_gaits(g), points - had, _TAWAMI_ROW) == 0) { return 0; }
         if (_tawami_buf_add(_tawami_g_seats(g), points - had, 8) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_kinds(g), points - had, 8) == 0) { return 0; }
+        var kinds: *TawamiBuf = _tawami_g_kinds(g);
+        var spans: *TawamiBuf = _tawami_g_spans(g);
+        for (var i = spans.len - 1; i >= 0; i = i - 1) {
+            var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+            if (s.first + s.many <= had) { break; }
+            for (var id = s.first; id < s.first + s.many; id = id + 1) { store64(kinds.ptr + 8 * id, s.sort); }
+        }
         if (_tawami_buf_add(_tawami_g_untils(g), points - had, 8) == 0) { return 0; }
         if (_tawami_buf_add(_tawami_g_hooks(g), points - had, 8) == 0) { return 0; }
         # Lanes without a contact have other points now.
@@ -937,6 +966,40 @@ fn _tawami_grains_gang_up(w: *TawamiWorld, g: *TawamiGrains): i64 {
     return 1;
 }
 
+# With what force grains a and b hold each other when they have touched, `near` apart. Of two sands the one that sticks
+# less decides.
+fn _tawami_grain_stick(g: *TawamiGrains, a, b, near: f64): f64 {
+    if (g.sticky == 0) { return 0.0; }
+    var kinds: *TawamiBuf = _tawami_g_kinds(g);
+    var sorts: *TawamiBuf = _tawami_g_sorts(g);
+    var one: *TawamiGrit = _tawami_as_grits(sorts.ptr) + load64(kinds.ptr + 8 * a);
+    var two: *TawamiGrit = _tawami_as_grits(sorts.ptr) + load64(kinds.ptr + 8 * b);
+    return _tawami_less(one.sticks, two.sticks) * near * near;
+}
+
+# How many small steps grains that stick want: with fewer a contact gets longer than its neck within one, and parts,
+# before the others know what it holds. 0.0 when none sticks.
+fn _tawami_grains_want(w: *TawamiWorld): f64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    if (g.sticky == 0) { return 0.0; }
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    var sorts: *TawamiBuf = _tawami_g_sorts(g);
+    var most: f64 = 0.0;
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var sort: *TawamiGrit = _tawami_as_grits(sorts.ptr) + s.sort;
+        # The smallest that there may be: what it holds goes with the square of its size, and its mass with the cube.
+        var r: f64 = sort.radius * (1.0 - sort.uneven);
+        var mass: f64 = 4.1887902047863905 * r * r * r * sort.density;
+        most = _tawami_more(most, sort.sticks * 4.0 * r * r * 2.0 / (mass * 0.6 * _tawami_grain_neck() * 2.0 * r));
+    }
+    return f64_sqrt(most) / f64_from(w.frames);
+}
+
+# How far apart two that hold each other may get, as a part of how far apart their middles are when they touch.
+#inline
+fn _tawami_grain_neck(): f64 { return 0.05; }
+
 # With what point b pushed a before this search, into the contact at `to`.
 fn _tawami_grain_recall(g: *TawamiGrains, a, b, to): i64 {
     var olds: *TawamiBuf = _tawami_g_olds(g);
@@ -1023,6 +1086,7 @@ fn _tawami_grains_fill(w: *TawamiWorld, g: *TawamiGrains, k): i64 {
                     var into: *f64 = _tawami_f64s(to);
                     into[8] = m.near;
                     into[12] = m.rub;
+                    into[28] = _tawami_grain_stick(g, m.a, m.b, m.near);
                     _tawami_grain_recall(g, m.a, m.b, to);
                     to = to + sizeof(TawamiRubs);
                     left = left - 1;
@@ -1037,6 +1101,7 @@ fn _tawami_grains_fill(w: *TawamiWorld, g: *TawamiGrains, k): i64 {
                 memset(to + 128, 0, 8);
                 memset(to + 160, 0, 8);
                 memset(to + 192, 0, 8);
+                memset(to + 224, 0, 8);
                 to = to + sizeof(TawamiRubs);
                 left = left - 1;
             }
@@ -1201,12 +1266,13 @@ fn _tawami_grains_rub_some(w: *TawamiWorld, note: *TawamiNote, from, to): i64 {
         _tawami_put_four(desk, 1, 0.0);
         _tawami_put_four(desk, 2, 1.0);
         _tawami_put_four(desk, 3, -1.01 * _tawami_grain_sunk());
-        desk[16] = end;
-        desk[17] = list.ptr + 8 * list.len;
+        _tawami_put_four(desk, 4, _tawami_grain_neck());
+        desk[20] = end;
+        desk[21] = list.ptr + 8 * list.len;
         var place: *TawamiBuf = _tawami_place(w);
         var was: *TawamiBuf = _tawami_was(w);
         _tawami_grains_rub_fours(at, place.ptr, was.ptr, desk);
-        list.len = (desk[17] - list.ptr) / 8;
+        list.len = (desk[21] - list.ptr) / 8;
         return 0;
     }
     while (at < end) {
@@ -1255,15 +1321,23 @@ fn _tawami_grain_rub_one(w: *TawamiWorld, at): i64 {
     var fz: f64 = i[24];
     var into: f64 = x * nx + y * ny + z * nz;
     var held: f64 = fx * nx + fy * ny + fz * nz;
-    var push: f64 = held - stiff * (into + _tawami_more(gap, 0.0));
+    # Those that stick and have touched stay as far apart as they are, while that takes no more force than they have.
+    var room: f64 = _tawami_more(gap, 0.0);
+    var pull: f64 = 0.0;
+    var met = gap <= 0.0 || fx != 0.0 || fy != 0.0 || fz != 0.0;
+    if (i[28] > 0.0 && gap < _tawami_grain_neck() * near && met == 1) {
+        room = 0.0;
+        pull = i[28];
+    }
+    var push: f64 = held - stiff * (into + room);
     var gx: f64 = 0.0;
     var gy: f64 = 0.0;
     var gz: f64 = 0.0;
-    if (push > 0.0) {
+    if (push > 0.0 - pull) {
         gx = (fx - held * nx) - stiff * (x - into * nx);
         gy = (fy - held * ny) - stiff * (y - into * ny);
         gz = (fz - held * nz) - stiff * (z - into * nz);
-        var most: f64 = rub * push;
+        var most: f64 = rub * (push + pull);
         var side: f64 = gx * gx + gy * gy + gz * gz;
         var part: f64 = 1.0;
         if (side > most * most) { part = most / f64_sqrt(side); }
@@ -1686,6 +1760,7 @@ fn _tawami_grain_joins(w: *TawamiWorld, g: *TawamiGrains, m: *TawamiMeeting): i6
     var i: *f64 = _tawami_f64s(at);
     i[8] = m.near;
     i[12] = m.rub;
+    i[28] = _tawami_grain_stick(g, m.a, m.b, m.near);
     if (g.since == 0) { _tawami_grain_recall(g, m.a, m.b, at); }
     else {
         i[16] = 0.0;

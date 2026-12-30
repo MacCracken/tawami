@@ -69,6 +69,7 @@ fn main(): i64 {
     gravel.uneven = 0.2;
     gravel.density = 2650.0;
     gravel.slope = 0.9;
+    gravel.sticks = 0.0;
     var kind = tawami_sand(&w, &gravel);
     var grams: f64 = 0.0;
     for (var t = 0; t < 240; t = t + 1) {

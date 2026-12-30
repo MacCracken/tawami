@@ -1,0 +1,117 @@
+# pail.cyr — a pail of sand is turned out, once wet and once dry: how high it stands a moment later, and then with a
+# weight on it.
+#
+#     cyrius build docs/examples/pail.cyr build/pail && build/pail
+#
+# In a program of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in docs/guides/sand.md.
+
+include "dist/tawami.cyr"
+
+# How large the grains are, in metres.
+#inline
+fn size(): f64 { return 0.004; }
+
+# Half of how wide the pail is.
+#inline
+fn half(): f64 { return 0.032; }
+
+# Prints a name, a number with one decimal, and its unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 1);
+    println(unit);
+    return 0;
+}
+
+# Tells world w of a sand that sticks with so many Pa: its number.
+fn sand(w: *TawamiWorld, slope: f64, sticks: f64): i64 {
+    var s: TawamiSand;
+    s.radius = size();
+    s.uneven = 0.1;
+    s.density = 2650.0;
+    s.slope = slope;
+    s.sticks = sticks;
+    return tawami_sand(w, &s);
+}
+
+# A floor through (x, 0, z) that faces (a, b, c).
+fn wall(w: *TawamiWorld, x: f64, z: f64, a: f64, b: f64, c: f64, rub: f64) {
+    var at: f64[3];
+    var to: f64[3];
+    at[0] = x;
+    at[1] = 0.0;
+    at[2] = z;
+    to[0] = a;
+    to[1] = b;
+    to[2] = c;
+    tawami_floor(w, &at, &to, rub);
+    return 0;
+}
+
+# How high the highest grain is, in cm.
+fn high(w: *TawamiWorld): f64 {
+    var top: f64 = 0.0;
+    for (var i = 0; i < tawami_grains(w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        if (p[1] + size() > top) { top = p[1] + size(); }
+    }
+    return 100.0 * top;
+}
+
+# Fills a pail, turns it out where the sand sticks that much, and looks. An error code.
+fn turn_out(sticks: f64): i64 {
+    var full: TawamiWorld;                           # the pail is a world of its own, with walls
+    tawami_init(&full);
+    tawami_drag(&full, 2.0);
+    wall(&full, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    wall(&full, -half(), 0.0, 1.0, 0.0, 0.0, 0.0);
+    wall(&full, half(), 0.0, -1.0, 0.0, 0.0, 0.0);
+    wall(&full, 0.0, -half(), 0.0, 0.0, 1.0, 0.0);
+    wall(&full, 0.0, half(), 0.0, 0.0, -1.0, 0.0);
+    var slippery = sand(&full, 0.0, 0.0);
+    for (var i = 0; i < 686; i = i + 1) {
+        var x: f64 = 0.0088 * f64_from(i % 7 - 3) + 0.0001 * f64_from(i * 7 % 11);
+        var z: f64 = 0.0088 * f64_from(i / 7 % 7 - 3) + 0.0001 * f64_from(i * 5 % 13);
+        tawami_grain(&full, slippery, x, 0.005 + 0.0088 * f64_from(i / 49), z);
+    }
+    for (var t = 0; t < 90; t = t + 1) { tawami_frame(&full); }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    wall(&w, 0.0, 0.0, 0.0, 1.0, 0.0, 0.8);
+    var kind = sand(&w, 0.67, sticks);
+    for (var i = 0; i < tawami_grains(&full); i = i + 1) {               # as it lay, and a hair nearer to each other
+        var p: f64[3];
+        tawami_where(&full, i, &p);
+        tawami_grain(&w, kind, 0.999 * p[0], 0.999 * p[1], 0.999 * p[2]);
+    }
+    line("  the pail is full up to ", high(&full), " cm");
+    tawami_drop(&full);
+    for (var t = 0; t < 60; t = t + 1) { tawami_frame(&w); }
+    line("  a second after it was turned out ", high(&w), " cm are left");
+    tawami_gravity(&w, 0.0, -98.1, 0.0);             # ten times as heavy for a moment
+    for (var t = 0; t < 30; t = t + 1) { tawami_frame(&w); }
+    tawami_gravity(&w, 0.0, -9.81, 0.0);
+    for (var t = 0; t < 30; t = t + 1) { tawami_frame(&w); }
+    line("  and when ten times its weight was on it ", high(&w), " cm");
+    var bad = tawami_error(&w);
+    tawami_drop(&w);
+    return bad;
+}
+
+# Wet, and dry.
+fn main(): i64 {
+    alloc_init();
+    println("wet sand, which parts at 800 Pa:");
+    var bad = turn_out(800.0);
+    println("dry sand:");
+    bad = bad | turn_out(0.0);
+    if (bad != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(bad));
+        return 1;
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

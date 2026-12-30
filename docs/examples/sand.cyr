@@ -45,6 +45,7 @@ fn pour(slope: f64): i64 {
     s.uneven = 0.1;
     s.density = 2650.0;
     s.slope = slope;
+    s.sticks = 0.0;
     var kind = tawami_sand(&w, &s);
     var frames = 0;
     while (tawami_grains(&w) < 1200) {               # nine in a frame, from 2 cm above the heap

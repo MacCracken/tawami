@@ -120,6 +120,7 @@ fn test_on_three() {
     s.uneven = 0.0;
     s.density = 1000.0;
     s.slope = 0.0;
+    s.sticks = 0.0;
     var kind = tawami_sand(&w, &s);
     var wide: f64 = 0.014;                           # how far the three are from the middle
     for (var i = 0; i < 3; i = i + 1) {
@@ -168,6 +169,7 @@ fn test_slides_or_stays() {
         s.uneven = 0.0;
         s.density = 1000.0;
         s.slope = 0.8;
+        s.sticks = 0.0;
         var kind = tawami_sand(&w, &s);
         var rub: f64 = _tawami_grain_rub(0.8);
         var tan: f64 = rub * (0.8 + 0.02 * f64_from(k) + 0.01);              # from 0.81 to 1.19 of what holds
@@ -189,7 +191,7 @@ fn test_slides_or_stays() {
 fn test_errors() {
     test_group("what can't be");
     var right = 0;
-    for (var k = 0; k < 14; k = k + 1) {
+    for (var k = 0; k < 17; k = k + 1) {
         var w: TawamiWorld;
         tawami_init(&w);
         var s: TawamiSand;
@@ -197,6 +199,7 @@ fn test_errors() {
         s.uneven = 0.1;
         s.density = 2650.0;
         s.slope = 0.6;
+        s.sticks = 0.0;
         var want = TAWAMI_ERR_STUFF;
         var bad: f64 = 0.0;
         store64(&bad, 0x7FF8000000000000);
@@ -210,8 +213,11 @@ fn test_errors() {
         if (k == 7) { s.slope = -0.1; }
         if (k == 8) { s.slope = 1.7; }
         if (k == 9) { s.slope = bad; }
+        if (k == 14) { s.sticks = -1.0; }
+        if (k == 15) { s.sticks = bad; }
+        if (k == 16) { s.sticks = 10000000000.0; }
         var kind = tawami_sand(&w, &s);
-        if (k < 10) {
+        if (k < 10 || k > 13) {
             right = right + (kind == -1 && tawami_error(&w) == want);
             tawami_drop(&w);
             continue;
@@ -224,7 +230,7 @@ fn test_errors() {
         right = right + (kind == -1 && tawami_error(&w) == want && tawami_grains(&w) == 0 && tawami_points(&w) == 0);
         tawami_drop(&w);
     }
-    assert_eq(right, 14, "each is refused, and says why");
+    assert_eq(right, 17, "each is refused, and says why");
     return 0;
 }
 

@@ -44,6 +44,8 @@ fn desert(w: *TawamiWorld): i64 {
         s.uneven = 0.5 * f64_abs(part());
         s.density = 500.0 + 4000.0 * f64_abs(part());
         s.slope = 1.6 * f64_abs(part());
+        s.sticks = 0.0;
+        if (below(3) == 0) { s.sticks = 3000.0 * f64_abs(part()); }                  # wet, or snow
         tawami_sand(w, &s);
     }
     if (below(3) == 0) { tawami_each_other(w, 0.5); }

@@ -6,7 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **Sand** (`tawami_sand`, `TawamiSand`, `tawami_grain`, `tawami_grains`, `tawami_grain_radius`): thousands of grains that fall, pile up, slide and come to rest ([ADR 0035](docs/adr/0035-grains-are-points-of-this-library.md), [guide](docs/guides/sand.md)). Whoever makes it says how steep a heap of it stands, and it does, within some 5 %. A grain is a point like any other: it is thrown, held, moved, sleeps, and touches every body. So sand and snow are this library's now, and not pravash's. With `tawami_each_other` cloth, ropes and solids carry grains and are pushed by them, and nothing gets through.
-- Two examples: [three heaps](docs/examples/sand.cyr) of different sands, and a [hammock](docs/examples/hammock.cyr) with 340 g of gravel.
+- **Wet sand and snow** (`sticks` in `TawamiSand`): grains that have touched hold on to each other, by a strength in Pa ([ADR 0036](docs/adr/0036-what-has-touched-may-hold.md)). A block parts at what it was given, within 8 %. A wall stands as high as Mohr and Coulomb say. Light grains that stick fall as loose snow, and pack when they are pressed. `tawami_steps_wanted` says how many small steps it takes.
+- Three examples: [three heaps](docs/examples/sand.cyr) of different sands, and a [hammock](docs/examples/hammock.cyr) with 340 g of gravel, and a [pail](docs/examples/pail.cyr) of sand that is turned out, wet and dry.
 - `tests/sand.fcyr`, the sixteenth fuzzer: 40 random worlds of sand, cloth, ropes and jelly. Nobody is overlooked, nothing gains energy by itself, and threads and kernels change nothing.
 
 ### Fixed
@@ -22,6 +23,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Performance
 - **A single thick point no longer makes everybody look further.** The search went by the largest thickness in the world. With a few balls of 5 mm on a cloth with meshes of 1 cm it found 32,000 pairs, and finds 480 now. How far two parts look also follows from how fast these two go, and what was found while something was very fast is looked for again once it is calm.
 - Points that lie on a body are held four at a time. A heap of 8,000 grains spends 10 % of its time on the floor, where it was 22.
+- 4,096 grains at rest take 5.3 ms for a frame of 20 small steps with one thread, and 2.2 with eight. When a block of them falls apart it is 13.7 and 5.8 in the mean, and asleep 0.01, on a quiet Ryzen 7 5800H.
 
 ## [0.4.0] - 2026-12-30
 

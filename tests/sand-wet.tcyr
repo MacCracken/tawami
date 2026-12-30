@@ -1,0 +1,235 @@
+# sand-wet.tcyr — sand that sticks: a block of it parts at the strength that it was given, a wall of it stands as high
+# as the book says and no higher, and snow lies loosely until it is pressed.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/grains.cyr"
+
+# How large its grains are, in metres.
+#inline
+fn size(): f64 { return 0.004; }
+
+# Half of how wide a pail is.
+#inline
+fn half(): f64 { return 0.024; }
+
+# A pail without friction: a floor and four upright walls. rub: how the walls rub.
+fn pail(w: *TawamiWorld, rub: f64) {
+    for (var k = 0; k < 5; k = k + 1) {
+        var p: f64[3];
+        var n: f64[3];
+        for (var c = 0; c < 3; c = c + 1) {
+            p[c] = 0.0;
+            n[c] = 0.0;
+        }
+        if (k == 0) { n[1] = 1.0; }
+        else {
+            var way = 2 * ((k - 1) / 2);             # x or z
+            var side: f64 = 1.0 - 2.0 * f64_from(k % 2);
+            p[way] = side * half();
+            n[way] = -side;
+        }
+        tawami_floor(w, &p, &n, rub);
+    }
+    return 0;
+}
+
+# What the grains of this suite are.
+fn grit(w: *TawamiWorld, density: f64, slope: f64, sticks: f64): i64 {
+    var s: TawamiSand;
+    s.radius = size();
+    s.uneven = 0.1;
+    s.density = density;
+    s.slope = slope;
+    s.sticks = sticks;
+    return tawami_sand(w, &s);
+}
+
+# Fills a pail with `layers` layers of 25 slippery grains, and turns it out into world w, where they are of `kind`: how
+# high they stand there. The grains are the same, so the block is.
+fn turn_out(w: *TawamiWorld, kind, layers): f64 {
+    var full: TawamiWorld;
+    tawami_init(&full);
+    tawami_rate(&full, 60, 10);
+    tawami_drag(&full, 2.0);
+    pail(&full, 0.0);
+    var slippery = grit(&full, 2650.0, 0.0, 0.0);
+    var r: f64 = size();
+    for (var i = 0; i < 25 * layers; i = i + 1) {
+        var x: f64 = r * (2.25 * f64_from(i % 5 - 2) + 0.1 * part());
+        var z: f64 = r * (2.25 * f64_from(i / 5 % 5 - 2) + 0.1 * part());
+        tawami_grain(&full, slippery, x, r * (1.2 + 2.25 * f64_from(i / 25)), z);
+    }
+    for (var t = 0; t < 70; t = t + 1) { tawami_frame(&full); }
+    var top: f64 = 0.0;
+    for (var i = 0; i < 25 * layers; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&full, i, &p);
+        tawami_grain(w, kind, 0.999 * p[0], 0.999 * p[1], 0.999 * p[2]);
+        top = _tawami_more(top, p[1] + r);
+    }
+    tawami_drop(&full);
+    return top;
+}
+
+# A block is held at both ends and pulled apart, without gravity: the most that it carries, in Pa.
+fn carries(sticks: f64, slope: f64): f64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    var top: f64 = turn_out(&w, grit(&w, 2650.0, slope, sticks), 10);
+    for (var t = 0; t < 10; t = t + 1) { tawami_frame(&w); }
+    var n = tawami_points(&w);
+    var where: i64[250];
+    for (var i = 0; i < n; i = i + 1) {
+        var y: f64 = height(&w, i);
+        where[i] = (y < 3.0 * size()) + 2 * (y > top - 3.5 * size());
+        if (where[i] > 0) { tawami_hold(&w, i); }
+    }
+    var most: f64 = 0.0;
+    for (var t = 0; t < 40; t = t + 1) {
+        for (var i = 0; i < n; i = i + 1) {
+            if (where[i] != 2) { continue; }
+            var p: f64[3];
+            tawami_where(&w, i, &p);
+            tawami_lead(&w, i, p[0], p[1] + 0.0002, p[2]);
+        }
+        tawami_frame(&w);
+        # What the contacts between those that are led and all others pull with.
+        var sum: f64 = 0.0;
+        var rubs: *TawamiBuf = _tawami_g_rubs(_tawami_grains(&w));
+        for (var i = 0; i < 4 * rubs.len; i = i + 1) {
+            var at = rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+            var a = load64(at) / _TAWAMI_ROW;
+            var b = load64(at + 32) / _TAWAMI_ROW;
+            if (a >= n) { continue; }
+            var x: *f64 = _tawami_f64s(at);
+            if (where[a] == 2 && where[b] != 2) { sum = sum - x[20]; }
+            if (where[b] == 2 && where[a] != 2) { sum = sum + x[20]; }
+        }
+        most = _tawami_more(most, sum / (4.0 * half() * half()));
+    }
+    tawami_drop(&w);
+    return most;
+}
+
+# Two strengths and two slopes, each with two blocks: they carry what they were told to. Blocks as small as these, six
+# grains wide, carry a little less than large ones, which are within 8 % (note 025).
+fn test_strength() {
+    test_group("a block that is pulled apart");
+    var worst: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var given: f64 = 300.0 + 700.0 * f64_from(k == 1);
+        var slope: f64 = 0.6 + 0.5 * f64_from(k == 2);
+        var most: f64 = 0.5 * (carries(given, slope) + carries(given, slope));
+        told("given, Pa", given);
+        told("  carries", most);
+        worst = worse(worst, most / given - 1.0);
+    }
+    assert(worst < 0.25, "it carries what it was told to, and no more");
+    return 0;
+}
+
+# A block of wet sand on a floor. By Mohr and Coulomb a wall stands up to 2·strength/weight · tan²(45° + φ/2). With
+# twice the strength that it takes it stands, and with a third of it falls.
+fn test_wall() {
+    test_group("a wall");
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        ground(&w, 0.0);
+        var slope: f64 = 0.67;
+        var much: f64 = ganita_f64_tan_cr(0.7853981633974483 + 0.5 * ganita_f64_atan2_cr(slope, 1.0));
+        # 12 layers are some 6.5 cm high, and 0.57 of that is sand.
+        var takes: f64 = 0.065 * 0.57 * 2650.0 * 9.81 / (2.0 * much * much);
+        var sticks: f64 = 2.0 * takes;
+        if (k == 1) { sticks = takes / 3.0; }
+        var top: f64 = turn_out(&w, grit(&w, 2650.0, slope, sticks), 12);
+        for (var t = 0; t < 60; t = t + 1) { tawami_frame(&w); }
+        var stands: f64 = 0.0;
+        for (var i = 0; i < tawami_points(&w); i = i + 1) { stands = _tawami_more(stands, height(&w, i) + size()); }
+        told("strength, Pa", sticks);
+        told("  height of the block, m", top);
+        told("  and a second later", stands);
+        if (k == 0) { assert(stands > 0.98 * top, "with twice the strength it takes it stands"); }
+        else { assert(stands < 0.8 * top, "with a third of it falls"); }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# How much of the space between two heights grains fill, by asking at random places.
+fn filled(w: *TawamiWorld): f64 {
+    var top: f64 = top_of(w, 1.0);
+    var hit = 0;
+    for (var k = 0; k < 3000; k = k + 1) {
+        var x: f64 = 0.6 * half() * part();
+        var z: f64 = 0.6 * half() * part();
+        var y: f64 = 2.0 * size() + (0.7 * top - 2.0 * size()) * 0.5 * (1.0 + part());
+        for (var i = 0; i < tawami_points(w); i = i + 1) {
+            var p: f64[3];
+            tawami_where(w, i, &p);
+            var a: f64 = p[0] - x;
+            var b: f64 = p[1] - y;
+            var c: f64 = p[2] - z;
+            var r: f64 = tawami_grain_radius(w, i);
+            if (a * a + b * b + c * c < r * r) {
+                hit = hit + 1;
+                break;
+            }
+        }
+    }
+    return f64_from(hit) / 3000.0;
+}
+
+# Snow falls into a pail and lies loosely, as each grain stays where it first touches. Pressed with thirty times its
+# weight it packs, and stays so. Dry grains lie densely from the start.
+fn test_snow() {
+    test_group("snow");
+    var fresh: f64[2];
+    var after: f64[2];
+    for (var k = 0; k < 2; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        pail(&w, 0.1);
+        var kind = grit(&w, 900.0, 0.7, 500.0 * f64_from(k == 0));
+        for (var l = 0; l < 28; l = l + 1) {
+            var y: f64 = top_of(&w, 1.0) + 5.0 * size();
+            for (var i = 0; i < 4; i = i + 1) {
+                var x: f64 = size() * (5.0 * (f64_from(i % 2) - 0.5) + 2.0 * part());
+                var z: f64 = size() * (5.0 * (f64_from(i / 2) - 0.5) + 2.0 * part());
+                tawami_push(&w, tawami_grain(&w, kind, x, y, z), 0.0, -0.1, 0.0);
+            }
+            for (var t = 0; t < 4; t = t + 1) { tawami_frame(&w); }
+        }
+        for (var t = 0; t < 30; t = t + 1) { tawami_frame(&w); }
+        fresh[k] = filled(&w);
+        tawami_gravity(&w, 0.0, -300.0, 0.0);
+        for (var t = 0; t < 30; t = t + 1) { tawami_frame(&w); }
+        tawami_gravity(&w, 0.0, -9.81, 0.0);
+        for (var t = 0; t < 30; t = t + 1) { tawami_frame(&w); }
+        after[k] = filled(&w);
+        tawami_drop(&w);
+    }
+    told("fresh snow fills of its space", fresh[0]);
+    told("  and once it was pressed", after[0]);
+    told("dry grains", fresh[1]);
+    told("  and once they were pressed", after[1]);
+    assert(fresh[0] < 0.7 * fresh[1], "snow lies loosely");
+    assert(after[0] > 1.3 * fresh[0], "pressing packs it, and it stays so");
+    assert(after[1] < 1.15 * fresh[1], "dry grains don't pack");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    test_strength();
+    test_wall();
+    test_snow();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

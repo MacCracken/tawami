@@ -2537,14 +2537,14 @@ _tawami_dents_flow_ones has to look at. desk: as that of _tawami_cube_hold_fours
 # ── sand (src/grain.cyr) ──
 
 def grains_rub():
-    names = ('hh', 'zero', 'one', 'sunk')
+    names = ('hh', 'zero', 'one', 'sunk', 'neck')
     k = Kernel('_tawami_grains_rub_fours', ('rsi', 'rdi', 'rcx', 'rdx'), names, ('to', 'deep'))
     k.names = ('from', 'places', 'were', 'desk')
     k.about = """
-_tawami_grain_rub_one for four contacts at a time, which lie together from `from` to `to`. desk: h², 0, 1, and below which
-part of how far apart two are when they touch they are too deep in each other. The fours with such a pair are listed
+_tawami_grain_rub_one for four contacts at a time, which lie together from `from` to `to`. desk: h², 0, 1, below which
+part of how far apart two are when they touch they are too deep in each other, and below which those that stick don't let go. The fours with such a pair are listed
 from where `deep` says, which then says where that ended."""
-    hh, zero, one, sunk = [k.number(n) for n in names]
+    hh, zero, one, sunk, neck = [k.number(n) for n in names]
     k.raw(f'cmp rsi, {k.word("to")}')
     k.raw('jae 9f')
     def rows(base, at, want):
@@ -2571,13 +2571,18 @@ from where `deep` says, which then says where that ended."""
     stiff = one / (hh * light)
     f = [k.load(f'[rsi+{128 + 32 * i}]') for i in range(3)]
     into, held = k.dot(way, n), k.dot(f, n)
-    push = held - stiff * (into + k.more(gap, zero))
+    # those that stick and have touched
+    stick = field(7)
+    bound = (stick > zero) & (gap < neck * near)
+    bound = bound & ((gap <= zero) | k.differs(f[0], zero) | k.differs(f[1], zero) | k.differs(f[2], zero))
+    pull = stick & bound
+    push = held - stiff * (into + k.without(k.more(gap, zero), bound))
     side = [(f[i] - held * n[i]) - stiff * (way[i] - into * n[i]) for i in range(3)]
-    most = rub * push
+    most = rub * (push + pull)
     long = k.dot(side, side)
     part = k.pick(long > most * most, most / k.sqrt(long), one)
     fine = (light > zero) & (far > zero)
-    does = push > zero
+    does = push > zero - pull
     g = [k.pick(fine, (side[i] * part + push * n[i]) & does, f[i]) for i in range(3)]
     for i in range(3): k.store(f'[rsi+{128 + 32 * i}]', g[i])
     d = [hh * (g[i] - f[i]) for i in range(3)]
@@ -2591,7 +2596,7 @@ from where `deep` says, which then says where that ended."""
     k.raw('add rax, 8')
     k.raw(f'mov {k.word("deep")}, rax')
     k.raw('8:')
-    k.raw('add rsi, 224')
+    k.raw('add rsi, 256')
     k.raw('jmp 1b')
     return k
 

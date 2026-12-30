@@ -19,8 +19,8 @@ struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64;
 struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; riding: TawamiBuf; }
 
 # All grains of a world (src/grain.cyr).
-# - sorts, spans: these; many: how many grains; known: how many of them the last search of all knew, or those since;
-#   largest: the largest radius.
+# - sorts, spans: these; kinds: for each point which sort it is of; sticky: 1 when one of them sticks. many: how many
+#   grains; known: how many of them the last search of all knew, or those since; largest: the largest radius.
 # - rubs: the contacts, in fours, and olds: those from before the last search. gangs: who works on them, and hues:
 #   where each colour begins among these, and where the last one ends. early: how many fours belong to gangs. Those
 #   behind them came later.
@@ -44,7 +44,7 @@ struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; riding: Taw
 # - borders: where the contacts are of which one sleeps and the other doesn't, among the first `looked` fours; -1 when
 #   somebody has fallen asleep or woken up since (src/nap.cyr).
 struct TawamiGrains {
-    sorts: TawamiBuf; spans: TawamiBuf; many; known; largest: f64;
+    sorts: TawamiBuf; spans: TawamiBuf; kinds: TawamiBuf; many; known; largest: f64; sticky;
     rubs: TawamiBuf; olds: TawamiBuf; gangs: TawamiBuf; hues: i64[9]; early;
     pushes: TawamiBuf; bases: TawamiBuf; paces: TawamiBuf; starts: TawamiBuf; gaits: TawamiBuf; slack: f64; roam: f64;
     mean_x: f64; mean_y: f64; mean_z: f64; since; lasts; small: f64; searches; strays; strayed;

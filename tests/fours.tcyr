@@ -627,6 +627,7 @@ fn test_grains() {
     s.uneven = 0.2;
     s.density = 2650.0;
     s.slope = 0.6;
+    s.sticks = 0.0;
     var kind = tawami_sand(&w, &s);
     for (var i = 0; i < 24; i = i + 1) { tawami_grain(&w, kind, 0.02 * f64_from(i), 0.0, 0.0); }
     tawami_frame(&w);
@@ -660,6 +661,7 @@ fn test_grains() {
             store64(c + 32, (12 + i) * _TAWAMI_ROW);
             x[8] = 0.01;
             x[12] = 0.1 * f64_from(luck(4));
+            x[28] = 2.0 * f64_from(luck(3));         # some hold on to each other
             var far: f64 = 0.01 + any(-0.0004, 0.0004);
             if (luck(40) == 0) { far = 0.0; }        # in one place
             for (var k = 0; k < 3; k = k + 1) {

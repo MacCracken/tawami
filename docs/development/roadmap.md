@@ -99,7 +99,7 @@ For games: grains are points of this library ([ADR 0035](../adr/0035-grains-are-
 - [x] **6.2 Grains** (2026-12-30) among themselves and with bodies: `tawami_sand`, `tawami_grain` ([guide](../guides/sand.md)). A heap stands as steeply as was said and comes to rest to the last bit, and a bin carries its sand with its walls, as in Janssen's experiment ([note 023](../architecture/023-what-makes-a-heap-stand.md)). Beyond the plan: heaps sleep, and points that lie on a body
       are held four at a time.
 - [x] **6.3 Grains meet cloth and solids** (2026-12-30), and each pushes the other: a hammock with gravel, a bag whose rim carries all that is in it, a heap that sleeps on jelly. What a cloth needs for that is small steps ([note 024](../architecture/024-what-carries-much-wants-small-steps.md)). Beyond the plan: a search that takes thin and thick things each by their own measure, and so finds 70 times fewer pairs.
-- [ ] **6.4 Grains that stick**: wet sand and snow
+- [x] **6.4 Grains that stick** (2026-12-30), by a strength in Pa ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)): a block parts at what it was given, a wall of wet sand stands as high as it may, and snow falls loosely and packs when it is pressed ([note 025](../architecture/025-how-grains-hold-together.md)).
 - [ ] **Release 0.5.0**
 
 ## 0.6.0 — In the engine

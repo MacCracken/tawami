@@ -47,7 +47,8 @@
 - **Phase 5.1 is done**: sheets of metal, paper and plastic stay bent, drawn out or twisted when it was too much for them (`tawami_sheet`, [ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)), and solids keep a dent (`tawami_solid_yields`, [ADR 0032](../adr/0032-a-cube-takes-on-a-form.md), [guide](../guides/soft-solids.md#what-keeps-a-dent)).
 - **Phase 5.2 is done**: cloth tears along its threads (`tawami_tears`, [ADR 0033](../adr/0033-a-tear-goes-by-energy.md)), by the numbers of a strip test and a trouser test, and solids break between their cubes (`tawami_solid_tears`, [ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)), by their strength and what tearing takes ([guide](../guides/tearing.md)). With it M5 is done.
 - **Phase 6.2 is done**: sand, as grains that are points of this library (`tawami_sand`, `tawami_grain`, [ADR 0035](../adr/0035-grains-are-points-of-this-library.md), [guide](../guides/sand.md)). 
-- **Phase 6.3 is done**: grains on cloth, in bags and on solids, each pushing the other. Next is 6.4: grains that stick, for wet sand and snow.
+- **Phase 6.3 is done**: grains on cloth, in bags and on solids, each pushing the other. 
+- **Phase 6.4 is done**: grains that stick, by a strength ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)), for wet sand and snow. With it M6 is done, and 0.5.0 can be released on the maintainer's word.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -81,7 +82,7 @@
 - what breaks: cuts through boxes, a ball and a ring, how many pieces there are, and whether their surface is closed and has the shape's volume in it (`tests/rift.tcyr`); a strip, a bar and a sheet with a slit against their formulas (`tests/rend.tcyr`, `tests/slit.tcyr`); and what the pieces do: they fall, slide on each other as Coulomb says, and sleep (`tests/shards.tcyr`)
 - nothing dips in (`tests/dips.tcyr`): 1,772 threads and faces that are flung at a box, a ball, a disc and a gap, how deep they are by plain formulas in every small step, and the same without kernels
 - the kernels (`tests/fours.tcyr`): contacts, looks, searches, cubes with and without forms of their own, riders, points on bodies and grains with random numbers, with them and without, to the last bit
-- sand: how large and heavy grains are, two that hit each other against Coulomb's law, one on three others and one on the side of another against statics (`tests/grain.tcyr`); how steep heaps stand, and that they come to rest (`tests/sand-heap.tcyr`); what the floor of a bin carries, that in each small step nobody is overlooked, by looking at all pairs, sleep, and threads (`tests/sand.tcyr`); a bag whose rim carries all that is in it, grains that are thrown at a sheet with up to 16 m/s, and a heap on jelly (`tests/sand-on.tcyr`)
+- sand: how large and heavy grains are, two that hit each other against Coulomb's law, one on three others and one on the side of another against statics (`tests/grain.tcyr`); how steep heaps stand, and that they come to rest (`tests/sand-heap.tcyr`); what the floor of a bin carries, that in each small step nobody is overlooked, by looking at all pairs, sleep, and threads (`tests/sand.tcyr`); a bag whose rim carries all that is in it, grains that are thrown at a sheet with up to 16 m/s, and a heap on jelly (`tests/sand-on.tcyr`); and grains that stick: blocks that are pulled apart, walls against Mohr and Coulomb, and snow (`tests/sand-wet.tcyr`)
 - sixteen fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, of which 1 is not reached, and more than 2 would be an error
@@ -95,7 +96,7 @@
 - the fifteenth: 30 random worlds with solids that break (`tests/rift.fcyr`): nothing passes through anything, no piece gets into a body, no energy is won, motion stays, and all ways of working end alike. 1,000 more were run at home
 - the sixteenth: 40 random worlds of sand, some with a cloth, ropes and jelly in it (`tests/sand.fcyr`), thrown, held, moved and let go: all grains that touch each other, a thread or a face are among the contacts, sand gains no energy by itself, a sleeper doesn't move by a bit, and all ways of working end alike. 700 more were run at home
 - all suites and that fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
-- sixteen examples with the output they must print
+- seventeen examples with the output they must print
 - a small room with everything in it (`tests/room.cyr`), which takes each of the 92 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
 - `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
@@ -120,6 +121,17 @@ The goal of 0.2.0 was 4 ms for 1,024 points with eight threads, contact included
 These are the times of 0.2.0. Since then nothing dips into a body any more ([ADR 0027](../adr/0027-nothing-dips-in.md)). Measured by turns with 0.2.0 beside it, that takes 4 to 13 % more time with one thread. With eight the cloth that falls and touches itself takes 3.6 ms, as without it, and one that falls over the table 2.1 ms in place of 1.8. In the air there is no difference.
 
 It isn't met by every scene. Where two cloths lie flat on each other, each point has some four contacts, and 512 points take 5 ms. More than four threads bring nothing there: a round of contacts is too short to share. Where a cloth falls and touches itself, eight threads are 2.6 times as fast as one, as a quarter of the time is work for one thread only.
+Sand, on 2026-12-30, on the same machine when it was quiet, 20 small steps a frame, in ms:
+
+| 4,096 grains of 1 cm | 1 thread | 8 |
+|---|---|---|
+| a block of them falls apart on a floor, the worst frame | 21 | 8.5 |
+| the same, in the mean of 30 frames | 13.7 | 5.8 |
+| at rest, and awake | 5.3 | 2.2 |
+| asleep | 0.01 | |
+
+That is 1.3 µs for a grain and frame at rest, and three to five where all of them hit each other. The goal of 10,000 in real time is met by several threads.
+
 What could still help:
 - **Kernels for sheets.** A frame of 1,024 points takes 14.3 ms with one thread and 2.3 with eight, where a cloth takes 2.1 and 1.0 at the same time on the same machine.
 - **A quicker search for solids.** With two balls of 300 cubes on each other it takes half of a frame, and nearly all that it finds belongs to one ball. While a solid keeps its form, more or less, its own parts needn't be looked at for each other.

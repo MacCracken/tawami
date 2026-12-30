@@ -56,3 +56,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0033](0033-a-tear-goes-by-energy.md) | A tear goes by energy, and runs between the meshes | — |
 | [0034](0034-a-solid-tears-between-its-cubes.md) | A solid tears between its cubes, and its surface is cut open with it | — |
 | [0035](0035-grains-are-points-of-this-library.md) | Grains are points of this library | D10 |
+| [0036](0036-what-has-touched-may-hold.md) | What has touched may hold: wet sand and snow | — |

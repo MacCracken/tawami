@@ -114,9 +114,11 @@ fn sandbox(threads) {
     s.uneven = 0.2;
     s.density = 2650.0;
     s.slope = 0.6;
+    s.sticks = 0.0;
     var one = tawami_sand(&w, &s);
     s.radius = 0.002;
     s.slope = 1.0;
+    s.sticks = 800.0;                                # the fine one is wet
     var other = tawami_sand(&w, &s);
     for (var i = 0; i < 180; i = i + 1) {
         var kind = one;

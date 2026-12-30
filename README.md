@@ -4,7 +4,7 @@
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
 > **Status: 0.4.0, dents and tears.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Sand is there on `main`, on cloth and jelly as well; snow comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Sand and snow are there on `main`, for 0.5.0 ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -117,7 +117,7 @@ Cloth parts along its threads where it is pulled too hard, and a tear goes on wi
 
 Solids break between their cubes: `tawami_solid_tears(&w, solid, &shape, 40000.0, 15.0)` has their strength in Pa, and what a square metre of tearing takes in J ([ADR 0034](docs/adr/0034-a-solid-tears-between-its-cubes.md)). What was within shows, touches, and can have a material of its own.
 
-## Sand
+## Sand and snow
 
 ```cyrius
 var s: TawamiSand;
@@ -125,11 +125,12 @@ s.radius = 0.002;                                               # m
 s.uneven = 0.1;                                                 # some up to a tenth larger or smaller
 s.density = 2650.0;                                             # kg/m³
 s.slope = 0.65;                                                 # how steep a heap of it stands
+s.sticks = 0.0;                                                 # Pa: some hundreds for wet sand, and for snow
 var kind = tawami_sand(&w, &s);
 tawami_grain(&w, kind, x, y, z);                                # as often as you like
 ```
 
-Thousands of grains fall, pile up and come to rest ([guide](docs/guides/sand.md)). You say how steep a heap stands, and it does, within some 5 %. The walls of a bin carry most of what is in it, as Janssen measured in 1895 ([note 023](docs/architecture/023-what-makes-a-heap-stand.md)). It lies on cloth and jelly, too: a [hammock](docs/examples/hammock.cyr) of 26 g holds 340 g of gravel.
+Thousands of grains fall, pile up and come to rest ([guide](docs/guides/sand.md)). You say how steep a heap stands, and it does, within some 5 %. The walls of a bin carry most of what is in it, as Janssen measured in 1895 ([note 023](docs/architecture/023-what-makes-a-heap-stand.md)). It lies on cloth and jelly, too: a [hammock](docs/examples/hammock.cyr) of 26 g holds 340 g of gravel. Wet sand stands as a wall as high as it may, and snow falls loosely and packs under a foot ([ADR 0036](docs/adr/0036-what-has-touched-may-hold.md)).
 
 ## Sleep
 
