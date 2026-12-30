@@ -20,12 +20,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An example, a [strip of canvas](docs/examples/canvas.cyr) that carries 800 kg, and 90 with a cut of 4 cm.
 - `tests/tear.fcyr`, the fourteenth fuzzer: 48 random worlds with cloth that is jerked, cut, blown at and thrown. Nothing passes through anything, no energy is won, motion stays, and threads and kernels change nothing.
 - `tests/clay.fcyr`, the thirteenth fuzzer: 40 random worlds with lumps that yield, are thrown and hit each other. No energy is won, motion stays, and threads and kernels change nothing.
+- **Solids that break** (`tawami_solid_tears`) between their cubes, by two numbers: the strength, and how many joules a square metre of tearing takes ([ADR 0034](docs/adr/0034-a-solid-tears-between-its-cubes.md), [guide](docs/guides/tearing.md#solids-that-break)). Strips of rubber begin to tear within 4 % of the energy that was asked for, a sheet with a slit within 5 % of the length that the formula of fracture mechanics gives, and a bar without a flaw within 0.5 % of where its law has that stress. Pieces fall, slide on each other as Coulomb says, and come to rest.
+- `tawami_rind_corners`, `tawami_rind_triangles`, `tawami_rind_places`, `tawami_rind_homes` and `tawami_rind_faces` say what there is to draw of such a solid, with all that was laid open. The surface stays closed, but for gaps too small to see in some shapes. `tawami_rind_to_katachi` makes a part of a model from it, with a material of its own for what was within.
+- `tawami_solid_cut` cuts a solid with a triangular blade, and `tawami_solid_torn` says at how many places it has parted.
+- An example, a [slab of cheese](docs/examples/cheese.cyr) that carries 5 kg, and 1.5 with a cut of 1 cm.
+- `tests/rift.fcyr`, the fifteenth fuzzer: 30 random worlds with solids that are flung, jerked and cut until they break. Nothing passes through anything, no piece gets into a body, no energy is won, motion stays, and threads and kernels change nothing. A thousand more worlds were run at home.
 
 ### Fixed
 - **A lump that hits something hard no longer blows up for a moment.** In 0.3.0 one or two of 1,000 lumps that hit a floor with 3 to 8 m/s did, as corners of their lattice weighed next to nothing beside others. Now no point weighs less than a fiftieth of one within the solid, and of 2,000 lumps none does.
+- **A cube that is turned inside out no longer throws its points.** In 0.3.0 it could, when a solid fell hard on something narrow: in the case that is now a test, by 1.5 m in a small step ([note 022](docs/architecture/022-what-has-just-parted-isnt-apart.md)).
+- **A block that falls across a long bar no longer hangs in the air.** A face beside the bar was taken to be as deep in it as the bar is long, so the block stopped again and again. A solid that stopped so hard also began the next small step with that blow.
+- **What can't be moved apart no longer stops dead.** Where things push each other to and fro, as in a tight fold, they stopped where they were. Now they go on together for that small step, with the motion that they have together.
+- Two parts that are less than a millionth of a metre apart could be taken for passing through each other by rounding alone.
 - **Lumps come all the way to rest.** On the middle one of 48 random lumps on a floor a force of 6e-4 of its weight was left. It is 2e-13 now.
 
 ### Changed
+- **Worlds in which things touch each other move by other digits than in 0.3.0** where something had to be kept from passing through something else. All pairs that break that rule are found first, on all threads, and then put right. And whether two parts have another way past each other is asked by the hull of what lies between them, which gives the same answers in a quarter of the time.
 - **Solids whose surface cuts through cubes move by other digits than in 0.3.0**, for the same reason. Their weight and its middle are still those of the shape. The products that tell how they turn about a slanted axis are off by up to 0.6 %. Boxes, cloths and ropes move as they did.
 
 ## [0.3.0] - 2026-12-29

@@ -1,0 +1,204 @@
+# rift.fcyr — random solids that break: flung at bodies and at each other, jerked apart and cut. Some fly free, and must
+# keep their motion and never win energy, however much of them parts. In all of them nothing may pass through anything,
+# pieces of one solid through each other included, and no piece may get into a body. And all ways of working have to end
+# alike.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/cross.cyr"
+include "tests/shapes.cyr"
+
+# Three numbers.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# 10 to the power of a number between a and b.
+fn power(a: f64, b: f64): f64 {
+    var x: f64 = 0.5 * (a + b) + 0.5 * (b - a) * part();
+    var y: f64 = ganita_f64_exp_cr(2.302585092994046 * x);
+    return y;
+}
+
+# A random solid of some cubes at a random place, as weak as it likes, thrown, turning and jerked. h: room for its
+# shape.
+fn random_brittle(w: *TawamiWorld, h: *Shape, x: f64, y: f64, z: f64): i64 {
+    var s: *TawamiShape = begin(h);
+    var size: f64 = 0.02 + 0.01 * part();
+    var cube: f64 = size * (1.0 + 0.2 * part());
+    var kind = below(3);
+    if (kind == 0) {                                 # a box that fills its cubes
+        var a: f64 = cube * f64_from(1 + below(3));
+        var b: f64 = cube * f64_from(1 + below(3));
+        add_box(s, 0.0, 0.0, 0.0, a, b, cube * f64_from(1 + below(3)), 0);
+    } else {
+        var far: f64[80];
+        for (var i = 0; i < 80; i = i + 1) { far[i] = size * (1.0 + 0.2 * part()); }
+        if (kind == 1) { add_ball(s, 4 + below(5), 2 + below(3), &far); }
+        else { add_box(s, -size, -size, -size, size, size, size * (0.5 + f64_from(below(2))), 0); }
+        turn(s, 3.0 * part(), 3.0 * part(), 3.0 * part(), 0.0, 0.0, 0.0);
+    }
+    var m: *TawamiStuff = stuff_of(1000.0);
+    m.density = 1000.0;
+    m.young = power(4.0, 6.0);
+    m.poisson = 0.225 * (1.0 + part());
+    var first = tawami_solid(w, s, cube, m);
+    if (first < 0) { return first; }
+    tawami_solid_tears(w, first, s, power(3.0, 5.0), power(-1.0, 1.5));
+    var p: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    set(&p, x, y, z);
+    var q: f64 = 3.0 * part();
+    set(&a, ganita_f64_cos_cr(q), ganita_f64_sin_cr(q), 0.0);
+    set(&b, -ganita_f64_sin_cr(q), ganita_f64_cos_cr(q), 0.0);
+    tawami_solid_put(w, first, &p, &a, &b);
+    var v: f64[3];
+    var o: f64[3];
+    set(&v, 2.0 * part(), 3.0 * part() - 1.0, 2.0 * part());
+    set(&o, 40.0 * part(), 40.0 * part(), 40.0 * part());
+    var jolt: f64 = power(-1.0, 0.7);
+    for (var i = first; i < first + tawami_solid_points(w, first); i = i + 1) {
+        tawami_where(w, i, &p);
+        tawami_push(w, i, v[0] + o[1] * (p[2] - z) - o[2] * (p[1] - y) + jolt * part(),
+          v[1] + o[2] * (p[0] - x) - o[0] * (p[2] - z) + jolt * part(),
+          v[2] + o[0] * (p[1] - y) - o[1] * (p[0] - x) + jolt * part());
+    }
+    for (var i = below(3); i > 0; i = i - 1) {
+        var blade: f64[9];
+        for (var k = 0; k < 9; k = k + 1) { blade[k] = 3.0 * size * part(); }
+        tawami_solid_cut(w, first, &blade);
+    }
+    return first;
+}
+
+# Motion and energy, four numbers.
+fn all_of(w: *TawamiWorld, out: *f64) {
+    for (var k = 0; k < 4; k = k + 1) { out[k] = 0.0; }
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        for (var k = 0; k < 3; k = k + 1) {
+            out[k] = out[k] + v[3] * v[k];
+            out[3] = out[3] + 0.5 * v[3] * v[k] * v[k];
+        }
+    }
+    return 0;
+}
+
+# How many worlds had something that broke by itself, and how many points became two in all.
+var ripped = 0;
+var points_more = 0;
+
+# How much deeper a corner is in a body than it was in the row `then` of `many` points, or than its rim, at most. What a
+# tear has just laid open may be in one, when the solid is crushed, and comes out slowly.
+fn sunken(w: *TawamiWorld, then: *TawamiBuf, many): f64 {
+    var deep: f64 = 0.0;
+    for (var i = 0; i < many; i = i + 1) {
+        if (within_solid(w, i) == 1) { continue; }
+        for (var k = 0; k < tawami_bodies(w); k = k + 1) {
+            var n: f64[3];
+            var was: f64 = _tawami_gap(_tawami_body_at(w, k), _tawami_row(then, i), &n);
+            var is: f64 = _tawami_gap(_tawami_body_at(w, k), _tawami_row(_tawami_place(w), i), &n);
+            deep = _tawami_more(deep, _tawami_less(was, 0.0) - is);
+        }
+    }
+    return deep;
+}
+
+# World `turn`, made anew from its number, by some threads and with or without kernels. judge: whether somebody looks.
+# The places of all points at the end, mixed into one number.
+fn world(turn, h: *Shape, threads, fours, judge): i64 {
+    seed = 88172645463325252 + 9000011 * turn;
+    for (var i = 0; i < 8; i = i + 1) { next(); }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    w.fours = w.fours & fours;
+    tawami_threads(&w, threads);
+    tawami_rate(&w, 1000, 1);                        # so that somebody can look after each
+    var free = turn % 3 == 0;
+    if (free == 1) { tawami_gravity(&w, 0.0, 0.0, 0.0); }
+    random_brittle(&w, h, 0.01 * part(), 0.12, 0.01 * part());
+    if (turn % 3 == 2) { random_brittle(&w, h, 0.03 * part(), 0.25, 0.03 * part()); }
+    var each = turn % 6 > 1;
+    if (each == 1) { tawami_each_other(&w, 0.2 + 0.2 * part()); }
+    if (free == 0) {
+        var a: f64[3];
+        var b: f64[3];
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &b, 0.5);
+        set(&a, -0.1, 0.03, 0.02 * part());
+        set(&b, 0.1, 0.03, 0.02 * part());
+        tawami_capsule(&w, &a, &b, 0.01, 0.3);
+    }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken(tawami_error_text(tawami_error(&w)), turn); }
+    if (below(4) == 0) { tawami_sleep(&w, 0.001); }
+    var begin_with = tawami_points(&w);
+    var before: f64[4];
+    var now: f64[4];
+    all_of(&w, &before);
+    var top: f64 = before[3];
+    var then: TawamiBuf;
+    _tawami_buf_init(&then);
+    for (var i = 0; i < 200; i = i + 1) {
+        var many = tawami_points(&w);
+        if (judge == 1) {
+            if (_tawami_buf_room(&then, many, 32) == 0) { broken("memory", turn); }
+            memcpy(then.ptr, _tawami_row(_tawami_place(&w), 0), 32 * many);
+            then.len = many;
+        }
+        tawami_frame(&w);
+        if (judge == 0) { continue; }
+        if (w.each == 1 && passed(&w, &then) > 0) { broken("something passed through something", turn); }
+        if (free == 1) {
+            all_of(&w, &now);
+            if (!(now[3] <= top * 1.0000000001)) { broken("energy was won", turn); }
+        } elif (!(sunken(&w, &then, many) < 0.000011)) {
+            broken("a corner gets into a body", turn);
+        }
+    }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken(tawami_error_text(tawami_error(&w)), turn); }
+    if (judge == 1 && free == 1) {
+        var size: f64 = f64_sqrt(before[3]);
+        for (var k = 0; k < 3; k = k + 1) {
+            if (!(f64_abs(now[k] - before[k]) < 0.0000000001 * (f64_abs(before[k]) + size))) { broken("motion", turn); }
+        }
+    }
+    if (judge == 1) {
+        ripped = ripped + (tawami_points(&w) > begin_with);
+        points_more = points_more + tawami_points(&w) - begin_with;
+    }
+    var mix = 1469598103934665603;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: *i64 = _tawami_row(_tawami_place(&w), i);
+        for (var k = 0; k < 3; k = k + 1) { mix = (mix ^ p[k]) * 1099511628211; }
+    }
+    _tawami_buf_drop(&then);
+    tawami_drop(&w);
+    return mix;
+}
+
+# Every world three ways: looked at, by three threads, and without kernels.
+fn main(): i64 {
+    alloc_init();
+    var h: *Shape = new_shape();
+    for (var turn = 0; turn < 30; turn = turn + 1) {
+        var one = world(turn, h, 1, 1, 1);
+        if (world(turn, h, 3, 1, 0) != one) { broken("three threads", turn); }
+        if (world(turn, h, 1, 0, 0) != one) { broken("no kernels", turn); }
+    }
+    fl_free(h);
+    print("fuzz: 30 random worlds with solids that break, three ways each; it did in ", 74);
+    fmt_int(ripped);
+    print(", and points became two: ", 25);
+    fmt_int(points_more);
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

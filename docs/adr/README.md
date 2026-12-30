@@ -54,3 +54,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0031](0031-a-sheet-remembers-its-bends.md) | A sheet remembers its bends, by the force and not by the length | — |
 | [0032](0032-a-cube-takes-on-a-form.md) | A cube that can't take more takes on another form | — |
 | [0033](0033-a-tear-goes-by-energy.md) | A tear goes by energy, and runs between the meshes | — |
+| [0034](0034-a-solid-tears-between-its-cubes.md) | A solid tears between its cubes, and its surface is cut open with it | — |

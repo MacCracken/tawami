@@ -11,9 +11,9 @@ include "dist/tawami.cyr"
 const AROUND = 48;
 const RINGS = 23;
 
-# The ball: its corners and triangles.
-var PLACES: f64[3318];
-var FACES: i64[6624];
+# The ball: its corners and triangles, 3 numbers for each.
+var PLACES: *f64 = 0;
+var FACES: *i64 = 0;
 
 # How far ring j is from the pole at the top, in degrees. The rings are close to each other at both poles, where the
 # ball is pressed flat.
@@ -37,6 +37,8 @@ fn triangle(n, a, b, c): i64 {
 # Makes the ball around (0, 0, 0).
 fn ball(shape: *TawamiShape, radius: f64) {
     var last = 1 + RINGS * AROUND;
+    PLACES = _tawami_f64s(alloc(24 * (last + 1)));
+    FACES = _tawami_i64s(alloc(48 * AROUND * RINGS));
     for (var k = 0; k < 3; k = k + 1) {
         PLACES[k] = 0.0;
         PLACES[3 * last + k] = 0.0;
@@ -62,9 +64,9 @@ fn ball(shape: *TawamiShape, radius: f64) {
         }
         n = triangle(n, last, corner(i, RINGS), corner(i + 1, RINGS));
     }
-    shape.places = &PLACES;
+    shape.places = PLACES;
     shape.corners = last + 1;
-    shape.faces = &FACES;
+    shape.faces = FACES;
     shape.triangles = n;
     return 0;
 }

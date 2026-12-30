@@ -90,17 +90,47 @@ fn _tawami_nudge_of(w: *TawamiWorld, r: *TawamiPair): i64 {
 }
 
 # Puts the number of a turn at all riders of a solid.
-fn _tawami_mark_riders(marks: *i64, n: *TawamiSolid, turn): i64 {
-    for (var i = n.corner; i < n.corner + n.corners; i = i + 1) { marks[i] = turn; }
+fn _tawami_mark_riders(w: *TawamiWorld, marks: *i64, n: *TawamiSolid, turn): i64 {
+    var walk = 0;
+    var g: TawamiStretch;
+    while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+        for (var i = g.first; i < g.first + g.many && g.rider >= 0; i = i + 1) { marks[i] = turn; }
+    }
+    return 0;
+}
+
+# Notes that something is about to be moved so: 1, or 0 when memory is refused. That is asked again, and then it is an
+# error.
+fn _tawami_nudge_begins(w: *TawamiWorld): i64 {
+    if (_tawami_moved_room(w) == 0) { return 0; }
+    if (w.nudged == 0) {
+        w.dip_turns = w.dip_turns + 1;
+        w.nudged = w.dip_turns;
+    }
+    return 1;
+}
+
+# Notes that a point has been moved so. When it touches bodies, it feels them from where it was put.
+fn _tawami_nudge_point(w: *TawamiWorld, id): i64 {
+    var b: *TawamiBuf = _tawami_moved(w);
+    store64(b.ptr + 8 * id, w.nudged);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    if (q.w < 0.0) { return 0; }
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        var f: *TawamiFour = _tawami_felt(w, i, id);
+        f.w = _tawami_gap(_tawami_body_at(w, i), q, f);
+    }
     return 0;
 }
 
 # Notes that the points of a pair, and the riders beside them, have been moved so.
 fn _tawami_nudged(w: *TawamiWorld, r: *TawamiClose): i64 {
-    if (_tawami_moved_room(w) == 0) { return 0; }    # that is asked again, and then it is an error
-    if (w.nudged == 0) {
-        w.dip_turns = w.dip_turns + 1;
-        w.nudged = w.dip_turns;
+    if (_tawami_nudge_begins(w) == 0) { return 0; }
+    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 0) {
+        _tawami_nudge_point(w, r.a);
+        _tawami_nudge_point(w, r.b);
+        _tawami_nudge_point(w, r.c);
+        return _tawami_nudge_point(w, r.d);
     }
     var b: *TawamiBuf = _tawami_moved(w);
     var marks: *i64 = _tawami_i64s(b.ptr);
@@ -108,11 +138,10 @@ fn _tawami_nudged(w: *TawamiWorld, r: *TawamiClose): i64 {
     marks[r.b] = w.nudged;
     marks[r.c] = w.nudged;
     marks[r.d] = w.nudged;
-    if (_tawami_riding(w, r.a, r.b, r.c, r.d) == 0) { return 0; }
     var mounts: i64[4];
     var many = _tawami_mounts_of(w, r.a, r.b, r.c, r.d, &mounts);
     for (var k = 0; k < many; k = k + 1) {
-        _tawami_mark_riders(marks, mounts[k], w.nudged);
+        _tawami_mark_riders(w, marks, mounts[k], w.nudged);
     }
     return 0;
 }
@@ -279,7 +308,7 @@ fn _tawami_dip_found(w: *TawamiWorld, note: *TawamiNote, lows, many): i64 {
 # The body of pair i stops its patch at its lowest place, and then the bodies stop its points. 1, or 0 when memory is
 # refused.
 #must_use
-fn _tawami_undip(w: *TawamiWorld, i, hh: f64): i64 {
+fn _tawami_undip(w: *TawamiWorld, i, hh: f64, turn): i64 {
     var r: *TawamiPair = _tawami_pair_at(w, i);
     var low: TawamiHold;
     if (_tawami_dipped(w, r, &low) == 0) { return 1; }             # another one has helped
@@ -297,7 +326,12 @@ fn _tawami_undip(w: *TawamiWorld, i, hh: f64): i64 {
     var mounts: i64[4];
     var many = _tawami_mounts_of(w, r.a, r.b, r.c, r.c, &mounts);
     var fine = 1;
-    for (var k = 0; k < many; k = k + 1) { fine = fine & _tawami_ride_stop(w, mounts[k], 1, _tawami_desk(w)); }
+    # When bodies pull back riders that press less now, the patch sinks in again, and so on. That ends well, but it may
+    # take longer than there is time for. So then riders are only pushed out.
+    for (var k = 0; k < many; k = k + 1) {
+        if (turn < _TAWAMI_DIP_TURNS / 2) { fine = fine & _tawami_ride_stop(w, mounts[k], 1, _tawami_desk(w)); }
+        else { _tawami_ride_push(w, mounts[k]); }
+    }
     return fine;
 }
 
@@ -315,7 +349,17 @@ fn _tawami_dip_stop(w: *TawamiWorld, i): i64 {
     for (var turn = 0; turn < 4 && _tawami_dipped(w, r, &low) == 1; turn = turn + 1) {
         var part: f64 = 0.5;
         if (turn == 3) { part = 0.0; }
-        for (var k = 0; k < many; k = k + 1) { _tawami_rein(w, mounts[k], _tawami_was(w), _tawami_place(w), part); }
+        for (var k = 0; k < many; k = k + 1) {
+            if (_tawami_loose(mounts[k]) == 0) { _tawami_rein(w, mounts[k], _tawami_was(w), _tawami_place(w), part); }
+        }
+        for (var k = 0; k < ones; k = k + 1) {
+            var n: *TawamiSolid = _tawami_mount_of(w, ids[k]);
+            if (n != 0 && _tawami_loose(n) == 1) { _tawami_rein_note(w, ids[k], part); }
+        }
+        for (var k = 0; k < many; k = k + 1) {
+            if (_tawami_loose(mounts[k]) == 0) { continue; }
+            _tawami_rein_noted(w, mounts[k], _tawami_was(w), _tawami_place(w), 0);
+        }
         for (var k = 0; k < ones; k = k + 1) {
             if (_tawami_mount_of(w, ids[k]) != 0) { continue; }                 # it has stopped as a whole
             var p: *TawamiFour = _tawami_row(_tawami_place(w), ids[k]);
@@ -437,8 +481,8 @@ fn _tawami_out_again(w: *TawamiWorld, again): i64 {
             if (turn >= _TAWAMI_DIP_TURNS) {
                 w.dip_stops = w.dip_stops + 1;
                 # Where it was a moment ago may be in the body, if it was moved apart from something.
-                if (w.nudged > 0) { _tawami_go_home(w, i); } else { _tawami_dip_stop(w, i); }
-            } elif (_tawami_undip(w, i, hh) == 0) {
+                if (_tawami_shifted(w) == 1) { _tawami_go_home(w, i); } else { _tawami_dip_stop(w, i); }
+            } elif (_tawami_undip(w, i, hh, turn) == 0) {
                 return -1;
             }
             _tawami_dip_moved(w, i);
@@ -465,7 +509,7 @@ fn _tawami_go_home(w: *TawamiWorld, i): i64 {
     for (var k = 0; k < 3; k = k + 1) {
         var n: *TawamiSolid = _tawami_mount_of(w, ids[k]);
         if (n != 0) {
-            _tawami_ride_home(w, n);
+            _tawami_ride_home_at(w, n, ids[k]);
             continue;
         }
         var o: *TawamiFour = _tawami_row(starts, ids[k]);
@@ -496,7 +540,12 @@ fn _tawami_stay(w: *TawamiWorld): i64 {
         for (var j = 0; j < solids.len; j = j + 1) {
             var n: *TawamiSolid = _tawami_solid_at(w, j);
             if (n.corners == 0 || _tawami_ride_depth(w, n) <= _tawami_dip()) { continue; }
-            _tawami_ride_home(w, n);
+            if (_tawami_loose(n) == 1) {
+                _tawami_ride_deep(w, n, 0.0);
+                _tawami_rein_noted(w, n, _tawami_starts(w), _tawami_place(w), _tawami_was(w));
+            } else {
+                _tawami_ride_home(w, n);
+            }
             found = found + 1;
         }
         if (found == 0) { break; }

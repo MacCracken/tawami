@@ -439,12 +439,82 @@ fn tearing() {
     return 0;
 }
 
+# A block of 10 cm that can tear: 1,000 cubes in the air, where it doesn't; and 125 that fall on a bar with 4 m/s, where
+# it breaks into pieces that touch each other.
+fn breaking() {
+    for (var kind = 0; kind < 5; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var s: *TawamiShape = begin(new_shape());
+        add_box(s, 0.0, 0.0, 0.0, 0.1, 0.1, 0.1, 0);
+        var size: f64 = 0.01;
+        if (kind > 2) { size = 0.02; }
+        var id = tawami_solid(&w, s, size, stuff());
+        if (kind > 0) { tawami_solid_tears(&w, id, s, 12000.0, 20.0); }
+        if (kind == 0) { frames("break/1000_cubes_that_never_tear", &w, 30); }
+        if (kind == 1) { frames("break/1000_cubes_that_could", &w, 30); }
+        if (kind == 2) { frames_by_eight("break/1000_cubes_that_could_by_8_threads", &w, 30); }
+        if (kind > 2) {
+            if (kind == 4) { tawami_threads(&w, 8); }
+            tawami_each_other(&w, 0.4);
+            var a: f64[3];
+            var b: f64[3];
+            for (var k = 0; k < 3; k = k + 1) {
+                a[k] = 0.0;
+                b[k] = f64_from(k == 1);
+            }
+            tawami_floor(&w, &a, &b, 0.5);
+            a[0] = 0.052;
+            a[1] = 0.02;
+            a[2] = -0.1;
+            b[0] = 0.048;
+            b[1] = 0.02;
+            b[2] = 0.2;
+            tawami_capsule(&w, &a, &b, 0.012, 0.3);
+            a[0] = 0.0;
+            a[1] = 0.035;
+            a[2] = 0.0;
+            b[0] = 1.0;
+            b[1] = 0.0;
+            b[2] = 0.0;
+            var up: f64[3];
+            up[0] = 0.0;
+            up[1] = 1.0;
+            up[2] = 0.0;
+            tawami_solid_put(&w, id, &a, &b, &up);
+            for (var i = 0; i < tawami_solid_points(&w, id); i = i + 1) { tawami_push(&w, id + i, 0.0, -4.0, 0.0); }
+            var worst = 0;
+            var all = 0;
+            for (var t = 0; t < 60; t = t + 1) {
+                var from = clock_now_ns();
+                tawami_frame(&w);
+                var long = clock_now_ns() - from;
+                all = all + long;
+                if (long > worst) { worst = long; }
+            }
+            print("  break/on a bar, threads ", 26);
+            fmt_int(1 + 7 * (kind == 4));
+            print(": points became two ", 20);
+            fmt_int(tawami_solid_torn(&w, id));
+            print(", µs for a frame in the mean ", 30);
+            fmt_int(all / 60000);
+            print(", and at most ", 14);
+            fmt_int(worst / 1000);
+            println("");
+        }
+        if (tawami_error(&w) != TAWAMI_ERR_NONE) { println(tawami_error_text(tawami_error(&w))); }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
 # All of them.
 fn main(): i64 {
     alloc_init();
     sheets();
     clay();
     tearing();
+    breaking();
     var w: TawamiWorld;
     cloth(&w, 32);
     frames("frame/cloth_32x32", &w, 10);

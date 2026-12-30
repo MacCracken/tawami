@@ -15,7 +15,7 @@ Laboratories measure two things: how hard a strip is pulled when it breaks, and 
 
 **A whole cloth parts by strength**: where the threads at a point are pulled as hard as a strip breaks at. Before that they become stiff. How stiff a fabric is, is measured at the small loads of use, and by that number it would be some four times as long when it breaks. So from half its elongation on, a thread follows the straight line to where it breaks.
 
-**A tear goes on by energy**: when the cloth would give away, for each metre by which the tear gets longer, what a metre of tearing takes. That is twice the force of the trouser test (Rivlin and Thomas 1953). What it would give away is a sum over the four meshes around the end of the tear, each with its forces and how it lies (Rice 1968; Eshelby's force on a point of the material). It counts forces that cancel each other exactly as nothing.
+**A tear goes on by energy**: when the cloth would give away, for each metre by which the tear gets longer, what a metre of tearing takes. That is twice the force of the trouser test (Rivlin and Thomas 1953). What it would give away is a sum over the four meshes around the end of the tear, each with its forces and how it lies (Rice 1968; Eshelby's force on a point of the material). It counts forces that cancel each other exactly as nothing. What is left of the forces at a point that is being thrown about moves it, and is taken off first.
 
 **A tie takes up that energy.** The two halves of a point hold on to each other when they part. They begin with the force that was there, and let go when they are as far apart as the two behind them were. In between the tie does just the work that this piece of the tear takes. Only then can the next point go.
 
@@ -24,7 +24,7 @@ Laboratories measure two things: how hard a strip is pulled when it breaks, and 
 ## Consequences
 
 - **Positive** — In the trouser test the pull rises to 1.08 times the force that was asked for, and is 0.84 of it in the mean while it tears, in both directions of the cloth (`tests/rip.tcyr`).
-- **Positive** — A flat sheet with a slit tears where the energy says. That comes from another program, with a full system of equations (`scripts/probes/slit.py`). Three nets of 24 × 24 meshes were within 3 % of it, and the two of 16 × 16 in the tests are 4 % above it and 0.2 % below.
+- **Positive** — A flat sheet with a slit tears where the energy says. That comes from another program, with a full system of equations (`scripts/probes/slit.py`). Three nets of 24 × 24 meshes were within 3 % of it, and the two of 16 × 16 in the tests are 5 % above it and 0.2 % below.
 - **Positive** — A strip breaks at 2,982 N/m where 3,000 were asked for, and 15.3 % longer where it should be 15.
 - **Positive** — Nothing passes through anything, torn edges included. In 48 random worlds no energy is won, motion stays, and threads and kernels change no bit (`tests/tear.fcyr`). `tawami_rest`, sleep, wind and the way into a katachi model all know torn cloths.
 - **Negative** — A tear pulls hard on points that weigh next to nothing. With 20 small steps in a frame a light cloth is far too long around the end of a tear, and tears up to a tenth too early, or jerks. `tawami_steps_wanted` counts it, once something pulls.

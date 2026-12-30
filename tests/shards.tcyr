@@ -1,0 +1,196 @@
+# Tests for the pieces of solids that have parted: that they part from each other freely, rub on each other as others
+# do, and come to rest.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+include "tests/cross.cyr"
+
+# A box of nx × ny × nz cubes of 2 cm that can tear, somewhere.
+fn brick(w: *TawamiWorld, nx, ny, nz, young: f64, strength: f64, takes: f64): i64 {
+    var s: *TawamiShape = begin(new_shape());
+    add_box(s, 0.0, 0.0, 0.0, 0.02 * f64_from(nx), 0.02 * f64_from(ny), 0.02 * f64_from(nz), 0);
+    var m: TawamiStuff;
+    m.density = 1000.0;
+    m.young = young;
+    m.poisson = 0.3;
+    var id = tawami_solid(w, s, 0.02, &m);
+    tawami_solid_tears(w, id, s, strength, takes);
+    return id;
+}
+
+# Cuts it in two across y at `y`.
+fn halve(w: *TawamiWorld, id, y: f64) {
+    var b: f64[9];
+    b[0] = -9.0;
+    b[1] = y;
+    b[2] = -9.0;
+    b[3] = -9.0;
+    b[4] = y;
+    b[5] = 30.0;
+    b[6] = 30.0;
+    b[7] = y;
+    b[8] = -9.0;
+    tawami_solid_cut(w, id, &b);
+    return 0;
+}
+
+# Where the middle of all cubes is that lay above y (over = 1) or below: coordinate k.
+fn middle_of(w: *TawamiWorld, y: f64, over, k): f64 {
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var sum: f64 = 0.0;
+    var many: f64 = 0.0;
+    for (var c = 0; c < b.len; c = c + 1) {
+        var ids: *i64 = _tawami_i64s(b.ptr + c * sizeof(TawamiCube));
+        var o: *f64 = _tawami_row(_tawami_woven_row(w), ids[0]);
+        if ((o[1] > y - 0.001) != (over == 1)) { continue; }
+        for (var i = 0; i < 8; i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(w), ids[i]);
+            sum = sum + p[k];
+            many = many + 1.0;
+        }
+    }
+    return sum / many;
+}
+
+# Holds all points that were below y.
+fn fix(w: *TawamiWorld, y: f64) {
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var o: *f64 = _tawami_row(_tawami_woven_row(w), i);
+        if (o[1] < y && _tawami_rides_as(w, i) == 0) { tawami_hold(w, i); }
+    }
+    return 0;
+}
+
+# What is cut off falls, as if nothing had been there: 4.9·t² in t seconds.
+fn test_falls(each) {
+    test_group("what is cut off falls");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_drag(&w, 0.0);
+    var id = brick(&w, 4, 6, 2, 200000.0, 1000000.0, 1000.0);
+    if (each == 1) { tawami_each_other(&w, 0.5); }
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var o: *f64 = _tawami_row(_tawami_woven_row(&w), i);
+        if (o[1] > 0.119) { tawami_hold(&w, i); }
+    }
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+    var from: f64 = middle_of(&w, 0.06, 0, 1);
+    halve(&w, id, 0.06);
+    for (var i = 0; i < 18; i = i + 1) { tawami_frame(&w); }
+    var fell: f64 = from - middle_of(&w, 0.06, 0, 1);
+    var g: f64 = 0.0;
+    g = 9.80665;
+    var should: f64 = 0.5 * g * 0.09;
+    told("fallen in 0.3 s", fell);
+    assert(f64_abs(fell - should) < 0.01 * should, "as far as anything falls");
+    assert(tawami_solid_torn(&w, id) == 15, "it has parted where it was cut, and nowhere else");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A block that is cut across, its lower half fast, on a slope: gravity leans by `slope` instead. The upper half slides
+# with g·(sin - rub·cos), or stays where it is when it rubs enough. To begin with it lies in the cut, where the two are
+# still kin.
+fn test_slides(rub: f64) {
+    test_group("half a block slides on the other");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_drag(&w, 0.0);
+    var id = brick(&w, 5, 4, 3, 200000.0, 1000000.0, 1000.0);
+    tawami_each_other(&w, rub);
+    fix(&w, 0.045);
+    var g: f64 = 9.80665;
+    tawami_gravity(&w, 0.0, -g, 0.0);
+    halve(&w, id, 0.04);
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }                 # it settles
+    var from: f64 = middle_of(&w, 0.04, 1, 0);
+    var high: f64 = middle_of(&w, 0.04, 1, 1);
+    tawami_gravity(&w, 0.6 * g, -0.8 * g, 0.0);
+    for (var i = 0; i < 6; i = i + 1) { tawami_frame(&w); }
+    var far: f64 = middle_of(&w, 0.04, 1, 0) - from;
+    var should: f64 = 0.5 * g * (0.6 - 0.8 * rub) * 0.01;
+    told("slid in 0.1 s", far);
+    if (should > 0.0) {
+        told("  and by Coulomb", should);
+        assert(f64_abs(far - should) < 0.05 * should, "as far as it has to");
+    } else {
+        assert(f64_abs(far) < 0.001, "it stays, but for leaning over");
+    }
+    assert(f64_abs(middle_of(&w, 0.04, 1, 1) - high) < 0.0006, "and doesn't sink in");
+    assert_eq(w.stopped, 0, "nothing had to be stopped");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A box that is too weak for its fall breaks, and its pieces come to rest on the floor, asleep.
+fn test_breaks() {
+    test_group("a box breaks and comes to rest");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var id = brick(&w, 3, 3, 2, 100000.0, 8000.0, 4.0);
+    tawami_each_other(&w, 0.5);
+    tawami_sleep(&w, 0.02);
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = 0.0;
+    a[1] = 0.0;
+    a[2] = 0.0;
+    b[0] = 0.0;
+    b[1] = 1.0;
+    b[2] = 0.0;
+    tawami_floor(&w, &a, &b, 0.6);
+    var p: f64[3];
+    p[0] = 0.0;
+    p[1] = 0.02;
+    p[2] = 0.0;
+    a[0] = 0.8;
+    a[1] = 0.6;
+    b[0] = -0.6;
+    b[1] = 0.8;
+    tawami_solid_put(&w, id, &p, &a, &b);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) { tawami_push(&w, i, 0.0, -4.0, 0.0); }
+    var when = 0;
+    for (var t = 1; t <= 600 && when == 0; t = t + 1) {
+        tawami_frame(&w);
+        var awake = 0;
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            if (_tawami_rides_as(&w, i) == 0) { awake = awake + 1 - tawami_asleep(&w, i); }
+        }
+        if (awake == 0) { when = t; }
+    }
+    told("places that parted", f64_from(tawami_solid_torn(&w, id)));
+    told("asleep after so many seconds", f64_from(when) / 60.0);
+    assert(tawami_solid_torn(&w, id) > 10, "it breaks");
+    assert(when > 0, "and everything sleeps in the end");
+    var low: f64 = 0.0;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        if (within_solid(&w, i) == 1) { continue; }
+        var q: *f64 = _tawami_row(_tawami_place(&w), i);
+        if (q[1] < low) { low = q[1]; }
+    }
+    told("the lowest place", low);
+    assert(low > -0.0001, "on the floor and not in it");
+    assert_eq(w.stopped, 0, "nothing had to be stopped");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main(): i64 {
+    alloc_init();
+    test_falls(0);
+    test_falls(1);
+    test_slides(0.2);
+    test_slides(0.9);
+    test_breaks();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

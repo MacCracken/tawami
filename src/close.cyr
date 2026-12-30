@@ -14,7 +14,8 @@
 # nothing passes through anything is a second look, at the end of each small step, with a rule that needs no more than
 # this: if one direction separates two parts at the beginning of a small step and at its end, it does so all the time
 # between, as each distance along it changes evenly. So all points of the one part must stay before all points of the
-# other. Pairs that break that are pushed apart by turns, and if this doesn't end, their points stop on their way.
+# other. Pairs that break that are pushed apart by turns, and if this doesn't end, their points go on together
+# (src/clump.cyr), or stop on their way.
 
 const _TAWAMI_POINT = 0;
 const _TAWAMI_THREADS = 1;
@@ -1599,7 +1600,8 @@ fn _tawami_apart_at_least(r: *TawamiClose): f64 {
     var low: f64 = 0.01 * r.thick;
     if (least < low) {
         least = low;
-        if (r.dist < low) { least = r.dist; }
+        # Not nearer, but for what the direction may be wrong by: the less there is between them, the more that is.
+        if (r.dist < low) { least = r.dist - 0.0000000000000001 / r.dist; }
     }
     return least;
 }
@@ -1688,6 +1690,7 @@ fn _tawami_hold_apart(w: *TawamiWorld, r: *TawamiClose, push): i64 {
     var ids: i64[4];
     var ones = _tawami_sides_of(r, &ids);
     var least: f64 = _tawami_apart_at_least(r);
+    if (!(least > 0.0)) { return 0; }                # so near that nobody can say who is on which side
     var n: f64[3];
     n[0] = r.nx;
     n[1] = r.ny;
@@ -1751,7 +1754,9 @@ const _TAWAMI_HALVES = 5;
 # that turns while something lies on it breaks the rule for the way that there was, and so does a corner that slides
 # over a side: the way leans forward before it, and back after it.
 fn _tawami_other_way(w: *TawamiWorld, r: *TawamiClose): i64 {
-    return _tawami_ways_between(w, r, _tawami_apart_at_least(r), 0.0, 1.0, _TAWAMI_HALVES);
+    var least: f64 = _tawami_apart_at_least(r);
+    if (_tawami_one_way(w, r, least, 1.0, 1.0) == 0) { return 0; }           # where they end they are too near already
+    return _tawami_ways_between(w, r, least, 0.0, 1.0, _TAWAMI_HALVES);
 }
 
 # The same for the part of the step from `from` to `to`, of which 0 is its beginning and 1 its end, which may be cut
@@ -1764,11 +1769,130 @@ fn _tawami_ways_between(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64,
     return _tawami_ways_between(w, r, least, middle, to, cuts - 1);
 }
 
-# 1 when one way separates the two parts of a pair by `least` at both ends of such a part.
-#
-# Take all ways from a point of the second part to one of the first, at both ends: up to eight. The direction along
-# which the least of them is longest is that of the shortest mixture of them, and this lies on one of them, on the line
-# between two, or in the plane through three. So all of these are tried.
+# The nearest place to the origin on the hull of up to four of the arrows in v, whose numbers are in `picks`, into n;
+# the picks that it isn't between are dropped. The last one has just come to them, and as the others alone don't lead
+# nearer than before, it is one of those that stay. How many are left, or 0 when the origin is inside or too near to
+# tell.
+fn _tawami_hull_low(v: *f64, picks: *i64, many, n: *f64): i64 {
+    var best: f64 = 2.0 * _tawami_never() * _tawami_never();
+    var kept = 0;
+    for (var set = 1 << (many - 1); set < (1 << many); set = set + 1) {
+        var ids: i64[4];
+        var size = 0;
+        for (var k = 0; k < many; k = k + 1) {
+            if (((set >> k) & 1) == 0) { continue; }
+            ids[size] = picks[k];
+            size = size + 1;
+        }
+        if (size == 4) { continue; }
+        var a: *f64 = v + 3 * ids[0];
+        var m: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { m[k] = a[k]; }
+        if (size > 1) {
+            var b: *f64 = v + 3 * ids[1];
+            var x: f64[3];
+            for (var k = 0; k < 3; k = k + 1) { x[k] = b[k] - a[k]; }
+            if (size == 2) {
+                var long: f64 = x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
+                if (!(long > 0.0)) { continue; }
+                var part: f64 = -(a[0] * x[0] + a[1] * x[1] + a[2] * x[2]) / long;
+                if (!(part > 0.0) || !(part < 1.0)) { continue; }
+                for (var k = 0; k < 3; k = k + 1) { m[k] = a[k] + part * x[k]; }
+            } else {
+                var c: *f64 = v + 3 * ids[2];
+                var y: f64[3];
+                var u: f64[3];
+                for (var k = 0; k < 3; k = k + 1) { y[k] = c[k] - a[k]; }
+                _tawami_cross(&x, &y, &u);
+                var wide: f64 = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
+                if (!(wide > 0.0)) { continue; }
+                var far: f64 = (a[0] * u[0] + a[1] * u[1] + a[2] * u[2]) / wide;
+                for (var k = 0; k < 3; k = k + 1) { m[k] = far * u[k]; }
+                # It lies between the three when it is on the inner side of each of their sides.
+                var inside = 1;
+                for (var k = 0; k < 3; k = k + 1) {
+                    var p: *f64 = v + 3 * ids[k];
+                    var q: *f64 = v + 3 * ids[(k + 1) % 3];
+                    var side: f64[3];
+                    var to: f64[3];
+                    var turn: f64[3];
+                    for (var l = 0; l < 3; l = l + 1) {
+                        side[l] = q[l] - p[l];
+                        to[l] = m[l] - p[l];
+                    }
+                    _tawami_cross(&side, &to, &turn);
+                    if (!(turn[0] * u[0] + turn[1] * u[1] + turn[2] * u[2] > 0.0)) { inside = 0; }
+                }
+                if (inside == 0) { continue; }
+            }
+        }
+        var short: f64 = m[0] * m[0] + m[1] * m[1] + m[2] * m[2];
+        if (short < best) {
+            best = short;
+            kept = set;
+            for (var k = 0; k < 3; k = k + 1) { n[k] = m[k]; }
+        }
+    }
+    if (many == 4) {                                 # inside when all four are around it
+        var signs: f64[4];
+        for (var k = 0; k < 4; k = k + 1) {
+            var a: *f64 = v + 3 * picks[(k + 1) & 3];
+            var b: *f64 = v + 3 * picks[(k + 2) & 3];
+            var c: *f64 = v + 3 * picks[(k + 3) & 3];
+            var u: f64[3];
+            _tawami_cross(a, b, &u);
+            signs[k] = (1.0 - 2.0 * f64_from(k & 1)) * (u[0] * c[0] + u[1] * c[1] + u[2] * c[2]);
+        }
+        var over = 0;
+        for (var k = 0; k < 4; k = k + 1) { over = over + (signs[k] > 0.0) - (signs[k] < 0.0); }
+        if (over == 4 || over == -4) { return 0; }
+    }
+    if (!(best > 0.0)) { return 0; }
+    var left = 0;
+    for (var k = 0; k < many; k = k + 1) {
+        if (((kept >> k) & 1) == 0) { continue; }
+        picks[left] = picks[k];
+        left = left + 1;
+    }
+    return left;
+}
+
+# Whether there is a direction along which all `many` arrows in v reach `least` at least: 1 or 0. There is one when
+# the origin is that far from their hull, and it leads to its nearest place, which is found as by Gilbert, Johnson and
+# Keerthi (1988): from some of the arrows, at first number `first`, to which the one is added that reaches least far.
+# -1 when that comes to no end, as it may by rounding.
+fn _tawami_hull_far(v: *f64, many, least: f64, first): i64 {
+    var picks: i64[4];
+    var n: f64[3];
+    picks[0] = first;
+    var size = 1;
+    for (var turn = 0; turn < 16; turn = turn + 1) {
+        size = _tawami_hull_low(v, &picks, size, &n);
+        if (size == 0) { return 0; }
+        var long: f64 = f64_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (!(long >= least)) { return 0; }          # the hull is as near as that already
+        var must: f64 = least * long;
+        var low: f64 = must;
+        var at = -1;
+        for (var i = 0; i < many; i = i + 1) {
+            var a: *f64 = v + 3 * i;
+            var reach: f64 = a[0] * n[0] + a[1] * n[1] + a[2] * n[2];
+            if (reach < low) {
+                low = reach;
+                at = i;
+            }
+        }
+        if (at < 0) { return 1; }
+        for (var k = 0; k < size; k = k + 1) { if (picks[k] == at) { return -1; } }
+        if (size == 4) { return -1; }
+        picks[size] = at;
+        size = size + 1;
+    }
+    return -1;
+}
+
+# 1 when one way separates the two parts of a pair by `least` at both ends of such a part: when along it, all arrows
+# from a point of the second part to one of the first reach that far, at both ends: up to twelve.
 fn _tawami_one_way(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: f64): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var starts: *TawamiBuf = _tawami_starts(w);
@@ -1776,7 +1900,7 @@ fn _tawami_one_way(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: 
     var ones = _tawami_sides_of(r, &ids);
     var v: f64[24];
     var many = 0;
-    for (var end = 0; end < 2; end = end + 1) {
+    for (var end = 0; end < 1 + (to > from); end = end + 1) {
         var part: f64 = from;
         if (end == 1) { part = to; }
         for (var i = 0; i < ones; i = i + 1) {
@@ -1793,11 +1917,30 @@ fn _tawami_one_way(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: 
             }
         }
     }
+    # The one that reaches least far along the way that separated them at first is a good one to begin with.
+    var first = 0;
+    var low: f64 = 0.0;
     for (var i = 0; i < many; i = i + 1) {
-        var a: *f64 = &v + 24 * i;
-        if (_tawami_all_along(&v, many, a, least) == 1) { return 1; }
+        var reach: f64 = v[3 * i] * r.nx + v[3 * i + 1] * r.ny + v[3 * i + 2] * r.nz;
+        if (i == 0 || reach < low) {
+            low = reach;
+            first = i;
+        }
+    }
+    var far = _tawami_hull_far(&v, many, least, first);
+    if (far >= 0) { return far; }
+    return _tawami_plane_of(&v, many, least);
+}
+
+# The same as _tawami_hull_far, but 1 or 0 in any case: the direction along which the arrow that reaches least far
+# reaches furthest is that of the nearest place of their hull, and this lies on one of them, on the line between two,
+# or in the plane through three. So all of these are tried.
+fn _tawami_plane_of(v: *f64, many, least: f64): i64 {
+    for (var i = 0; i < many; i = i + 1) {
+        var a: *f64 = v + 3 * i;
+        if (_tawami_all_along(v, many, a, least) == 1) { return 1; }
         for (var j = i + 1; j < many; j = j + 1) {
-            var b: *f64 = &v + 24 * j;
+            var b: *f64 = v + 3 * j;
             var x: f64[3];
             var n: f64[3];
             var long: f64 = 0.0;
@@ -1809,9 +1952,9 @@ fn _tawami_one_way(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: 
             }
             if (!(long > 0.0)) { continue; }
             for (var k = 0; k < 3; k = k + 1) { n[k] = a[k] + part / long * x[k]; }
-            if (_tawami_all_along(&v, many, &n, least) == 1) { return 1; }
+            if (_tawami_all_along(v, many, &n, least) == 1) { return 1; }
             for (var l = j + 1; l < many; l = l + 1) {
-                var c: *f64 = &v + 24 * l;
+                var c: *f64 = v + 3 * l;
                 var y: f64[3];
                 for (var k = 0; k < 3; k = k + 1) { y[k] = c[k] - a[k]; }
                 n[0] = x[1] * y[2] - x[2] * y[1];
@@ -1820,7 +1963,7 @@ fn _tawami_one_way(w: *TawamiWorld, r: *TawamiClose, least: f64, from: f64, to: 
                 if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2] < 0.0) {
                     for (var k = 0; k < 3; k = k + 1) { n[k] = -n[k]; }
                 }
-                if (_tawami_all_along(&v, many, &n, least) == 1) { return 1; }
+                if (_tawami_all_along(v, many, &n, least) == 1) { return 1; }
             }
         }
     }
@@ -1838,15 +1981,23 @@ fn _tawami_gather(w: *TawamiWorld): f64 {
     return most;
 }
 
-# Notes the first of some pairs that breaks the rule which keeps things from passing through each other, or -1. A job.
+# Lists those of the k-th part of the pairs that break the rule and have a point that has moved since they were asked
+# last. A job.
 fn _tawami_broken_some(w: *TawamiWorld, about, k): i64 {
     var list: *TawamiBuf = _tawami_awake(w);
     var note: *TawamiNote = _tawami_note(w, k);
-    note.count = -1;
     var tasks = _tawami_tasks(list.len, _TAWAMI_SOME);
     var to = _tawami_part_of(list.len, tasks, k + 1);
     var i = _tawami_next_broken(w, _tawami_part_of(list.len, tasks, k), to);
-    if (i < to) { note.count = i; }
+    while (i < to) {
+        var at = _tawami_buf_add(_tawami_note_list(note), 1, 8);
+        if (at == 0) {
+            note.bad = 1;
+            return 0;
+        }
+        store64(at, i);
+        i = _tawami_next_broken(w, i + 1, to);
+    }
     return 0;
 }
 
@@ -1881,6 +2032,7 @@ fn _tawami_next_broken(w: *TawamiWorld, from, to): i64 {
         }
         for (var i = from; i < end; i = i + 1) {
             var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
+            if (w.asked == 1 && _tawami_moved_since(w, r) == 0) { continue; }
             if (r.dist - most < _tawami_apart_at_least(r) && _tawami_hold_apart(w, r, 0) == 1) {
                 if (_tawami_other_way(w, r) == 0) { return i; }
             }
@@ -1890,33 +2042,81 @@ fn _tawami_next_broken(w: *TawamiWorld, from, to): i64 {
     return to;
 }
 
+# 1 when one of the points of a pair has moved since the pairs were asked.
+#must_use
+fn _tawami_moved_since(w: *TawamiWorld, r: *TawamiClose): i64 {
+    var asked: *TawamiBuf = _tawami_asked(w);
+    var a: *TawamiFour = _tawami_row(asked, r.a);
+    var b: *TawamiFour = _tawami_row(asked, r.b);
+    var c: *TawamiFour = _tawami_row(asked, r.c);
+    var d: *TawamiFour = _tawami_row(asked, r.d);
+    return a.w + b.w + c.w + d.w > 0.0;
+}
+
+# For each point: where it was when the pairs were asked last whether they break the rule, and in the fourth place 1
+# when it has moved since. w.asked: 1 when they have been, in this small step.
+#inline
+fn _tawami_asked(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, asked_at); }
+# The places of the broken ones in the list of those that are awake.
+#inline
+fn _tawami_broke(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, broke); }
+
+# Notes which points have moved since the pairs were asked.
+fn _tawami_asked_since(w: *TawamiWorld): i64 {
+    if (w.asked == 0) { return 0; }
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), 0);
+    var o: *TawamiFour = _tawami_row(_tawami_asked(w), 0);
+    for (var n = tawami_points(w); n > 0; n = n - 1) {
+        o.w = 0.0;
+        if (p.x != o.x || p.y != o.y || p.z != o.z) { o.w = 1.0; }
+        p = p + 1;
+        o = o + 1;
+    }
+    return 0;
+}
+
 # How many pairs break the rule that keeps things from passing through each other, when no point has moved further
 # than `most`. With `push` = 1 they are pushed apart, and with 0 their points are marked: 1.0, to be stopped, unless
-# they have been already. Nearly always there is none, and all threads look for the first. From there it goes on one by
-# one, as each push may bring others together.
+# they have been already. With 2 they are joined to clumps (src/clump.cyr). All threads look for them, each at a part of
+# the pairs, and then it goes on one by one, as each push may put others right, or bring them together: these are found
+# the next time. Then only those are asked of which something has moved. -1 when memory is refused.
 fn _tawami_broken(w: *TawamiWorld, most: f64, push): i64 {
     var mark: *f64 = _tawami_row(_tawami_load(w), 0);
     var list: *TawamiBuf = _tawami_awake(w);
     var found = 0;
     var tasks = _tawami_tasks(list.len, _TAWAMI_SOME);
     w.quick = most;
+    _tawami_asked_since(w);
+    _tawami_notes_clear(w, tasks);
     _tawami_do(w, &_tawami_broken_some, 0, tasks);
-    var first = list.len;
-    for (var k = tasks - 1; k >= 0; k = k - 1) {
-        var note: *TawamiNote = _tawami_note(w, k);
-        if (note.count >= 0) { first = note.count; }
-    }
-    for (var i = first; i < list.len; i = i + 1) {
-        i = _tawami_next_broken(w, i, list.len);
-        if (i == list.len) { break; }
-        var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
+    var bad: *TawamiBuf = _tawami_broke(w);
+    bad.len = 0;
+    if (_tawami_gather_lists(w, tasks, bad, 8) == 0) { return -1; }
+    if (bad.len == 0) { return 0; }
+    var asked: *TawamiBuf = _tawami_asked(w);
+    var points = tawami_points(w);
+    if (_tawami_buf_room(asked, points, _TAWAMI_ROW) == 0) { return -1; }
+    _tawami_copy(w, asked.ptr, _tawami_row(_tawami_place(w), 0), points * _TAWAMI_ROW);
+    w.asked = 1;
+    for (var i = 0; i < bad.len; i = i + 1) {
+        var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * load64(bad.ptr + 8 * i)));
+        var ids: i64[4];
+        _tawami_sides_of(r, &ids);
+        for (var k = 0; k < 4; k = k + 1) {          # these are asked again in any case
+            var o: *TawamiFour = _tawami_row(asked, ids[k]);
+            o.x = 2.0 * _tawami_never();
+        }
         if (push == 1) {
+            if (i > 0 && (_tawami_hold_apart(w, r, 0) == 0 || _tawami_other_way(w, r) == 1)) { continue; }
             _tawami_hold_apart(w, r, 1);
             found = found + 1;
             continue;
         }
-        var ids: i64[4];
-        _tawami_sides_of(r, &ids);
+        if (push == 2) {
+            _tawami_clump_pair(w, r);
+            found = found + 1;
+            continue;
+        }
         for (var k = 0; k < 4; k = k + 1) {
             if (mark[4 * ids[k] + 3] == 0.0) {
                 mark[4 * ids[k] + 3] = 1.0;
@@ -1946,7 +2146,9 @@ fn _tawami_stop_all(w: *TawamiWorld): i64 {
     while (1 == 1) {
         var most: f64 = _tawami_gather(w);
         if (most < 0.0) { return 0; }
-        if (_tawami_broken(w, most, 0) == 0) { break; }
+        var bad = _tawami_broken(w, most, 0);
+        if (bad < 0) { return 0; }
+        if (bad == 0) { break; }
         for (var i = 0; i < list.len; i = i + 1) {
             var r: *TawamiClose = _tawami_close_at(w, load64(list.ptr + 8 * i));
             if (!(r.dist > 0.0)) { continue; }
@@ -2005,15 +2207,27 @@ fn _tawami_stop_mounts(w: *TawamiWorld, mark: *f64, turn): i64 {
         var n: *TawamiSolid = _tawami_solid_at(w, j);
         if (n.corners == 0) { continue; }
         var part: f64 = 2.0;
-        for (var i = n.first; i < n.first + n.points; i = i + 1) {
-            if (mark[4 * i + 3] == 1.0) { part = _tawami_less(part, mark[4 * i]); }
-            mark[4 * i + 3] = 0.0;
-        }
-        for (var i = n.corner; i < n.corner + n.corners; i = i + 1) {
-            if (mark[4 * i + 3] == 1.0) { part = _tawami_less(part, mark[4 * i]); }
-            mark[4 * i + 3] = 0.0;
+        var loose = _tawami_loose(n) == 1 && turn < 100;
+        var walk = 0;
+        var g: TawamiStretch;
+        while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+            for (var i = g.first; i < g.first + g.many; i = i + 1) {
+                if (mark[4 * i + 3] == 1.0) {
+                    part = _tawami_less(part, mark[4 * i]);
+                    if (loose == 1) {
+                        if (turn > 6) { mark[4 * i] = 0.0; }
+                        _tawami_rein_note(w, i, mark[4 * i]);
+                        w.stopped = w.stopped + 1;
+                    }
+                }
+                mark[4 * i + 3] = 0.0;
+            }
         }
         if (part > 1.0) { continue; }
+        if (loose == 1) {
+            _tawami_rein_noted(w, n, _tawami_starts(w), _tawami_place(w), _tawami_was(w));
+            continue;
+        }
         if (turn > 6) { part = 0.0; }
         w.stopped = w.stopped + 1;
         _tawami_rein(w, n, _tawami_starts(w), _tawami_place(w), part);
@@ -2054,22 +2268,37 @@ fn _tawami_note_slips(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
-# At the end of a small step: makes sure that nothing has passed through anything. 1 when something had to be pushed for
-# that, 0, or -1 when memory is refused.
+# At the end of a small step: makes sure that nothing has passed through anything. late: 1 when it has done so before,
+# and bodies have undone some of that. Then what is too near goes on together at once, as clumps stay out of bodies. 1
+# when something had to be pushed for that, 0, or -1 when memory is refused.
 #must_use
-fn _tawami_apart_again(w: *TawamiWorld): i64 {
+fn _tawami_apart_again(w: *TawamiWorld, late): i64 {
     var found = 1;
+    var any = 0;
     var turn = 0;
+    var had = tawami_points(w) + 100;
     while (turn < 20 && found > 0) {
         # What was pushed has gone further than before, and may have met others.
         var most: f64 = _tawami_gather(w);
         if (most < 0.0) { return -1; }
         found = _tawami_broken(w, most, 1);
-        if (found > 0) { w.turns = w.turns + 1; }
+        if (found < 0) { return -1; }
+        if (found > 0) {
+            w.turns = w.turns + 1;
+            any = 1;
+        }
         turn = turn + 1;
+        if (late == 1 && found > 0) { break; }
+        if (turn % 5 == 0) {                         # do they get fewer?
+            if (2 * found > had) { break; }
+            had = found;
+        }
     }
-    if (found > 0 && _tawami_stop_all(w) == 0) { return -1; }
-    return turn > 1;
+    if (found > 0) {
+        var done = _tawami_clump_all(w);             # what doesn't get apart goes on together, or else it stops
+        if (done < 0 || (done == 0 && _tawami_stop_all(w) == 0)) { return -1; }
+    }
+    return any;
 }
 
 # Notes how far everything has slipped and gone in a small step, once nobody moves any more.

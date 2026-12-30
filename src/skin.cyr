@@ -554,6 +554,12 @@ fn _tawami_low_face(s: *TawamiBody, r: *TawamiHold, a: *f64, b: *f64, c: *f64, k
     r.wc = (uu * vp - uv * up) / all;
     r.wa = 1.0 - r.wb - r.wc;
     if (!(r.wa > 0.000001 && r.wb > 0.000001 && r.wc > 0.000001)) { return 0; }
+    # The plane of a face may cut a long body somewhere beside the face, and what is furthest behind it then may still
+    # lie over the face. But where the face is in a body, there the body is.
+    if (gap < 0.0) {
+        for (var k = 0; k < 3; k = k + 1) { top[k] = r.wa * a[k] + r.wb * b[k] + r.wc * c[k]; }
+        if (_tawami_gap(s, &top, &best) > 0.0) { return 0; }
+    }
     r.nx = sign * n[0];
     r.ny = sign * n[1];
     r.nz = sign * n[2];

@@ -38,6 +38,11 @@ struct TawamiWorld {
     # each point where that begins, or 0.
     rims: TawamiBuf; rim_of: TawamiBuf;
     kins: TawamiBuf;                                 # src/search.cyr: where each patch lies in its solid, in 3 words
+    # reins: for each point the part of its way after which it has to stop, or 2 (src/ride.cyr).
+    # clumps: for each point a TawamiClump. clumped: how often such have been made.
+    # asked_at, asked, broke: which pairs come too near, and since when that is known (src/close.cyr).
+    reins: TawamiBuf; clumps: TawamiBuf; clumped; asked_at: TawamiBuf; asked; broke: TawamiBuf;
+    homes: TawamiBuf;                                # and for each point of a solid that can tear a cube that has it
     bodies: TawamiBuf; touches: TawamiBuf;           # src/body.cyr, src/touch.cyr
     patches: TawamiBuf; pairs: TawamiBuf; holds: TawamiBuf;                     # src/skin.cyr
     felts: TawamiBuf; marks: TawamiBuf;              # how far each point is from each body; where it was at the search
@@ -93,6 +98,8 @@ struct TawamiWorld {
     # src/tear.cyr. rips: the cloths that can tear; lates: the rules that have come since the plan was made, as the plan
     # lists them: springs, late_springs of them, and then bends.
     rips: TawamiBuf; lates: TawamiBuf; late_springs;
+    rifts: TawamiBuf;                                # src/rift.cyr: the solids that can tear
+    stretches: TawamiBuf;                            # src/solid.cyr: the points that solids have got by that
     leads: TawamiBuf;                                # who is led in the next frame, and where to (tawami_lead)
     fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
@@ -292,6 +299,8 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_leads(w));
     _tawami_buf_drop(_tawami_dents(w));
     _tawami_rips_drop(w);
+    _tawami_rifts_drop(w);
+    _tawami_buf_drop(_tawami_stretches(w));
     _tawami_buf_drop(_tawami_lates(w));
     _tawami_buf_drop(_tawami_cloths(w));
     _tawami_buf_drop(_tawami_solids(w));
@@ -302,6 +311,11 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_ride_touches(w));
     _tawami_buf_drop(_tawami_rims(w));
     _tawami_buf_drop(_tawami_kins(w));
+    _tawami_buf_drop(_tawami_homes(w));
+    _tawami_buf_drop(_tawami_reins(w));
+    _tawami_buf_drop(_tawami_clumps(w));
+    _tawami_buf_drop(_tawami_asked(w));
+    _tawami_buf_drop(_tawami_broke(w));
     _tawami_buf_drop(_tawami_rim_of(w));
     _tawami_buf_drop(_tawami_bodies(w));
     _tawami_buf_drop(_tawami_touches(w));

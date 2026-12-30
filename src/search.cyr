@@ -153,6 +153,45 @@ fn _tawami_note_kins(w: *TawamiWorld): i64 {
         to = to + 3;
         e = e + 1;
     }
+    return _tawami_note_homes(w);
+}
+
+#inline
+fn _tawami_homes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, homes); }
+
+# Notes for each corner of a solid that can tear the seat of a cube that has it (src/rift.cyr), and 0 for all other
+# points; and behind them the same for each patch. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_note_homes(w: *TawamiWorld): i64 {
+    var homes: *TawamiBuf = _tawami_homes(w);
+    homes.len = 0;
+    var rifts: *TawamiBuf = _tawami_rifts(w);
+    if (rifts.len == 0) { return 1; }
+    var points = tawami_points(w);
+    if (_tawami_buf_add(homes, points + tawami_patches(w), 8) == 0) { return 0; }
+    var home: *i64 = _tawami_i64s(homes.ptr);
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    for (var i = 0; i < rifts.len; i = i + 1) {
+        var coat: *TawamiRind = _tawami_rift_coat(_tawami_as_rifts(rifts.ptr) + i);
+        var nooks: *TawamiBuf = _tawami_rind_nooks(coat);
+        for (var k = 0; k < nooks.len; k = k + 1) {
+            var q: *TawamiNook = _tawami_as_nooks(nooks.ptr) + k;
+            var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + q.cube;
+            home[q.point] = c.seat;
+        }
+        var threads: *TawamiBuf = _tawami_rind_threads(coat);
+        for (var k = 0; k < threads.len; k = k + 1) {
+            var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + load64(threads.ptr + 16 * k + 8);
+            home[points + load64(threads.ptr + 16 * k)] = c.seat;
+        }
+        var flakes: *TawamiBuf = _tawami_rind_flakes(coat);
+        for (var k = 0; k < flakes.len; k = k + 1) {
+            var f: *TawamiFlake = _tawami_as_flakes(flakes.ptr) + k;
+            if (f.patch < 0) { continue; }
+            var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + f.cube;
+            home[points + f.patch] = c.seat;
+        }
+    }
     return 1;
 }
 
@@ -188,27 +227,53 @@ fn _tawami_close_of(b: *TawamiBuf, kind, first, second): *TawamiClose {
     return 0;
 }
 
+# Pair number i has been known, and stayed `had` apart: it goes on doing so, unless its parts have become thinner.
+fn _tawami_keep_room(w: *TawamiWorld, r: *TawamiClose, had: f64, i): i64 {
+    if (_tawami_torn_there(w, r.a) == 0 || _tawami_torn_there(w, r.c) == 0) { return 0; }
+    r.thick = _tawami_less(had, _tawami_full_room(w, r));
+    return store64(_tawami_slack_at(w, i), r.free - r.thick);
+}
+
+# How far apart the two parts of a pair would stay by how thick they are.
+fn _tawami_full_room(w: *TawamiWorld, r: *TawamiClose): f64 {
+    var keep: *f64 = _tawami_row(_tawami_was(w), 0);
+    var one: f64 = keep[4 * r.a + 3];
+    var two: f64 = _tawami_more(keep[4 * r.c + 3], keep[4 * r.d + 3]);
+    if (r.kind == _TAWAMI_THREADS) { one = _tawami_more(one, keep[4 * r.b + 3]); }
+    else { two = _tawami_more(two, keep[4 * r.b + 3]); }
+    return _tawami_more(one + two, _tawami_thin());
+}
+
+# 1 when point `id` is a corner of a solid near which something has parted.
+#must_use
+fn _tawami_torn_there(w: *TawamiWorld, id): i64 {
+    var homes: *TawamiBuf = _tawami_homes(w);
+    if (id >= homes.len) { return 0; }
+    var s: *TawamiSeat = _tawami_as_seats(load64(homes.ptr + 8 * id));
+    if (s == 0) { return 0; }
+    return s.torn;
+}
+
 # How far apart the pair r stays: as far as both are thick. Where a cloth is folded as sharply as can be, two places
 # that are s apart along it are 2·s/π apart, as on half a circle. So they are never asked for more than that, or a
 # cloth with small meshes would push itself apart. Two places of a solid come nearer when it is pressed, and its law
 # says how hard that is: they are never asked for more than a tenth of what is between them at rest.
 #
 # now: how far apart they are. Two parts of a cloth that lie in one place of it, and still are a pair, have been torn
-# from each other (src/tear.cyr). They are asked to stay as far apart as they are, and at least as thin things do, and
-# so they grow to their thickness while they go away from each other.
+# from each other (src/tear.cyr), and so have two parts of a solid near a tear. They are asked to stay as far apart as
+# they are, and at least as thin things do. So they grow to their thickness while they go away from each other
+# (_tawami_keep_some).
 fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose, now: f64): f64 {
-    var keep: *f64 = _tawami_row(_tawami_was(w), 0);
-    var one: f64 = keep[4 * r.a + 3];
-    var two: f64 = _tawami_more(keep[4 * r.c + 3], keep[4 * r.d + 3]);
-    if (r.kind == _TAWAMI_THREADS) { one = _tawami_more(one, keep[4 * r.b + 3]); }
-    else { two = _tawami_more(two, keep[4 * r.b + 3]); }
-    var thick: f64 = _tawami_more(one + two, _tawami_thin());
+    var thick: f64 = _tawami_full_room(w, r);
     var row: *TawamiBuf = _tawami_woven_row(w);
     var a: *f64 = _tawami_row(row, r.a);
     var b: *f64 = _tawami_row(row, r.b);
     var c: *f64 = _tawami_row(row, r.c);
     var d: *f64 = _tawami_row(row, r.d);
     if (a[3] != 0.0 && a[3] == b[3] && a[3] == c[3] && a[3] == d[3]) {
+        if (a[3] < 0.0 && _tawami_torn_there(w, r.a) == 1 && _tawami_torn_there(w, r.c) == 1) {
+            return _tawami_less(_tawami_more(now, _tawami_thin()), thick);
+        }
         var part: f64 = 0.6366197723675814;
         if (a[3] < 0.0) { part = 0.1; }
         # Most pairs are far from each other along the cloth, and one direction says so.
@@ -230,7 +295,7 @@ fn _tawami_room_of(w: *TawamiWorld, r: *TawamiClose, now: f64): f64 {
         flat.thick = thick;
         _tawami_look_at(&flat, row);
         if (part * flat.dist < thick) {
-            if (part > 0.5 && flat.dist < 0.000000001) {
+            if (flat.dist < 0.000000001) {
                 return _tawami_less(_tawami_more(now, _tawami_thin()), thick);
             }
             thick = part * flat.dist;
@@ -529,6 +594,28 @@ fn _tawami_no_kin(w: *TawamiWorld, mine: *i64, ids: *i64, many): i64 {
     return kept;
 }
 
+# The same for a solid that has torn. Near a tear only those are kin whose cubes are beside each other and still hang
+# together (TawamiSeat). me: whose seat it is that is asking.
+fn _tawami_no_kin_torn(w: *TawamiWorld, mine: *i64, me: *TawamiSeat, ids: *i64, many): i64 {
+    if (me == 0 || me.torn == 0) { return _tawami_no_kin(w, mine, ids, many); }
+    var homes: *TawamiBuf = _tawami_homes(w);
+    var home: *i64 = _tawami_i64s(homes.ptr + 8 * tawami_points(w));
+    var kins: *TawamiBuf = _tawami_kins(w);
+    var kept = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        if (_tawami_kin_seats(me, home[ids[i]]) == 1) { continue; }
+        var its: *TawamiSeat = _tawami_as_seats(home[ids[i]]);
+        if (its != 0 && its.torn == 0) {             # no tear is near that one: as above
+            var k: *i64 = _tawami_i64s(kins.ptr + 24 * ids[i]);
+            var guards = (mine[2] - k[1]) & (k[2] - mine[1]) & _TAWAMI_GUARDS;
+            if (k[0] == mine[0] && guards == _TAWAMI_GUARDS) { continue; }
+        }
+        ids[kept] = ids[i];
+        kept = kept + 1;
+    }
+    return kept;
+}
+
 # _tawami_near_ones for the whole list, with a kernel where that can be. There is room for three more in the list.
 # desk: as _tawami_near_desk has made it.
 fn _tawami_near_all(w: *TawamiWorld, s: *TawamiSearch, box: *TawamiBox, r: *TawamiClose, ids: *i64, dists: *f64, many,
@@ -661,7 +748,15 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         if (kins.len > 0) {
             if (r.kind == _TAWAMI_THREADS) { _tawami_kin_of(w, r.a, r.b, r.b, &mine); }
             else { _tawami_kin_of(w, r.a, r.a, r.a, &mine); }
-            if (mine[0] > 0) { found.len = _tawami_no_kin(w, &mine, ids, found.len); }
+            if (mine[0] > 0) {
+                var n: *TawamiSolid = _tawami_solid_at(w, mine[0] - 1);
+                if (n.more > 0) {
+                    var at = r.a;
+                    if (r.kind == _TAWAMI_THREADS) { at = tawami_points(w) + r.first; }
+                    var homes: *TawamiBuf = _tawami_homes(w);
+                    found.len = _tawami_no_kin_torn(w, &mine, load64(homes.ptr + 8 * at), ids, found.len);
+                } else { found.len = _tawami_no_kin(w, &mine, ids, found.len); }
+            }
         }
         if (found.len == 0) { continue; }
         var dists: *f64 = _tawami_f64s(ids + most);
@@ -790,8 +885,10 @@ fn _tawami_keep_some(w: *TawamiWorld, s: *TawamiSearch, k): i64 {
                 note.bad = 1;
                 return 0;
             }
-            var p = n;
-            store64(to, (p - out.ptr) / sizeof(TawamiClose));
+            var p: i64 = n;                          # an address, which counts in bytes
+            var place = (p - out.ptr) / sizeof(TawamiClose);
+            store64(to, place);
+            if (o.thick > n.thick) { _tawami_keep_room(w, n, o.thick, place); }
         }
         o = o + 1;
     }

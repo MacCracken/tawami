@@ -668,6 +668,8 @@ fn _tawami_solve_three(m: *f64, b: *f64, x: *f64): i64 {
     i[5] = m[3] * m[4] - m[2] * m[5];
     var all: f64 = m[0] * i[0] + m[5] * i[5] + m[4] * i[4];
     var size: f64 = m[0] + m[1] + m[2];
+    # All that it is the sum of has to be positive. Their product alone would let two negative ones pass.
+    if (!(m[0] > 0.0 && i[2] > 0.0)) { return 0; }
     if (!(size > 0.01 && all > 0.005 * size * size * size)) { return 0; }
     x[0] = (i[0] * b[0] + i[5] * b[1] + i[4] * b[2]) / all;
     x[1] = (i[5] * b[0] + i[1] * b[1] + i[3] * b[2]) / all;
@@ -740,10 +742,11 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
     var place: *TawamiBuf = _tawami_place(w);
     var cubes: *TawamiBuf = _tawami_cubes(w);
     var dents: *TawamiBuf = _tawami_dents(w);
+    var rifts: *TawamiBuf = _tawami_rifts(w);
     while (from < end) {
         var to = end;
         var kernel = plain;
-        if (dents.len > 0) {                         # as far as it goes on in the same way
+        if (dents.len + rifts.len > 0) {             # as far as it goes on in the same way
             var many = _tawami_formed(cubes.ptr, from);
             to = from + 32;
             while (to < end && _tawami_formed(cubes.ptr, to) == many) { to = to + 32; }
@@ -753,13 +756,28 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
                 from = to;
                 continue;
             }
-            desk[_TAWAMI_CUBES_TO] = to;
         }
         while (from < to) {
-            from = fncall3(kernel, from, place.ptr, desk);
-            if (from >= to) { break; }
-            fncall3(ones, w, from, from + 32);
-            from = from + 32;
+            var stop = to;                           # behind the first four of which one notes its points
+            var notes = 0;
+            if (rifts.len > 0 && remember == 0) {
+                stop = from;
+                while (stop < to && notes == 0) {
+                    notes = _tawami_noting(cubes.ptr, stop);
+                    stop = stop + 32;
+                }
+            }
+            desk[_TAWAMI_CUBES_TO] = stop;
+            while (from < stop) {
+                from = fncall3(kernel, from, place.ptr, desk);
+                if (from >= stop) { break; }
+                fncall3(ones, w, from, from + 32);
+                from = from + 32;
+            }
+            for (var k = 1; k <= 4 && notes == 1; k = k + 1) {
+                var c: *TawamiCube = _tawami_as_cubes(cubes.ptr + (load64(stop - 8 * k) & (0 - 2)));
+                if (c.own != 0) { _tawami_cube_note(w, c); }
+            }
         }
     }
     return 0;
@@ -774,6 +792,18 @@ fn _tawami_formed(cubes, at): i64 {
         many = many + (c.dent != 0);
     }
     return many;
+}
+
+# 1 when one of them notes its points when it has done its part. As no two of the four share a point, it can do so when
+# all four have (src/rift.cyr).
+#must_use
+fn _tawami_noting(cubes, at): i64 {
+    var notes = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        var c: *TawamiCube = _tawami_as_cubes(cubes + (load64(at + 8 * k) & (0 - 2)));
+        notes = notes | (c.own != 0);
+    }
+    return notes;
 }
 
 # One cube holds its points together: it finds the slopes of its energy at the end of the small step, and moves its
@@ -841,6 +871,7 @@ fn _tawami_cube_hold(w: *TawamiWorld, c: *TawamiCube): i64 {
     for (var n = 0; n < 3; n = n + 1) { _tawami_add_cross(&tf + 24 * n, &f + 24 * n, &spin); }
     _tawami_cube_turn_by(&f, &r, &spin, &tf);
     _tawami_cube_push(w, c, place.ptr, &tf, &tq, w.small * w.small, 0);
+    if (c.own != 0) { _tawami_cube_note(w, c); }
     return 0;
 }
 

@@ -144,6 +144,55 @@ fn test_lowest() {
     return 0;
 }
 
+# Faces across a long thin bar, beside it or on it: the bar goes through the plane of most of them, and what of it is
+# furthest behind that plane lies over many. Yet a face that has no place in the bar isn't in it.
+fn test_beside() {
+    test_group("a face beside a long bar");
+    var w: TawamiWorld;
+    var o: f64[3];
+    var u: f64[3];
+    set(&o, 0.0, 0.0, -0.3);
+    set(&u, 0.0, 0.0, 0.3);
+    tawami_init(&w);
+    tawami_capsule(&w, &o, &u, 0.01, 0.0);
+    for (var i = 0; i < 3; i = i + 1) { tawami_point(&w, 0.0, 0.0, 0.0, 1.0); }
+    tawami_thick(&w, 0, 3, 0.001);
+    assert_eq(_tawami_touch_ready(&w), 1, "there is room");
+    var asked = 0;
+    var wrong = 0;
+    for (var i = 0; i < 20000; i = i + 1) {
+        var x: f64 = 0.05 * part();
+        var y: f64 = 0.05 * part();
+        for (var k = 0; k < 3; k = k + 1) { tawami_move(&w, k, x + 0.03 * part(), y + 0.03 * part(), 0.01 * part()); }
+        _tawami_feel(&w);
+        var r: TawamiHold;
+        memset(&r, 0, sizeof(TawamiHold));
+        r.b = 1;
+        r.c = 2;
+        if (_tawami_lie_in(&w, _tawami_place(&w), &r, 9.0) == 0 || r.gap >= 0.0) { continue; }
+        asked = asked + 1;
+        var near: f64 = 1.0;                         # how near a place on it is to the bar's axis: none is past its end
+        for (var s = 0; s <= 40; s = s + 1) {
+            for (var t = 0; t <= 40 - s; t = t + 1) {
+                var q: f64[3];
+                for (var k = 0; k < 3; k = k + 1) {
+                    var a: *f64 = _tawami_row(_tawami_place(&w), 0);
+                    var b: *f64 = _tawami_row(_tawami_place(&w), 1);
+                    var c: *f64 = _tawami_row(_tawami_place(&w), 2);
+                    q[k] = a[k] + 0.025 * (f64_from(s) * (b[k] - a[k]) + f64_from(t) * (c[k] - a[k]));
+                }
+                near = _tawami_less(near, f64_sqrt(q[0] * q[0] + q[1] * q[1]));
+            }
+        }
+        wrong = wrong + (near > 0.012);              # its radius, and what the face keeps away, and a millimetre
+    }
+    told("said to be in it, of 20000", f64_from(asked));
+    assert_eq(wrong, 0, "none of them is said to be in it");
+    assert(asked > 0, "and some are");
+    tawami_drop(&w);
+    return 0;
+}
+
 # A rope with links of 10 cm is thrown at a bar of 2 mm, so that the bar meets the middle of a link, at 100 m/s. It
 # doesn't go through.
 fn test_fast() {
@@ -188,6 +237,7 @@ fn main() {
     alloc_init();
     test_lever();
     test_lowest();
+    test_beside();
     test_fast();
     return verdict();
 }

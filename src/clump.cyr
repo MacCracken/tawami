@@ -1,0 +1,220 @@
+# What can't be moved apart
+#
+# At the end of a small step pairs that have come too near are pushed apart, round after round (src/close.cyr). Where
+# one pushes this way and the next one that way, as in a fold or among crumbs, that may take longer than there is time
+# for. Then all points of such pairs go on together: each comes as far as they all come in the mean, by their masses.
+# Nothing in such a clump comes nearer to anything else in it, and the momentum is what it was. When a clump comes too
+# near to something else, that becomes a part of it. These are the impact zones of Provot (1997), as Bridson, Fedkiw
+# and Anderson use them (2002), without a turning. In the next small step everybody is on their own again.
+#
+# See docs/architecture/022-what-has-just-parted-isnt-apart.md.
+
+# For each point: up, another one of its clump, or itself. far and was_far: how far the clump goes, and where its
+# points were goes: while they are summed up, times the mass. mass: of the whole clump. held: 1 when one of it goes
+# its own way, whatever it meets.
+struct TawamiClump { up; mass: f64; far: f64[3]; was_far: f64[3]; held; }
+
+#inline
+fn _tawami_clumps(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, clumps); }
+#inline
+fn _tawami_clump_at(b: *TawamiBuf, i): *TawamiClump { return b.ptr + i * sizeof(TawamiClump); }
+
+# Which point stands for the clump of point i: the first one of it.
+fn _tawami_clump_of(b: *TawamiBuf, i): i64 {
+    var c: *TawamiClump = _tawami_clump_at(b, i);
+    while (c.up != i) {
+        var up: *TawamiClump = _tawami_clump_at(b, c.up);
+        c.up = up.up;                                # the next one has a shorter way
+        i = c.up;
+        c = _tawami_clump_at(b, i);
+    }
+    return i;
+}
+
+# Point i, or the points that carry it, join the clump of point `with`, or begin one when that is -1. Which one that is.
+fn _tawami_clump_join(w: *TawamiWorld, i, with): i64 {
+    var b: *TawamiBuf = _tawami_clumps(w);
+    var ids: *i64 = &i;
+    var many = 1;
+    var rides = _tawami_rides_as(w, i);
+    if (rides > 0) {
+        var r: *TawamiRider = _tawami_rider_at(w, rides - 1);
+        ids = _tawami_rider_ids(r);
+        many = r.many;
+    }
+    for (var k = 0; k < many; k = k + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, ids[k]);
+        if (c.up < 0) { c.up = ids[k]; }             # it was in none
+        var one = _tawami_clump_of(b, ids[k]);
+        if (with >= 0 && one != with) {
+            var low = with;
+            var high = one;
+            if (one < with) {
+                low = one;
+                high = with;
+            }
+            c = _tawami_clump_at(b, high);
+            c.up = low;
+            one = low;
+        }
+        with = one;
+    }
+    return with;
+}
+
+# All four points of a pair, or those that carry them, are in one clump from now on.
+fn _tawami_clump_pair(w: *TawamiWorld, r: *TawamiClose): i64 {
+    var with = _tawami_clump_join(w, r.a, -1);
+    with = _tawami_clump_join(w, r.b, with);
+    with = _tawami_clump_join(w, r.c, with);
+    return _tawami_clump_join(w, r.d, with);
+}
+
+# Which clump corner i goes with as a whole: its own, or that of all points that carry it. -1 when there is none.
+fn _tawami_clump_with(w: *TawamiWorld, i): i64 {
+    var b: *TawamiBuf = _tawami_clumps(w);
+    var ids: *i64 = &i;
+    var many = 1;
+    var rides = _tawami_rides_as(w, i);
+    if (rides > 0) {
+        var r: *TawamiRider = _tawami_rider_at(w, rides - 1);
+        ids = _tawami_rider_ids(r);
+        many = r.many;
+    }
+    var with = -1;
+    for (var k = 0; k < many; k = k + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, ids[k]);
+        if (c.up < 0) { return -1; }
+        var one = _tawami_clump_of(b, ids[k]);
+        if (k > 0 && one != with) { return -1; }
+        with = one;
+    }
+    return with;
+}
+
+# Turns the way of each clump aside where it would take one of its corners into a body: over the plane that this has to
+# stay before in this small step, as in _tawami_out_of.
+fn _tawami_clumps_out(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_clumps(w);
+    for (var turn = 0; turn < 4; turn = turn + 1) {
+        var did = 0;
+        for (var i = 0; i < b.len; i = i + 1) {
+            var q: *f64 = _tawami_row(_tawami_was(w), i);
+            if (q[3] < 0.0) { continue; }            # it touches nothing
+            var with = _tawami_clump_with(w, i);
+            if (with < 0) { continue; }
+            var c: *TawamiClump = _tawami_clump_at(b, with);
+            if (c.held == 1) { continue; }
+            var o: *f64 = _tawami_row(_tawami_starts(w), i);
+            for (var k = 0; k < tawami_bodies(w); k = k + 1) {
+                var f: *f64 = _tawami_felt(w, k, i);
+                var short: f64 = -_tawami_more(f[3] - q[3], 0.0);
+                for (var a = 0; a < 3; a = a + 1) { short = short - (o[a] + c.far[a] - q[a]) * f[a]; }
+                if (!(short > 0.0)) { continue; }
+                for (var a = 0; a < 3; a = a + 1) { c.far[a] = c.far[a] + short * f[a]; }
+                did = did | (short > 0.000000001);
+            }
+        }
+        if (did == 0) { break; }
+    }
+    return 0;
+}
+
+# Moves each clump as far as its points come in the mean. 1, or 0 when two of one clump can't be moved, and go different
+# ways.
+fn _tawami_clumps_go(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_clumps(w);
+    var starts: *TawamiBuf = _tawami_starts(w);
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, i);
+        c.mass = 0.0;
+        c.held = 0;
+        for (var k = 0; k < 3; k = k + 1) {
+            c.far[k] = 0.0;
+            c.was_far[k] = 0.0;
+        }
+    }
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, i);
+        if (c.up < 0) { continue; }
+        c = _tawami_clump_at(b, _tawami_clump_of(b, i));
+        var o: *f64 = _tawami_row(starts, i);
+        var p: *f64 = _tawami_row(place, i);
+        var q: *f64 = _tawami_row(was, i);
+        var light: f64 = p[3];
+        if (!(light > 0.0)) {
+            for (var k = 0; k < 3; k = k + 1) {
+                if (c.held == 1 && c.far[k] != p[k] - o[k]) { return 0; }
+                c.far[k] = p[k] - o[k];
+                c.was_far[k] = q[k] - o[k];
+            }
+            c.held = 1;
+            c.mass = 1.0;
+            continue;
+        }
+        if (c.held == 1) { continue; }
+        c.mass = c.mass + 1.0 / light;
+        for (var k = 0; k < 3; k = k + 1) {
+            c.far[k] = c.far[k] + (p[k] - o[k]) / light;
+            c.was_far[k] = c.was_far[k] + (q[k] - o[k]) / light;
+        }
+    }
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, i);
+        if (c.up != i) { continue; }
+        for (var k = 0; k < 3; k = k + 1) {
+            c.far[k] = c.far[k] / c.mass;
+            c.was_far[k] = c.was_far[k] / c.mass;
+        }
+    }
+    if (tawami_bodies(w) > 0) { _tawami_clumps_out(w); }
+    for (var i = 0; i < b.len; i = i + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, i);
+        if (c.up < 0) { continue; }
+        c = _tawami_clump_at(b, _tawami_clump_of(b, i));
+        var o: *f64 = _tawami_row(starts, i);
+        var p: *f64 = _tawami_row(place, i);
+        var q: *f64 = _tawami_row(was, i);
+        for (var k = 0; k < 3; k = k + 1) {
+            p[k] = o[k] + c.far[k];
+            q[k] = o[k] + c.was_far[k];
+        }
+    }
+    var solids: *TawamiBuf = _tawami_solids(w);
+    for (var j = 0; j < solids.len; j = j + 1) {
+        var n: *TawamiSolid = _tawami_solid_at(w, j);
+        if (n.corners == 0) { continue; }
+        _tawami_carry_solid(w, n, place);
+        _tawami_carry_solid(w, n, was);
+    }
+    return 1;
+}
+
+# How many times clumps may grow in a small step.
+const _TAWAMI_CLUMP_TURNS = 40;
+
+# Lets everything that is still too near to something move on together with it. 1, 0 when that doesn't do, or -1 when
+# memory is refused.
+#must_use
+fn _tawami_clump_all(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_clumps(w);
+    var points = tawami_points(w);
+    b.len = 0;
+    if (_tawami_buf_add(b, points, sizeof(TawamiClump)) == 0) { return -1; }
+    for (var i = 0; i < points; i = i + 1) {
+        var c: *TawamiClump = _tawami_clump_at(b, i);
+        c.up = -1;
+    }
+    for (var turn = 0; turn < _TAWAMI_CLUMP_TURNS; turn = turn + 1) {
+        var most: f64 = _tawami_gather(w);
+        if (most < 0.0) { return -1; }
+        var found = _tawami_broken(w, most, 2);
+        if (found < 0) { return -1; }
+        if (found == 0) { return 1; }
+        w.clumped = w.clumped + 1;
+        if (_tawami_clumps_go(w) == 0) { return 0; }
+    }
+    return 0;
+}

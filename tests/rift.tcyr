@@ -1,0 +1,484 @@
+# Tests for src/rift.cyr and src/rind.cyr without any law: what a blade parts, and what the surface is then. Pieces are
+# counted by going from cube to cube, and the surface is judged by its triangles alone: it has to be closed, and to
+# have in it what the shape had. A cut leaves its two sides a ten-millionth of a metre apart, so much is missing then.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+
+var SIZES: f64[4];
+var BLADE: f64[9];
+
+# A blade across axis `a` at `at`, that goes along the next axis from `low` to `high`, and is wider than the shape. It
+# has four corners, so it is two triangles: half 0 and 1.
+fn across(a, at: f64, low: f64, high: f64, half): *f64 {
+    var b: *f64 = &BLADE;
+    for (var i = 0; i < 3; i = i + 1) {
+        var k = i + half * (i > 0) + (half == 0) * 0;
+        b[3 * i + a] = at;
+        b[3 * i + (a + 1) % 3] = low;
+        if (k == 1 || k == 2) { b[3 * i + (a + 1) % 3] = high; }
+        b[3 * i + (a + 2) % 3] = -10.0;
+        if (k > 1) { b[3 * i + (a + 2) % 3] = 10.0; }
+    }
+    return b;
+}
+
+# Cuts with both halves of such a blade: how many points became two.
+fn cut(w: *TawamiWorld, id, a, at: f64, low: f64, high: f64): i64 {
+    var many = tawami_solid_cut(w, id, across(a, at, low, high, 0));
+    return many + tawami_solid_cut(w, id, across(a, at, low, high, 1));
+}
+
+# How many pieces a solid is in: groups of cubes that share points.
+fn pieces(w: *TawamiWorld, k): i64 {
+    var n: *TawamiSolid = _tawami_solid_at(w, k);
+    var points = tawami_points(w);
+    var up: *i64 = _tawami_i64s(fl_alloc(8 * points));
+    for (var i = 0; i < points; i = i + 1) { up[i] = i; }
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var moved = 1;
+    while (moved == 1) {                             # each point takes the lowest number that its cubes have
+        moved = 0;
+        for (var c = n.cube; c < n.cube + n.cubes; c = c + 1) {
+            var ids: *i64 = _tawami_i64s(b.ptr + c * sizeof(TawamiCube));
+            var low = points;
+            for (var i = 0; i < 8; i = i + 1) { if (up[ids[i]] < low) { low = up[ids[i]]; } }
+            for (var i = 0; i < 8; i = i + 1) {
+                if (up[ids[i]] != low) {
+                    up[ids[i]] = low;
+                    moved = 1;
+                }
+            }
+        }
+    }
+    var many = 0;
+    for (var i = 0; i < points; i = i + 1) {
+        var is = 0;
+        for (var c = n.cube; c < n.cube + n.cubes && is == 0; c = c + 1) {
+            var ids: *i64 = _tawami_i64s(b.ptr + c * sizeof(TawamiCube));
+            for (var j = 0; j < 8; j = j + 1) { is = is | (ids[j] == i); }
+        }
+        many = many + (is == 1 && up[i] == i);
+    }
+    fl_free(up);
+    return many;
+}
+
+# How many groups of cubes there are that share whole sides and have their middles on one side of the plane through
+# (0.01, 0.02, 0.03) that goes up by 0.4 along x and 0.3 along z. By where the cubes' first corners were.
+fn halves(w: *TawamiWorld, id): i64 {
+    var n: *TawamiSolid = _tawami_solid_of(w, id);
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var up: i64[1000];
+    var at: f64[3000];
+    for (var c = 0; c < n.cubes; c = c + 1) {
+        var ids: *i64 = _tawami_i64s(b.ptr + (n.cube + c) * sizeof(TawamiCube));
+        var o: *f64 = _tawami_row(_tawami_woven_row(w), ids[0]);
+        for (var k = 0; k < 3; k = k + 1) { at[3 * c + k] = o[k]; }
+        up[c] = c;
+    }
+    var moved = 1;
+    while (moved == 1) {
+        moved = 0;
+        for (var c = 0; c < n.cubes; c = c + 1) {
+            for (var d = 0; d < c; d = d + 1) {
+                var far: f64 = f64_abs(at[3 * c] - at[3 * d]) / n.long;
+                far = far + f64_abs(at[3 * c + 1] - at[3 * d + 1]) / n.high;
+                far = far + f64_abs(at[3 * c + 2] - at[3 * d + 2]) / n.deep;
+                if (far > 1.001 || up[c] == up[d] || above(n, &at + 24 * c) != above(n, &at + 24 * d)) { continue; }
+                if (up[c] < up[d]) { up[d] = up[c]; } else { up[c] = up[d]; }
+                moved = 1;
+            }
+        }
+    }
+    var many = 0;
+    for (var c = 0; c < n.cubes; c = c + 1) { many = many + (up[c] == c); }
+    return many;
+}
+
+# On which side of that plane the middle of a cube is that begins at p.
+fn above(n: *TawamiSolid, p: *f64): i64 {
+    var x: f64 = p[0] + 0.5 * n.long - 0.01;
+    var y: f64 = p[1] + 0.5 * n.high - 0.02;
+    var z: f64 = p[2] + 0.5 * n.deep - 0.03;
+    return y > 0.4 * x + 0.3 * z;
+}
+
+# What the triangles of the rind say: volume and area into SIZES, and how much of each is within.  1 when it is closed:
+# each edge is gone along as often one way as the other.
+fn rind(w: *TawamiWorld, id): i64 {
+    var corners = tawami_rind_corners(w, id);
+    var many = tawami_rind_triangles(w, id);
+    var at: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    var faces: *i64 = _tawami_i64s(fl_alloc(32 * many));
+    var ways: *i64 = _tawami_i64s(fl_alloc(8 * corners * corners));
+    memset(ways, 0, 8 * corners * corners);
+    var out: *f64 = &SIZES;
+    out[0] = 0.0;
+    out[1] = 0.0;
+    out[2] = 0.0;
+    if (tawami_rind_places(w, id, at) != corners || tawami_rind_faces(w, id, faces) != many) { return 0; }
+    for (var i = 0; i < many; i = i + 1) {
+        var f: *i64 = faces + 4 * i;
+        var a: *f64 = at + 3 * f[0];
+        var b: *f64 = at + 3 * f[1];
+        var c: *f64 = at + 3 * f[2];
+        var u: f64[3];
+        var v: f64[3];
+        var n: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            u[k] = b[k] - a[k];
+            v[k] = c[k] - a[k];
+            ways[f[k] * corners + f[(k + 1) % 3]] = ways[f[k] * corners + f[(k + 1) % 3]] + 1;
+        }
+        _tawami_cross(&u, &v, &n);
+        out[0] = out[0] + (a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) / 6.0;
+        var area: f64 = 0.5 * f64_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        out[1] = out[1] + area;
+        if (f[3] < 0) { out[2] = out[2] + area; }
+    }
+    var closed = 1;
+    for (var i = 0; i < corners; i = i + 1) {
+        for (var j = 0; j < i; j = j + 1) { if (ways[i * corners + j] != ways[j * corners + i]) { closed = 0; } }
+    }
+    fl_free(at);
+    fl_free(faces);
+    fl_free(ways);
+    return closed;
+}
+
+# What all points weigh together.
+fn weight(w: *TawamiWorld): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        sum = sum + v[3];
+    }
+    return sum;
+}
+
+# A box of 0.4 × 0.3 × 0.2 m, on a lattice of 4 × 3 × 2 cubes whose corners it has, or turned, so that its sides cut
+# through cubes.
+fn box_of(w: *TawamiWorld, turned): i64 {
+    var s: *TawamiShape = begin(new_shape());
+    add_box(s, 0.0, 0.0, 0.0, 0.4, 0.3, 0.2, 0);
+    if (turned == 1) { turn(s, 0.3, 0.5, 0.7, 0.01, 0.02, 0.03); }
+    var id = tawami_solid(w, s, 0.1, stuff());
+    tawami_solid_tears(w, id, s, 1000000.0, 1000.0);
+    return id;
+}
+
+# Cut across in the middle, and then the other way: two pieces, and four, each closed, with all of the box in them.
+fn test_box_in_two() {
+    test_group("a box cut in two");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var id = box_of(&w, 0);
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it can tear");
+    assert_eq(tawami_solid_torn(&w, id), 0, "and hasn't");
+    assert_eq(pieces(&w, 0), 1, "one piece");
+    assert_eq(rind(&w, id), 1, "closed");
+    var out: *f64 = &SIZES;
+    assert(worse(f64_abs(out[0] - 0.024), 0.0) < 0.000000000001, "0.4 × 0.3 × 0.2 m³");
+    assert(f64_abs(out[1] - 0.52) < 0.000000000001, "and 0.52 m² around it");
+    assert(out[2] == 0.0, "none of it from within");
+    var points = tawami_points(&w);
+    var heavy: f64 = weight(&w);
+    # Half-way down across x: 3 × 2 cubes to either side, so 4 × 3 points.
+    assert_eq(cut(&w, id, 0, 0.2, -1.0, 1.0), 12, "twelve points become two");
+    assert_eq(tawami_solid_torn(&w, id), 12, "which is what it says");
+    assert_eq(tawami_points(&w), points + 12, "and that many more there are");
+    assert_eq(pieces(&w, 0), 2, "two pieces");
+    assert_eq(rind(&w, id), 1, "both closed");
+    assert(f64_abs(out[0] - 0.024 + 0.06 * 0.0000001) < 0.000000000001, "as much in them as before, but for the gap");
+    assert(f64_abs(out[1] - 0.64) < 0.0000001, "and twice 0.3 × 0.2 m² more around them");
+    assert(f64_abs(out[2] - 0.12) < 0.0000001, "all of that from within");
+    assert(f64_abs(weight(&w) - heavy) < 0.000000000001 * heavy, "they weigh what it did");
+    assert_eq(cut(&w, id, 0, 0.2, -1.0, 1.0), 0, "there is nothing left to cut there");
+    # And across y, 0.1 m up: through both pieces.
+    assert_eq(cut(&w, id, 1, 0.1, -1.0, 1.0), 18, "five by three, and three of them are two already");
+    assert_eq(pieces(&w, 0), 4, "four pieces");
+    assert_eq(rind(&w, id), 1, "all closed");
+    assert(f64_abs(out[1] - 0.80) < 0.000001, "and 0.4 × 0.2 m² more, twice");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "all of it without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A cut that ends within: two of the four cubes along x, on the full depth. What is parted is all points of the cut but
+# those at its end.
+fn test_slit() {
+    test_group("a slit");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var id = box_of(&w, 0);
+    var s: f64[9];
+    # Across y at 0.1, along x up to 0.2, which is axis 2 after y's next one: so the blade is made by hand.
+    for (var half = 0; half < 2; half = half + 1) {
+        s[0] = -1.0;
+        s[1] = 0.1;
+        s[2] = -1.0;
+        s[3] = 0.2;
+        s[4] = 0.1;
+        s[5] = 1.0;
+        s[6] = 0.2;
+        s[7] = 0.1;
+        s[8] = -1.0;
+        if (half == 1) {
+            s[6] = -1.0;
+            s[8] = 1.0;
+        }
+        tawami_solid_cut(&w, id, &s);
+    }
+    assert_eq(tawami_solid_torn(&w, id), 6, "two by three points");
+    assert_eq(pieces(&w, 0), 1, "it still hangs together");
+    assert_eq(rind(&w, id), 1, "closed");
+    var out: *f64 = &SIZES;
+    assert(f64_abs(out[0] - 0.024) < 0.04 * 0.0000001, "nothing lost but the gap");
+    assert(f64_abs(out[2] - 0.08) < 0.0000001, "0.2 × 0.2 m² laid open, twice");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Shapes whose surface goes through the cubes: a turned box, a ball and a ring, cut by a slanting blade. The cut has
+# steps then. What is within has to come out the same, and what is laid open is each side's section twice.
+fn test_shapes() {
+    test_group("shapes that don't fill their cubes");
+    var far: f64[80];
+    for (var i = 0; i < 80; i = i + 1) { far[i] = 0.1; }
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var s: *TawamiShape = begin(new_shape());
+        if (kind == 0) { add_box(s, -0.1, -0.08, -0.05, 0.1, 0.08, 0.05, 0); }
+        if (kind == 1) { add_ball(s, 12, 6, &far); }
+        if (kind == 2) { add_ring(s, 0.09, 0.03, 16, 8); }
+        turn(s, 0.3, 0.5, 0.7, 0.01, 0.02, 0.03);
+        var sums: f64[10];
+        inside_of(s, &sums);
+        var id = tawami_solid(&w, s, 0.03, stuff());
+        tawami_solid_tears(&w, id, s, 1000000.0, 1000.0);
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it can tear");
+        rind(&w, id);
+        var out: *f64 = &SIZES;
+        var full: f64 = sums[0];
+        assert(worse(f64_abs(out[0] - full), 0.0) < 0.000000001 * full, "the surface has the shape in it");
+        var around: f64 = out[1];
+        var b: f64[9];
+        for (var half = 0; half < 2; half = half + 1) {
+            for (var i = 0; i < 3; i = i + 1) {      # a plane through the middle that leans in all directions
+                var x: f64 = 1.0 - 2.0 * f64_from(i == 1 || (half == 1 && i == 0));
+                var z: f64 = 1.0 - 2.0 * f64_from(i == 2 || (half == 1 && i == 1));
+                b[3 * i] = 0.01 + x;
+                b[3 * i + 1] = 0.02 + 0.4 * x + 0.3 * z;
+                b[3 * i + 2] = 0.03 + z;
+            }
+            tawami_solid_cut(&w, id, &b);
+        }
+        var parts = halves(&w, id);
+        assert_eq(pieces(&w, 0), parts, "it is in as many pieces as there are groups of cubes on the two sides");
+        assert(parts >= 2, "which is two, or more where a corner is left over");
+        rind(&w, id);
+        assert(worse(f64_abs(out[0] - full), 0.0) < out[2] * 0.0000001, "and still has when that is in pieces");
+        assert(f64_abs(out[1] - out[2] - around) < 0.00001 * around, "the outside is what it was");
+        assert(out[2] > 0.0, "and something is laid open");
+        told("laid open, m²", out[2]);
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Each corner of the rind knows where it was in the shape, and each triangle of which one it is a piece.
+fn test_homes() {
+    test_group("where everything comes from");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var id = box_of(&w, 1);
+    cut(&w, id, 0, 0.12, -1.0, 1.0);
+    var corners = tawami_rind_corners(&w, id);
+    var many = tawami_rind_triangles(&w, id);
+    var at: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    var home: *f64 = _tawami_f64s(fl_alloc(24 * corners));
+    var faces: *i64 = _tawami_i64s(fl_alloc(32 * many));
+    tawami_rind_places(&w, id, at);
+    tawami_rind_homes(&w, id, home);
+    var off: f64 = 0.0;
+    for (var i = 0; i < 3 * corners; i = i + 1) { off = worse(off, at[i] - home[i]); }
+    assert(off < 0.0000001, "nothing has moved yet but by the gap");
+    # Moved and turned as a whole: a place (x, y, z) comes to (1 + z, 2 + y, 3 - x).
+    var p: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    p[0] = 1.0;
+    p[1] = 2.0;
+    p[2] = 3.0;
+    a[0] = 0.0;
+    a[1] = 0.0;
+    a[2] = -1.0;
+    b[0] = 0.0;
+    b[1] = 1.0;
+    b[2] = 0.0;
+    tawami_solid_put(&w, id, &p, &a, &b);
+    tawami_rind_places(&w, id, at);
+    off = 0.0;
+    for (var i = 0; i < corners; i = i + 1) {
+        off = worse(off, at[3 * i] - 1.0 - home[3 * i + 2]);
+        off = worse(off, at[3 * i + 1] - 2.0 - home[3 * i + 1]);
+        off = worse(off, at[3 * i + 2] - 3.0 + home[3 * i]);
+    }
+    assert(off < 0.000000000001, "both pieces go where the solid is put");
+    # The pieces of each triangle of the shape have its area together: 0.4 × 0.3, 0.3 × 0.2 or 0.4 × 0.2, halved.
+    var sums: f64[12];
+    for (var t = 0; t < 12; t = t + 1) { sums[t] = 0.0; }
+    tawami_rind_faces(&w, id, faces);
+    for (var i = 0; i < many; i = i + 1) {
+        var f: *i64 = faces + 4 * i;
+        if (f[3] < 0) { continue; }
+        var u: f64[3];
+        var v: f64[3];
+        var n: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            u[k] = home[3 * f[1] + k] - home[3 * f[0] + k];
+            v[k] = home[3 * f[2] + k] - home[3 * f[0] + k];
+        }
+        _tawami_cross(&u, &v, &n);
+        sums[f[3]] = sums[f[3]] + 0.5 * f64_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    }
+    off = 0.0;
+    for (var t = 0; t < 12; t = t + 1) {
+        var is: f64 = 0.03;                          # the sides across x, y and z, in that order, two each
+        if (t > 3) { is = 0.04; }
+        if (t > 7) { is = 0.06; }
+        off = worse(off, sums[t] - is);
+    }
+    assert(off < 0.00000000001, "each triangle is all there");
+    fl_free(at);
+    fl_free(home);
+    fl_free(faces);
+    tawami_drop(&w);
+    return 0;
+}
+
+# What parts keeps its motion, and each half has the speed that the whole had.
+fn test_motion() {
+    test_group("a cut in flight");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    var id = box_of(&w, 0);
+    for (var i = 0; i < tawami_solid_points(&w, id); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, id + i, &p);
+        tawami_push(&w, id + i, 1.0 - 3.0 * p[1], 2.0 + 3.0 * p[0], -1.0);
+    }
+    var sums: f64[4];
+    var then: f64[4];
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var k = 0; k < 4; k = k + 1) { sums[k] = 0.0; }
+        for (var i = 0; i < tawami_points(&w); i = i + 1) {
+            var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+            for (var k = 0; k < 3; k = k + 1) {
+                sums[k] = sums[k] + v[3] * v[k];
+                sums[3] = sums[3] + 0.5 * v[3] * v[k] * v[k];
+            }
+        }
+        if (turn == 0) {
+            for (var k = 0; k < 4; k = k + 1) { then[k] = sums[k]; }
+            cut(&w, id, 0, 0.2, -1.0, 1.0);
+        }
+    }
+    for (var k = 0; k < 4; k = k + 1) {
+        assert(f64_abs(sums[k] - then[k]) < 0.000000000001 * then[3], "motion and energy are what they were");
+    }
+    # The box turns with 3 rad/s. So the two halves drift apart when nothing holds them: their middles were 0.2 m apart
+    # and are 0.2·√(1 + 9·t²) after t seconds.
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+    var middle: f64[6];
+    var heavy: f64[2];
+    for (var k = 0; k < 6; k = k + 1) { middle[k] = 0.0; }
+    heavy[0] = 0.0;
+    heavy[1] = 0.0;
+    var b: *TawamiBuf = _tawami_cubes(&w);
+    for (var c = 0; c < 24; c = c + 1) {
+        var ids: *i64 = _tawami_i64s(b.ptr + c * sizeof(TawamiCube));
+        var o: *f64 = _tawami_row(_tawami_woven_row(&w), ids[0]);
+        var one = o[0] > 0.15;
+        for (var i = 0; i < 8; i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(&w), ids[i]);
+            for (var k = 0; k < 3; k = k + 1) { middle[3 * one + k] = middle[3 * one + k] + p[k]; }
+        }
+        heavy[one] = heavy[one] + 8.0;
+    }
+    var far: f64 = 0.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var x: f64 = middle[k] / heavy[0] - middle[3 + k] / heavy[1];
+        far = far + x * x;
+    }
+    far = f64_sqrt(far);
+    told("how far they are apart after half a second", far);
+    assert(f64_abs(far - 0.2 * f64_sqrt(1.0 + 9.0 * 0.25)) < 0.002, "they fly on straight");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Solids that can't tear, or are told so too late or with wrong numbers, and a blade that is nowhere.
+fn test_errors() {
+    test_group("what can't be");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var s: *TawamiShape = begin(new_shape());
+    add_box(s, 0.0, 0.0, 0.0, 0.2, 0.2, 0.2, 0);
+    var id = tawami_solid(&w, s, 0.1, stuff());
+    assert_eq(tawami_solid_torn(&w, id), 0, "one that can't tear hasn't");
+    assert_eq(tawami_rind_corners(&w, id) + tawami_rind_triangles(&w, id), 0, "and has no rind");
+    assert_eq(tawami_solid_cut(&w, id, across(0, 0.1, -1.0, 1.0, 0)), -1, "nor can it be cut");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_SOLID, "which the world says");
+    tawami_drop(&w);
+    tawami_init(&w);
+    id = tawami_solid(&w, s, 0.1, stuff());
+    tawami_point(&w, 0.0, 1.0, 0.0, 1.0);
+    assert_eq(tawami_solid_tears(&w, id, s, 1000.0, 1.0), TAWAMI_ERR_SOLID, "it has to be said at once");
+    tawami_drop(&w);
+    tawami_init(&w);
+    id = tawami_solid(&w, s, 0.1, stuff());
+    s.corners = 7;
+    assert_eq(tawami_solid_tears(&w, id, s, 1000.0, 1.0), TAWAMI_ERR_SHAPE, "with the same shape");
+    s.corners = 8;
+    tawami_drop(&w);
+    for (var k = 0; k < 2; k = k + 1) {
+        tawami_init(&w);
+        id = tawami_solid(&w, s, 0.1, stuff());
+        var strong: f64 = 1000.0 * f64_from(k == 0);
+        assert_eq(tawami_solid_tears(&w, id, s, strong, 1000.0 - strong), TAWAMI_ERR_STUFF, "and two numbers above 0");
+        tawami_drop(&w);
+    }
+    tawami_init(&w);
+    id = tawami_solid(&w, s, 0.1, stuff());
+    tawami_solid_tears(&w, id, s, 1000.0, 1.0);
+    var b: *f64 = across(0, 0.1, -1.0, 1.0, 0);
+    b[4] = b[4] / 0.0;
+    assert_eq(tawami_solid_cut(&w, id, b), -1, "a blade has to be somewhere");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_PLACE, "which it says");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main(): i64 {
+    alloc_init();
+    test_box_in_two();
+    test_slit();
+    test_shapes();
+    test_homes();
+    test_motion();
+    test_errors();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

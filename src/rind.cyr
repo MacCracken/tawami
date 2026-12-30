@@ -1,0 +1,995 @@
+# rind.cyr — the surface of a solid that can tear, cut along its cubes, and what shows when two of these part.
+#
+# While a solid is whole, its surface goes from cube to cube. When it tears, each cube has to have its own piece of it,
+# and where two cubes have parted, both show what was within. So the triangles of the shape are cut along the lattice,
+# and for each side between two cubes the shape's section there is worked out before anything tears: a polygon, or
+# several, cut into triangles, once for each of the two.
+#
+# Places are measured in cubes here, from the corner of the lattice on. So the sides of the cubes lie at whole numbers,
+# and what is cut along them has exactly these.
+
+# A place on the surface or in a section. x, y, z: where. corner: the first of the corners that are there, or -1.
+struct TawamiSpeck { x: f64; y: f64; z: f64; corner; }
+
+# A corner of the surface as it is now: where a speck goes with cube `cube`. As long as the cubes around a speck share
+# the points that carry it, it is one corner. point: the point of the world that it is for others, or -1 when nobody
+# has to touch it. next: another corner at the same speck, or -1.
+struct TawamiNook { speck; cube; point; next; }
+
+# A triangle that belongs to a cube. a, b, c: its specks, counter-clockwise from outside. from: which triangle of the
+# shape it is a piece of, or -1 within. side: on which side of its cube it is when it is within, twice the axis and 1
+# more at its far end; -1 on the surface. nook: its three corners, -1 while it doesn't show. patch: what of the world
+# it is, or -1.
+struct TawamiFlake { cube; a; b; c; from; side; nook_a; nook_b; nook_c; patch; }
+
+# All of it. starts: for each cube of the solid where its flakes begin, and one word more. threads: two words for each
+# patch that is an edge of it: its number, and a cube of which it borders a face. shown: how many flakes show. kind:
+# what its corners are: 0 nothing, as it is only for drawing, 1 points of the lattice, 2 riders. table: where which
+# speck is, while it is being made.
+struct TawamiRind {
+    specks: TawamiBuf; nooks: TawamiBuf; flakes: TawamiBuf; starts: TawamiBuf; threads: TawamiBuf;
+    shown; kind; table: TawamiBuf;
+}
+
+fn _tawami_rind_specks(r: *TawamiRind): *TawamiBuf { var p = r; return p + offsetof(TawamiRind, specks); }
+fn _tawami_rind_nooks(r: *TawamiRind): *TawamiBuf { var p = r; return p + offsetof(TawamiRind, nooks); }
+fn _tawami_rind_flakes(r: *TawamiRind): *TawamiBuf { var p = r; return p + offsetof(TawamiRind, flakes); }
+fn _tawami_rind_starts(r: *TawamiRind): *TawamiBuf { var p = r; return p + offsetof(TawamiRind, starts); }
+fn _tawami_rind_threads(r: *TawamiRind): *TawamiBuf { var p = r; return p + offsetof(TawamiRind, threads); }
+fn _tawami_rind_table(r: *TawamiRind): *TawamiBuf { var p = r; return p + offsetof(TawamiRind, table); }
+#inline
+fn _tawami_as_specks(p): *TawamiSpeck { return p; }
+#inline
+fn _tawami_as_nooks(p): *TawamiNook { return p; }
+#inline
+fn _tawami_as_flakes(p): *TawamiFlake { return p; }
+
+# The three numbers of a speck.
+#inline
+fn _tawami_speck(r: *TawamiRind, id): *f64 {
+    var b: *TawamiBuf = _tawami_rind_specks(r);
+    return b.ptr + id * sizeof(TawamiSpeck);
+}
+
+fn _tawami_rind_drop(r: *TawamiRind): i64 {
+    _tawami_buf_drop(_tawami_rind_specks(r));
+    _tawami_buf_drop(_tawami_rind_nooks(r));
+    _tawami_buf_drop(_tawami_rind_flakes(r));
+    _tawami_buf_drop(_tawami_rind_starts(r));
+    _tawami_buf_drop(_tawami_rind_threads(r));
+    return _tawami_buf_drop(_tawami_rind_table(r));
+}
+
+# Where a lattice lies, and which cube is where in it: cubes, as in TawamiRift.
+struct TawamiGrid { nx; ny; nz; cubes; }
+
+# The cube at (x, y, z), or -1.
+#must_use
+fn _tawami_grid_cube(g: *TawamiGrid, x, y, z): i64 {
+    if (x < 0 || y < 0 || z < 0 || x >= g.nx || y >= g.ny || z >= g.nz) { return -1; }
+    return load64(g.cubes + 8 * ((x * g.ny + y) * g.nz + z));
+}
+
+# ── specks ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How near two places are to be one speck, in cubes, and how large a cell of the table for them is.
+#inline
+fn _tawami_speck_near(): f64 { return 0.00000001; }
+#inline
+fn _tawami_speck_cell(): f64 { return 0.000001; }
+
+# The speck at p, which is added when there is none yet: its number, or -1 when memory is refused. What lies in a side
+# but for rounding is put into it. The table has a chain for each of its places: first the heads, then for each speck
+# the next one.
+fn _tawami_speck_at(r: *TawamiRind, p: *f64): i64 {
+    for (var k = 0; k < 3; k = k + 1) { p[k] = _tawami_even(p[k]); }
+    var b: *TawamiBuf = _tawami_rind_specks(r);
+    var t: *TawamiBuf = _tawami_rind_table(r);
+    var size = 4096;
+    if (t.len == 0) {
+        if (_tawami_buf_add(t, size, 8) == 0) { return -1; }
+        var heads: *i64 = _tawami_i64s(t.ptr);
+        for (var i = 0; i < size; i = i + 1) { heads[i] = -1; }
+    }
+    var list: *i64 = _tawami_i64s(t.ptr);
+    var low: i64[3];
+    var high: i64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        low[k] = f64_to((p[k] + 1.0 - _tawami_speck_near()) / _tawami_speck_cell());
+        high[k] = f64_to((p[k] + 1.0 + _tawami_speck_near()) / _tawami_speck_cell());
+    }
+    for (var x = low[0]; x <= high[0]; x = x + 1) {
+        for (var y = low[1]; y <= high[1]; y = y + 1) {
+            for (var z = low[2]; z <= high[2]; z = z + 1) {
+                for (var i = list[_tawami_place_of(x, y, z, size)]; i >= 0; i = list[size + i]) {
+                    var s: *TawamiSpeck = _tawami_as_specks(b.ptr) + i;
+                    var off: f64 = _tawami_more(f64_abs(s.x - p[0]), f64_abs(s.y - p[1]));
+                    off = _tawami_more(off, f64_abs(s.z - p[2]));
+                    if (off <= _tawami_speck_near()) { return i; }
+                }
+            }
+        }
+    }
+    var to: *TawamiSpeck = _tawami_as_specks(_tawami_buf_add(b, 1, sizeof(TawamiSpeck)));
+    var next = _tawami_buf_add(t, 1, 8);
+    if (to == 0 || next == 0) { return -1; }
+    to.x = p[0];
+    to.y = p[1];
+    to.z = p[2];
+    to.corner = -1;
+    list = _tawami_i64s(t.ptr);
+    for (var k = 0; k < 3; k = k + 1) { low[k] = f64_to((p[k] + 1.0) / _tawami_speck_cell()); }
+    var at = _tawami_place_of(low[0], low[1], low[2], size);
+    store64(next, list[at]);
+    list[at] = b.len - 1;
+    return b.len - 1;
+}
+
+# Adds a triangle between three specks, unless two of them are one: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_flake(r: *TawamiRind, cube, a, b, c, from, side): i64 {
+    if (a < 0 || b < 0 || c < 0) { return 0; }
+    if (a == b || b == c || c == a) { return 1; }
+    var f: *TawamiFlake = _tawami_as_flakes(_tawami_buf_add(_tawami_rind_flakes(r), 1, sizeof(TawamiFlake)));
+    if (f == 0) { return 0; }
+    f.cube = cube;
+    f.a = a;
+    f.b = b;
+    f.c = c;
+    f.from = from;
+    f.side = side;
+    f.nook_a = -1;
+    f.nook_b = -1;
+    f.nook_c = -1;
+    f.patch = -1;
+    return 1;
+}
+
+# ── the surface ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Cuts the triangles of a shape along the lattice of solid n, and gives each piece to its cube. A piece that lies in a
+# side between two cubes belongs to the one that is behind it. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rind_surface(r: *TawamiRind, g: *TawamiGrid, n: *TawamiSolid, s: *TawamiShape): i64 {
+    for (var t = 0; t < s.triangles; t = t + 1) {
+        var p: f64[9];
+        for (var k = 0; k < 3; k = k + 1) {
+            var q: *f64 = s.places + 3 * s.faces[3 * t + k];
+            p[3 * k] = _tawami_even((q[0] - n.x) / n.long);
+            p[3 * k + 1] = _tawami_even((q[1] - n.y) / n.high);
+            p[3 * k + 2] = _tawami_even((q[2] - n.z) / n.deep);
+        }
+        if (_tawami_rind_triangle(r, g, &p, t) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# x, or the whole number that it is but for rounding.
+fn _tawami_even(x: f64): f64 {
+    var whole: f64 = f64_from(f64_to(_tawami_more(x, 0.0) + 0.5));
+    if (f64_abs(x - whole) < 0.0000001) { return whole; }
+    return x;
+}
+
+# The same for one triangle, number `t`, whose corners are at p.
+#must_use
+fn _tawami_rind_triangle(r: *TawamiRind, g: *TawamiGrid, p: *f64, t): i64 {
+    var ab: f64[3];
+    var ac: f64[3];
+    var look: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        ab[k] = p[3 + k] - p[k];
+        ac[k] = p[6 + k] - p[k];
+    }
+    _tawami_cross(&ab, &ac, &look);
+    var cut: f64[36];                                # as in _tawami_add_triangle
+    var strip: f64[36];
+    var post: f64[36];
+    var piece: f64[36];
+    var is: i64[2];
+    var js: i64[2];
+    var ks: i64[2];
+    _tawami_reaches(p, 3, 0, g.nx, &is);
+    for (var i = is[0]; i <= is[1]; i = i + 1) {
+        var n = _tawami_clip(p, 3, 0, f64_from(i), -1.0, &cut);
+        n = _tawami_clip(&cut, n, 0, f64_from(i + 1), 1.0, &strip);
+        if (n < 3) { continue; }
+        _tawami_reaches(&strip, n, 1, g.ny, &js);
+        for (var j = js[0]; j <= js[1]; j = j + 1) {
+            var m = _tawami_clip(&strip, n, 1, f64_from(j), -1.0, &cut);
+            m = _tawami_clip(&cut, m, 1, f64_from(j + 1), 1.0, &post);
+            if (m < 3) { continue; }
+            _tawami_reaches(&post, m, 2, g.nz, &ks);
+            for (var k = ks[0]; k <= ks[1]; k = k + 1) {
+                var c = _tawami_clip(&post, m, 2, f64_from(k), -1.0, &cut);
+                c = _tawami_clip(&cut, c, 2, f64_from(k + 1), 1.0, &piece);
+                if (c < 3) { continue; }
+                var cube = _tawami_piece_of(g, i, j, k, &piece, c, &look);
+                if (cube < 0) { continue; }          # it touches nothing that is filled
+                var ids: i64[12];
+                var many = 0;
+                for (var q = 0; q < c; q = q + 1) {
+                    var id = _tawami_speck_at(r, &piece + 24 * q);
+                    if (id < 0) { return 0; }
+                    if (many > 0 && ids[many - 1] == id) { continue; }
+                    ids[many] = id;
+                    many = many + 1;
+                }
+                while (many > 1 && ids[many - 1] == ids[0]) { many = many - 1; }
+                for (var q = 1; q + 1 < many; q = q + 1) {
+                    if (_tawami_flake(r, cube, ids[0], ids[q], ids[q + 1], t, -1) == 0) { return 0; }
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+# Which cube a piece of the surface at (x, y, z) in the lattice belongs to. look: where it looks to. When it lies flat
+# in a side, it is the one behind it. When that has nothing in it, it is a neighbour, or -1.
+fn _tawami_piece_of(g: *TawamiGrid, x, y, z, p: *f64, many, look: *f64): i64 {
+    var at: i64[3];
+    at[0] = x;
+    at[1] = y;
+    at[2] = z;
+    for (var a = 0; a < 3; a = a + 1) {
+        var here: f64 = p[a];
+        var flat = 1;
+        for (var i = 1; i < many; i = i + 1) { flat = flat & (p[3 * i + a] == here); }
+        if (flat == 0 || here != f64_from(f64_to(here))) { continue; }
+        at[a] = f64_to(here) - (look[a] > 0.0);
+    }
+    var cube = _tawami_grid_cube(g, at[0], at[1], at[2]);
+    for (var far = 1; far < 4 && cube < 0; far = far + 1) {
+        for (var k = 0; k < 27 && cube < 0; k = k + 1) {
+            var u = k % 3 - 1;
+            var v = k / 3 % 3 - 1;
+            var s = k / 9 - 1;
+            if (u * u + v * v + s * s == far) { cube = _tawami_grid_cube(g, at[0] + u, at[1] + v, at[2] + s); }
+        }
+    }
+    return cube;
+}
+
+# ── the sections ────────────────────────────────────────────────────────────────────────────────────────────────────
+#
+# What belongs to a cube, its pieces of the surface and its sections on all six sides, is closed. So the sum of all
+# that looks along an axis is 0, and going from cube to cube along a row, one knows how large each section is: as
+# large as the last one, less what of the surface between them looks that way. And along each edge that a piece of the
+# surface has in a side, its section goes the other way. Where these edges end at the border of the side, the section
+# goes on along the border, counter-clockwise, to where the next one begins.
+
+# Works out all sections, once the surface is there. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rind_sections(r: *TawamiRind, g: *TawamiGrid, first, cubes): i64 {
+    if (_tawami_rind_sort(r, first, cubes) == 0) { return 0; }
+    var many: i64[3];
+    many[0] = g.nx;
+    many[1] = g.ny;
+    many[2] = g.nz;
+    var edges: TawamiBuf;
+    _tawami_buf_init(&edges);
+    var fine = 1;
+    for (var a = 0; a < 3 && fine == 1; a = a + 1) {
+        var b = (a + 1) % 3;
+        var c = (a + 2) % 3;
+        for (var row = 0; row < many[b] * many[c] && fine == 1; row = row + 1) {
+            var at: i64[3];
+            at[b] = row / many[c];
+            at[c] = row % many[c];
+            var area: f64 = 0.0;                     # of the section between the last cube and this one
+            var last = -1;
+            for (at[a] = 0; at[a] < many[a] && fine == 1; at[a] = at[a] + 1) {
+                var cube = _tawami_grid_cube(g, at[0], at[1], at[2]);
+                if (cube < 0) { last = -1; area = 0.0; continue; }
+                if (last >= 0) { fine = _tawami_rind_section(r, last, cube, first, a, &at, area, &edges); }
+                area = area - _tawami_looks_along(r, cube - first, a);
+                last = cube;
+            }
+        }
+    }
+    _tawami_buf_drop(&edges);
+    if (fine == 0) { return 0; }
+    return _tawami_rind_sort(r, first, cubes);
+}
+
+# Puts the flakes in the order of their cubes, and notes where those of each begin. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rind_sort(r: *TawamiRind, first, cubes): i64 {
+    var b: *TawamiBuf = _tawami_rind_flakes(r);
+    var starts: *TawamiBuf = _tawami_rind_starts(r);
+    starts.len = 0;
+    if (_tawami_buf_add(starts, cubes + 2, 8) == 0) { return 0; }
+    var at: *i64 = _tawami_i64s(starts.ptr);
+    var other: TawamiBuf;
+    _tawami_buf_init(&other);
+    if (b.len > 0 && _tawami_buf_add(&other, b.len, sizeof(TawamiFlake)) == 0) { return 0; }
+    var f: *TawamiFlake = _tawami_as_flakes(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var cube = f.cube - first;
+        at[cube + 2] = at[cube + 2] + 1;
+        f = f + 1;
+    }
+    for (var i = 2; i < cubes + 2; i = i + 1) { at[i] = at[i] + at[i - 1]; }
+    f = _tawami_as_flakes(b.ptr);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var cube = f.cube - first;
+        *(_tawami_as_flakes(other.ptr) + at[cube + 1]) = *f;
+        at[cube + 1] = at[cube + 1] + 1;
+        f = f + 1;
+    }
+    _tawami_buf_swap(b, &other);
+    _tawami_buf_drop(&other);
+    return 1;
+}
+
+# How much of the surface that cube number `cube` of its solid has looks along axis a, in sides of a cube.
+fn _tawami_looks_along(r: *TawamiRind, cube, a): f64 {
+    var starts: *TawamiBuf = _tawami_rind_starts(r);
+    var at: *i64 = _tawami_i64s(starts.ptr);
+    var b: *TawamiBuf = _tawami_rind_flakes(r);
+    var specks: *TawamiBuf = _tawami_rind_specks(r);
+    var sum: f64 = 0.0;
+    for (var i = at[cube]; i < at[cube + 1]; i = i + 1) {
+        var f: *TawamiFlake = _tawami_as_flakes(b.ptr) + i;
+        if (f.side >= 0) { continue; }
+        sum = sum + _tawami_flat_area(_tawami_speck(r, f.a), _tawami_speck(r, f.b),
+          _tawami_speck(r, f.c), a);
+    }
+    return sum;
+}
+
+# The area of a triangle as seen along axis a: above 0 when it is counter-clockwise for who looks back along it.
+fn _tawami_flat_area(p: *f64, q: *f64, s: *f64, a): f64 {
+    var b = (a + 1) % 3;
+    var c = (a + 2) % 3;
+    return 0.5 * ((q[b] - p[b]) * (s[c] - p[c]) - (s[b] - p[b]) * (q[c] - p[c]));
+}
+
+# Works out the section between cube `low` and the next one along axis a, `high`, which stands at `at`. area: how large
+# it is. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rind_section(r: *TawamiRind, low, high, first, a, at: *i64, area: f64, edges: *TawamiBuf): i64 {
+    if (!(area > 0.0000000001)) { return 1; }
+    var plane: f64 = f64_from(at[a]);
+    edges.len = 0;
+    if (_tawami_section_edges(r, low - first, a, at, edges) == 0) { return 0; }
+    var loop: TawamiLoops;
+    memset(&loop, 0, sizeof(TawamiLoops));
+    loop.a = a;
+    loop.low = low;
+    loop.high = high;
+    # The four corners of the side, counter-clockwise for who looks back along the axis.
+    var b = (a + 1) % 3;
+    var c = (a + 2) % 3;
+    var ids: *i64 = _tawami_i64s(&loop) + 3;
+    for (var k = 0; k < 4; k = k + 1) {
+        var p: f64[3];
+        p[a] = plane;
+        p[b] = f64_from(at[b] + (k == 1 || k == 2));
+        p[c] = f64_from(at[c] + (k > 1));
+        ids[k] = _tawami_speck_at(r, &p);
+        if (ids[k] < 0) { return 0; }
+    }
+    if (edges.len == 0) {
+        if (area < 0.5) { return 1; }
+        return _tawami_section_whole(r, &loop);
+    }
+    return _tawami_section_loops(r, &loop, edges, area);
+}
+
+# While a section is made: its axis, its two cubes, and the four corners of the side as specks.
+struct TawamiLoops { a; low; high; ids: i64[4]; }
+
+# The whole side as a section.
+fn _tawami_section_whole(r: *TawamiRind, l: *TawamiLoops): i64 {
+    var ids: *i64 = _tawami_i64s(l) + 3;
+    return _tawami_section_flake(r, l, ids[0], ids[1], ids[2]) & _tawami_section_flake(r, l, ids[0], ids[2], ids[3]);
+}
+
+# Adds a triangle of a section, counter-clockwise for who looks back along the axis, for both cubes.
+fn _tawami_section_flake(r: *TawamiRind, l: *TawamiLoops, a, b, c): i64 {
+    return _tawami_flake(r, l.low, a, b, c, -1, 2 * l.a + 1) & _tawami_flake(r, l.high, a, c, b, -1, 2 * l.a);
+}
+
+# Collects the edges that the surface of cube number `cube` has in the side before the cube at `at` along axis a, turned
+# round: two specks for each. What two flakes have there in common isn't one. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_section_edges(r: *TawamiRind, cube, a, at_cube: *i64, edges: *TawamiBuf): i64 {
+    var plane: f64 = f64_from(at_cube[a]);
+    var starts: *TawamiBuf = _tawami_rind_starts(r);
+    var at: *i64 = _tawami_i64s(starts.ptr);
+    var b: *TawamiBuf = _tawami_rind_flakes(r);
+    var specks: *TawamiBuf = _tawami_rind_specks(r);
+    for (var i = at[cube]; i < at[cube + 1]; i = i + 1) {
+        var ids: *i64 = _tawami_i64s(_tawami_as_flakes(b.ptr) + i) + 1;
+        if (ids[4] >= 0) { continue; }
+        for (var k = 0; k < 3; k = k + 1) {
+            var p = ids[(k + 1) % 3];
+            var q = ids[k];
+            var u: *f64 = _tawami_speck(r, p);
+            var v: *f64 = _tawami_speck(r, q);
+            if (u[a] != plane || v[a] != plane) { continue; }
+            var beside = 0;                          # a piece of a neighbour that is all but empty
+            for (var n = 1; n < 3; n = n + 1) {
+                var c = (a + n) % 3;
+                var from: f64 = f64_from(at_cube[c]);
+                beside = beside | (u[c] < from) | (v[c] < from) | (u[c] > from + 1.0) | (v[c] > from + 1.0);
+            }
+            if (beside == 1) { continue; }
+            var list: *i64 = _tawami_i64s(edges.ptr);
+            var back = -1;
+            for (var j = 0; j < edges.len; j = j + 1) { if (list[2 * j] == q && list[2 * j + 1] == p) { back = j; } }
+            if (back >= 0) {
+                edges.len = edges.len - 1;
+                list[2 * back] = list[2 * edges.len];
+                list[2 * back + 1] = list[2 * edges.len + 1];
+                continue;
+            }
+            var to: *i64 = _tawami_i64s(_tawami_buf_add(edges, 1, 16));
+            if (to == 0) { return 0; }
+            to[0] = p;
+            to[1] = q;
+        }
+    }
+    return 1;
+}
+
+# How far along the border of a side a speck lies, counter-clockwise from its first corner on, from 0 to 4; or -1 when
+# it isn't on the border.
+fn _tawami_along_border(r: *TawamiRind, l: *TawamiLoops, id): f64 {
+    var specks: *TawamiBuf = _tawami_rind_specks(r);
+    var b = (l.a + 1) % 3;
+    var c = (l.a + 2) % 3;
+    var ids: *i64 = _tawami_i64s(l) + 3;
+    var o: *f64 = _tawami_speck(r, ids[0]);
+    var p: *f64 = _tawami_speck(r, id);
+    var x: f64 = p[b] - o[b];
+    var y: f64 = p[c] - o[c];
+    if (y == 0.0) { return x; }
+    if (x == 1.0) { return 1.0 + y; }
+    if (y == 1.0) { return 3.0 - x; }
+    if (x == 0.0) { return 4.0 - y; }
+    return -1.0;
+}
+
+# Makes closed ways of the edges, and triangles of what they enclose. When something is wrong with them, so that the
+# area doesn't come out, the section is all of the side: that is better than a hole. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_section_loops(r: *TawamiRind, l: *TawamiLoops, edges: *TawamiBuf, area: f64): i64 {
+    var most = 6 * edges.len + 24;
+    # ways: the specks of all loops, one after the other; ends: where each ends; used: which edges are in one; and room
+    # for the ways once more, for what fills them.
+    var desk: *i64 = _tawami_i64s(fl_alloc(8 * (5 * most + 2 * edges.len + 2)));
+    if (desk == 0) { return 0; }
+    var ways: *i64 = desk;
+    var ends: *i64 = desk + most;
+    var used: *i64 = ends + edges.len + 1;
+    var list: *i64 = _tawami_i64s(edges.ptr);
+    var corners: *i64 = _tawami_i64s(l) + 3;
+    for (var i = 0; i < edges.len; i = i + 1) { used[i] = 0; }
+    var len = 0;
+    var loops = 0;
+    var bad = 0;
+    var sum: f64 = 0.0;
+    for (var i = 0; i < edges.len && bad == 0; i = i + 1) {
+        if (used[i] == 1) { continue; }
+        var from = len;
+        var j = i;
+        while (bad == 0) {
+            used[j] = 1;
+            if (len + 8 > most) { bad = 1; break; }
+            ways[len] = list[2 * j];
+            len = len + 1;
+            var end = list[2 * j + 1];
+            if (end == ways[from]) { break; }
+            # Another edge that begins here, or the next one along the border.
+            var next = -1;
+            for (var k = 0; k < edges.len; k = k + 1) { if (used[k] == 0 && list[2 * k] == end) { next = k; } }
+            if (next >= 0) { j = next; continue; }
+            var here: f64 = _tawami_along_border(r, l, end);
+            if (here < 0.0) { bad = 1; break; }
+            var best: f64 = 5.0;
+            for (var k = 0; k < edges.len; k = k + 1) {
+                if (used[k] == 1 && list[2 * k] != ways[from]) { continue; }
+                var there: f64 = _tawami_along_border(r, l, list[2 * k]);
+                if (there < 0.0) { continue; }
+                there = there - here;
+                if (there <= 0.0) { there = there + 4.0; }
+                if (there < best) {
+                    best = there;
+                    next = k;
+                }
+            }
+            if (next < 0) { bad = 1; break; }
+            ways[len] = end;
+            len = len + 1;
+            for (var k = 1; k < 9; k = k + 1) {      # the corners of the side on the way there
+                var turn: f64 = f64_from(k) - here;
+                if (turn > 0.0 && turn < best) {
+                    ways[len] = corners[k % 4];
+                    len = len + 1;
+                }
+            }
+            if (list[2 * next] == ways[from]) { break; }
+            j = next;
+        }
+        if (bad == 1) { break; }
+        ends[loops] = len;
+        loops = loops + 1;
+        sum = sum + _tawami_way_area(r, l.a, ways + from, len - from);
+    }
+    # Holes in the middle of a side leave its border alone, and that has no edge.
+    if (bad == 0 && f64_abs(sum + 1.0 - area) < 0.0001) {
+        for (var k = 0; k < 4; k = k + 1) { ways[len + k] = corners[k]; }
+        len = len + 4;
+        ends[loops] = len;
+        loops = loops + 1;
+        sum = sum + 1.0;
+    }
+    var fine = 1;
+    if (bad == 0 && f64_abs(sum - area) < 0.0001) {
+        fine = _tawami_section_fill(r, l, ways, ends, loops, used + edges.len + 1);
+    } else { fine = _tawami_section_whole(r, l); }
+    fl_free(desk);
+    return fine;
+}
+
+# The two numbers of a speck along the side, into the two f64s at `out`.
+fn _tawami_speck_in(r: *TawamiRind, a, id, out: *f64): i64 {
+    var specks: *TawamiBuf = _tawami_rind_specks(r);
+    var p: *f64 = _tawami_speck(r, id);
+    out[0] = p[(a + 1) % 3];
+    out[1] = p[(a + 2) % 3];
+    return 0;
+}
+
+# Twice the area of a triangle in a side, above 0 when it is counter-clockwise.
+fn _tawami_turn_of(p: *f64, q: *f64, s: *f64): f64 {
+    return (q[0] - p[0]) * (s[1] - p[1]) - (s[0] - p[0]) * (q[1] - p[1]);
+}
+
+# 1 when a place in a side is within a closed way.
+fn _tawami_within_way(r: *TawamiRind, a, way: *i64, many, p: *f64): i64 {
+    var inside = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        var u: f64[2];
+        var v: f64[2];
+        _tawami_speck_in(r, a, way[i], &u);
+        _tawami_speck_in(r, a, way[(i + 1) % many], &v);
+        if ((u[1] > p[1]) == (v[1] > p[1])) { continue; }
+        if (p[0] < u[0] + (p[1] - u[1]) / (v[1] - u[1]) * (v[0] - u[0])) { inside = 1 - inside; }
+    }
+    return inside;
+}
+
+# Fills all closed ways with triangles. Those that go round clockwise are the rims of holes: each is joined to the way
+# around it by a cut there and back. room: for as many specks as there are, and as many again.
+#must_use
+fn _tawami_section_fill(r: *TawamiRind, l: *TawamiLoops, ways: *i64, ends: *i64, loops, room: *i64): i64 {
+    for (var i = 0; i < loops; i = i + 1) {
+        var from = 0;
+        if (i > 0) { from = ends[i - 1]; }
+        if (!(_tawami_way_area(r, l.a, ways + from, ends[i] - from) > 0.0)) { continue; }
+        var many = ends[i] - from;
+        for (var k = 0; k < many; k = k + 1) { room[k] = ways[from + k]; }
+        for (var h = 0; h < loops; h = h + 1) {
+            var begin = 0;
+            if (h > 0) { begin = ends[h - 1]; }
+            var hole = ends[h] - begin;
+            if (h == i || _tawami_way_area(r, l.a, ways + begin, hole) > 0.0) { continue; }
+            var p: f64[2];
+            _tawami_speck_in(r, l.a, ways[begin], &p);
+            if (_tawami_within_way(r, l.a, ways + from, ends[i] - from, &p) == 0) { continue; }
+            many = _tawami_join_hole(r, l.a, room, many, ways + begin, hole);
+        }
+        if (_tawami_fill_way(r, l, room, many) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# 1 when the line between two specks crosses an edge of a closed way, other than at its own ends.
+fn _tawami_cut_off(r: *TawamiRind, a, one, two, way: *i64, many): i64 {
+    var p: f64[2];
+    var q: f64[2];
+    _tawami_speck_in(r, a, one, &p);
+    _tawami_speck_in(r, a, two, &q);
+    for (var i = 0; i < many; i = i + 1) {
+        var x = way[i];
+        var y = way[(i + 1) % many];
+        if (x == one || x == two || y == one || y == two) { continue; }
+        var u: f64[2];
+        var v: f64[2];
+        _tawami_speck_in(r, a, x, &u);
+        _tawami_speck_in(r, a, y, &v);
+        if ((_tawami_turn_of(&p, &q, &u) > 0.0) == (_tawami_turn_of(&p, &q, &v) > 0.0)) { continue; }
+        if ((_tawami_turn_of(&u, &v, &p) > 0.0) == (_tawami_turn_of(&u, &v, &q) > 0.0)) { continue; }
+        return 1;
+    }
+    return 0;
+}
+
+# Joins a hole to the way at `way`, where the two are nearest and nothing is between them: how many specks that has
+# then.
+fn _tawami_join_hole(r: *TawamiRind, a, way: *i64, many, hole: *i64, rim): i64 {
+    var best: f64 = 1000.0;
+    var here = 0;
+    var there = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        for (var j = 0; j < rim; j = j + 1) {
+            var p: f64[2];
+            var q: f64[2];
+            _tawami_speck_in(r, a, way[i], &p);
+            _tawami_speck_in(r, a, hole[j], &q);
+            var far: f64 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]);
+            if (far >= best) { continue; }
+            if (_tawami_cut_off(r, a, way[i], hole[j], way, many) == 1) { continue; }
+            if (_tawami_cut_off(r, a, way[i], hole[j], hole, rim) == 1) { continue; }
+            best = far;
+            here = i;
+            there = j;
+        }
+    }
+    # All behind goes further back: there to the hole, round it, and back again.
+    for (var k = many - 1; k > here; k = k - 1) { way[k + rim + 2] = way[k]; }
+    for (var k = 0; k <= rim; k = k + 1) { way[here + 1 + k] = hole[(there + k) % rim]; }
+    way[here + rim + 2] = way[here];
+    return many + rim + 2;
+}
+
+# Cuts one ear after the other off a closed way, the best one first, and adds it as a triangle.
+#must_use
+fn _tawami_fill_way(r: *TawamiRind, l: *TawamiLoops, way: *i64, many): i64 {
+    while (many > 2) {
+        var best: f64 = 0.0;
+        var ear = -1;
+        for (var i = 0; i < many; i = i + 1) {
+            var p: f64[2];
+            var q: f64[2];
+            var s: f64[2];
+            var ids: i64[3];
+            ids[0] = way[(i + many - 1) % many];
+            ids[1] = way[i];
+            ids[2] = way[(i + 1) % many];
+            _tawami_speck_in(r, l.a, ids[0], &p);
+            _tawami_speck_in(r, l.a, ids[1], &q);
+            _tawami_speck_in(r, l.a, ids[2], &s);
+            var area: f64 = _tawami_turn_of(&p, &q, &s);
+            var long: f64 = (s[0] - p[0]) * (s[0] - p[0]) + (s[1] - p[1]) * (s[1] - p[1]);
+            long = long + (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]);
+            long = long + (s[0] - q[0]) * (s[0] - q[0]) + (s[1] - q[1]) * (s[1] - q[1]);
+            if (!(area > 0.000000000001) || area / long <= best) { continue; }
+            var free = 1;
+            for (var k = 0; k < many && free == 1; k = k + 1) {
+                if (way[k] == ids[0] || way[k] == ids[1] || way[k] == ids[2]) { continue; }
+                var o: f64[2];
+                _tawami_speck_in(r, l.a, way[k], &o);
+                if (_tawami_turn_of(&p, &q, &o) >= 0.0 && _tawami_turn_of(&q, &s, &o) >= 0.0
+                  && _tawami_turn_of(&s, &p, &o) >= 0.0) {
+                    free = 0;
+                }
+            }
+            if (free == 0) { continue; }
+            best = area / long;
+            ear = i;
+        }
+        if (ear < 0) {
+            # What is left has no area. But its edges are those that the others have there.
+            for (var k = 1; k + 1 < many; k = k + 1) {
+                if (_tawami_section_flake(r, l, way[0], way[k], way[k + 1]) == 0) { return 0; }
+            }
+            return 1;
+        }
+        var last = way[(ear + many - 1) % many];
+        if (_tawami_section_flake(r, l, last, way[ear], way[(ear + 1) % many]) == 0) { return 0; }
+        for (var k = ear; k + 1 < many; k = k + 1) { way[k] = way[k + 1]; }
+        many = many - 1;
+    }
+    return 1;
+}
+
+# The area that a closed way encloses, as seen along axis a.
+fn _tawami_way_area(r: *TawamiRind, a, way: *i64, many): f64 {
+    var specks: *TawamiBuf = _tawami_rind_specks(r);
+    var sum: f64 = 0.0;
+    for (var i = 1; i + 1 < many; i = i + 1) {
+        sum = sum + _tawami_flat_area(_tawami_speck(r, way[0]), _tawami_speck(r, way[i]),
+          _tawami_speck(r, way[i + 1]), a);
+    }
+    return sum;
+}
+
+# ── what shows ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The points of cube `cube` that carry a speck, and how much of it each has, into r: ids, parts and many. As in
+# _tawami_ride_at.
+fn _tawami_carriers(w: *TawamiWorld, n: *TawamiSolid, r: *TawamiRind, speck, cube, out: *TawamiRider): i64 {
+    var at: i64[3];
+    _tawami_cube_seat(w, n, cube, &at);
+    var p: *f64 = _tawami_speck(r, speck);
+    var x: f64 = 2.0 * (p[0] - f64_from(at[0])) - 1.0;
+    var y: f64 = 2.0 * (p[1] - f64_from(at[1])) - 1.0;
+    var z: f64 = 2.0 * (p[2] - f64_from(at[2])) - 1.0;
+    memset(out, 0, sizeof(TawamiRider));
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var of: *i64 = _tawami_i64s(b.ptr + cube * sizeof(TawamiCube));
+    var ids: *i64 = _tawami_rider_ids(out);
+    var parts: *f64 = _tawami_rider_parts(out);
+    var sum: f64 = 0.0;
+    for (var k = 0; k < 8; k = k + 1) {
+        var part: f64 = _tawami_share(k, x, y, z);
+        if (!(part > 0.00000001)) { continue; }
+        ids[out.many] = of[k];
+        parts[out.many] = part;
+        sum = sum + part;
+        out.many = out.many + 1;
+    }
+    for (var k = 0; k < 8; k = k + 1) {
+        if (k < out.many) { parts[k] = parts[k] / sum; } else { ids[k] = ids[0]; }
+    }
+    return 0;
+}
+
+# 1 when the same points carry both.
+#must_use
+fn _tawami_same_carriers(a: *TawamiRider, b: *TawamiRider): i64 {
+    if (a.many != b.many) { return 0; }
+    var one: *i64 = _tawami_rider_ids(a);
+    var two: *i64 = _tawami_rider_ids(b);
+    for (var k = 0; k < a.many; k = k + 1) { if (one[k] != two[k]) { return 0; } }
+    return 1;
+}
+
+# The corner that a speck is with cube `cube`: one that is there already, or a new one, with its point. -1 when memory
+# is refused.
+fn _tawami_nook_for(w: *TawamiWorld, n: *TawamiSolid, solid, r: *TawamiRind, speck, cube): i64 {
+    var specks: *TawamiBuf = _tawami_rind_specks(r);
+    var nooks: *TawamiBuf = _tawami_rind_nooks(r);
+    var mine: TawamiRider;
+    _tawami_carriers(w, n, r, speck, cube, &mine);
+    var s: *TawamiSpeck = _tawami_as_specks(specks.ptr) + speck;
+    for (var i = s.corner; i >= 0; i = i) {
+        var o: *TawamiNook = _tawami_as_nooks(nooks.ptr) + i;
+        var other: TawamiRider;
+        _tawami_carriers(w, n, r, speck, o.cube, &other);
+        if (_tawami_same_carriers(&mine, &other) == 1) { return i; }
+        i = o.next;
+    }
+    var to: *TawamiNook = _tawami_as_nooks(_tawami_buf_add(nooks, 1, sizeof(TawamiNook)));
+    if (to == 0) { return -1; }
+    to.speck = speck;
+    to.cube = cube;
+    to.point = -1;
+    to.next = s.corner;
+    s.corner = nooks.len - 1;
+    if (r.kind == 0) { return nooks.len - 1; }
+    if (r.kind == 1) {
+        var ids: *i64 = _tawami_rider_ids(&mine);
+        to.point = ids[0];
+    } else {
+        var place: f64[3];
+        place[0] = n.x + s.x * n.long;
+        place[1] = n.y + s.y * n.high;
+        place[2] = n.z + s.z * n.deep;
+        to.point = _tawami_ride_new(w, &mine, &place, solid);
+        if (to.point < 0) { return -1; }
+        var rides: *TawamiBuf = _tawami_rides(w);
+        if (_tawami_stretch_with(w, n, to.point, load64(rides.ptr + 8 * to.point) - 1) == 0) { return -1; }
+    }
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), to.point);
+    q.w = n.thick;                                   # it can touch
+    return nooks.len - 1;
+}
+
+# Lets flake `i` show, with corners of its own cube. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_flake_show(w: *TawamiWorld, n: *TawamiSolid, solid, r: *TawamiRind, i): i64 {
+    var b: *TawamiBuf = _tawami_rind_flakes(r);
+    var f: *i64 = _tawami_i64s(_tawami_as_flakes(b.ptr) + i);
+    if (f[6] < 0) { r.shown = r.shown + 1; }
+    for (var k = 0; k < 3; k = k + 1) {
+        var at = _tawami_nook_for(w, n, solid, r, f[1 + k], f[0]);
+        if (at < 0) { return 0; }
+        f[6 + k] = at;
+    }
+    return 1;
+}
+
+# 1 when side `side` of a cube, twice the axis and 1 more at its far end, doesn't have all of its corners in common any
+# more with the cube `other` beyond it.
+#must_use
+fn _tawami_side_open(w: *TawamiWorld, cube, other, side): i64 {
+    var a = side >> 1;
+    for (var i = 0; i < 8; i = i + 1) {
+        if (((i >> a) & 1) != (side & 1)) { continue; }
+        if (_tawami_cube_corner(w, cube, i) != _tawami_cube_corner(w, other, i ^ (1 << a))) { return 1; }
+    }
+    return 0;
+}
+
+# After a point at knot `o` has become two: every corner around it belongs to those that share its points still, and
+# what is within shows where a side has opened. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rind_mend(w: *TawamiWorld, n: *TawamiSolid, solid, g: *TawamiGrid, r: *TawamiRind, o: *i64): i64 {
+    var starts: *TawamiBuf = _tawami_rind_starts(r);
+    var at: *i64 = _tawami_i64s(starts.ptr);
+    var b: *TawamiBuf = _tawami_rind_flakes(r);
+    var nooks: *TawamiBuf = _tawami_rind_nooks(r);
+    for (var k = 0; k < 8; k = k + 1) {
+        var x = o[0] - 1 + (k & 1);
+        var y = o[1] - 1 + ((k >> 1) & 1);
+        var z = o[2] - 1 + (k >> 2);
+        var cube = _tawami_grid_cube(g, x, y, z);
+        if (cube < 0) { continue; }
+        for (var i = at[cube - n.cube]; i < at[cube - n.cube + 1]; i = i + 1) {
+            var f: *TawamiFlake = _tawami_as_flakes(b.ptr) + i;
+            if (f.nook_a < 0) {                      # does it show now?
+                var a = f.side >> 1;
+                var to = 2 * (f.side & 1) - 1;
+                var other = _tawami_grid_cube(g, x + to * (a == 0), y + to * (a == 1), z + to * (a == 2));
+                if (other >= 0 && _tawami_side_open(w, cube, other, f.side) == 0) { continue; }
+                if (_tawami_flake_show(w, n, solid, r, i) == 0) { return 0; }
+                continue;
+            }
+            var its: *i64 = _tawami_i64s(f);
+            for (var c = 0; c < 3; c = c + 1) {
+                var q: *TawamiNook = _tawami_as_nooks(nooks.ptr) + its[6 + c];
+                if (q.cube == cube) { continue; }
+                var to = _tawami_nook_for(w, n, solid, r, its[1 + c], cube);
+                if (to < 0) { return 0; }
+                its[6 + c] = to;
+            }
+        }
+    }
+    # The points of those corners are where their cubes are.
+    for (var k = 0; k < 8 && r.kind > 0; k = k + 1) {
+        var cube = _tawami_grid_cube(g, o[0] - 1 + (k & 1), o[1] - 1 + ((k >> 1) & 1), o[2] - 1 + (k >> 2));
+        if (cube < 0) { continue; }
+        for (var i = at[cube - n.cube]; i < at[cube - n.cube + 1]; i = i + 1) {
+            var its: *i64 = _tawami_i64s(_tawami_as_flakes(b.ptr) + i);
+            for (var c = 0; c < 3 && its[6] >= 0; c = c + 1) {
+                var q: *TawamiNook = _tawami_as_nooks(nooks.ptr) + its[6 + c];
+                var mine: TawamiRider;
+                _tawami_carriers(w, n, r, q.speck, q.cube, &mine);
+                if (r.kind == 1) {
+                    var ids: *i64 = _tawami_rider_ids(&mine);
+                    q.point = ids[0];
+                    var keep: *TawamiFour = _tawami_row(_tawami_was(w), q.point);
+                    keep.w = n.thick;
+                } else {
+                    var rides: *TawamiBuf = _tawami_rides(w);
+                    var its_own: *TawamiRider = _tawami_rider_at(w, load64(rides.ptr + 8 * q.point) - 1);
+                    memcpy(_tawami_rider_ids(its_own), _tawami_rider_ids(&mine), 128);      # ids and parts
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+# Makes threads and faces of all that shows, or lets those that are there go where it is now. 1, or 0 when memory is
+# refused.
+#must_use
+fn _tawami_rind_sew(w: *TawamiWorld, r: *TawamiRind): i64 {
+    if (r.kind == 0) { return 1; }
+    var b: *TawamiBuf = _tawami_rind_flakes(r);
+    var nooks: *TawamiBuf = _tawami_rind_nooks(r);
+    var threads: *TawamiBuf = _tawami_rind_threads(r);
+    var patches: *TawamiBuf = _tawami_patches(w);
+    if (_tawami_buf_room(patches, patches.len + 4 * r.shown, sizeof(TawamiPatch)) == 0) { return 0; }
+    if (_tawami_buf_room(threads, 3 * r.shown, 16) == 0) { return 0; }
+    var size = 16;
+    while (size < 6 * r.shown) { size = 2 * size; }
+    # For each edge its ends, 1 while no thread runs there, and its cube. And behind that the
+    # threads that have nowhere to be, by where they are in the list.
+    var from: *i64 = _tawami_i64s(fl_alloc(8 * (4 * size + threads.len + 1)));
+    if (from == 0) { return 0; }
+    var to: *i64 = from + size;
+    var need: *i64 = to + size;
+    var cube: *i64 = need + size;
+    var idle: *i64 = cube + size;
+    for (var i = 0; i < size; i = i + 1) {
+        from[i] = -1;
+        need[i] = 0;
+    }
+    for (var i = 0; i < b.len; i = i + 1) {
+        var f: *TawamiFlake = _tawami_as_flakes(b.ptr) + i;
+        if (f.nook_a < 0) { continue; }
+        var ids: i64[3];
+        _tawami_flake_points(r, f, &ids);
+        if (ids[0] == ids[1] || ids[1] == ids[2] || ids[2] == ids[0]) { continue; }
+        for (var k = 0; k < 3; k = k + 1) {
+            var at = _tawami_coat_seat(from, to, size, ids[k], ids[(k + 1) % 3]);
+            need[at] = 1;
+            cube[at] = f.cube;
+        }
+        if (f.patch < 0) { f.patch = _tawami_patch(w, ids[0], ids[1], ids[2]); }
+        var e: *TawamiPatch = _tawami_as_patches(patches.ptr) + f.patch;
+        e.a = ids[0];
+        e.b = ids[1];
+        e.c = ids[2];
+    }
+    var list: *i64 = _tawami_i64s(threads.ptr);
+    var free = 0;
+    for (var i = 0; i < threads.len; i = i + 1) {
+        var e: *TawamiPatch = _tawami_as_patches(patches.ptr) + list[2 * i];
+        var at = _tawami_coat_seat(from, to, size, e.a, e.b);
+        if (need[at] == 1) {
+            need[at] = 0;
+            list[2 * i + 1] = cube[at];
+            continue;
+        }
+        idle[free] = i;
+        free = free + 1;
+    }
+    var fine = 1;
+    for (var i = 0; i < size && fine == 1; i = i + 1) {
+        if (need[i] == 0) { continue; }
+        if (free > 0) {
+            free = free - 1;
+            var e: *TawamiPatch = _tawami_as_patches(patches.ptr) + list[2 * idle[free]];
+            e.a = from[i];
+            e.b = to[i];
+            list[2 * idle[free] + 1] = cube[i];
+            continue;
+        }
+        var id = _tawami_patch(w, from[i], to[i], -1);
+        var at = _tawami_buf_add(threads, 1, 16);
+        if (id < 0 || at == 0) { fine = 0; break; }
+        store64(at, id);
+        store64(at + 8, cube[i]);
+    }
+    fl_free(from);
+    return fine;
+}
+
+# The points at the three corners of a flake that shows.
+fn _tawami_flake_points(r: *TawamiRind, f: *TawamiFlake, out: *i64): i64 {
+    var nooks: *TawamiBuf = _tawami_rind_nooks(r);
+    var its: *i64 = _tawami_i64s(f);
+    for (var k = 0; k < 3; k = k + 1) {
+        var q: *TawamiNook = _tawami_as_nooks(nooks.ptr) + its[6 + k];
+        out[k] = q.point;
+    }
+    return 0;
+}
+
+# The coat of a lattice whose cubes are all full: two triangles for each side of each cube, those that have another cube
+# behind them within. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rind_sides(w: *TawamiWorld, r: *TawamiRind, g: *TawamiGrid): i64 {
+    for (var i = 0; i < g.nx * g.ny * g.nz; i = i + 1) {
+        var at: i64[3];
+        at[0] = i / (g.ny * g.nz);
+        at[1] = i / g.nz % g.ny;
+        at[2] = i % g.nz;
+        var cube = _tawami_grid_cube(g, at[0], at[1], at[2]);
+        if (cube < 0) { continue; }
+        for (var side = 0; side < 6; side = side + 1) {
+            var a = side >> 1;
+            var b = (a + 1) % 3;
+            var c = (a + 2) % 3;
+            var next: i64[3];
+            for (var j = 0; j < 3; j = j + 1) { next[j] = at[j]; }
+            next[a] = at[a] + 2 * (side & 1) - 1;
+            var is = side;
+            if (_tawami_grid_cube(g, next[0], next[1], next[2]) < 0) { is = -1; }
+            # Its corners, as they lie from outside.
+            var ids: i64[4];
+            for (var j = 0; j < 4; j = j + 1) {
+                var there = j;
+                if ((side & 1) == 0) { there = 3 - j; }
+                var p: f64[3];
+                p[a] = f64_from(at[a] + (side & 1));
+                p[b] = f64_from(at[b] + (there == 1 || there == 2));
+                p[c] = f64_from(at[c] + (there > 1));
+                ids[j] = _tawami_speck_at(r, &p);
+                if (ids[j] < 0) { return 0; }
+            }
+            var turn = (at[b] + at[c] + (side & 1)) % 2;
+            if (_tawami_flake(r, cube, ids[turn], ids[1 + turn], ids[(2 + turn) % 4], -1, is) == 0) { return 0; }
+            if (_tawami_flake(r, cube, ids[turn], ids[(2 + turn) % 4], ids[(3 + turn) % 4], -1, is) == 0) { return 0; }
+        }
+    }
+    return 1;
+}

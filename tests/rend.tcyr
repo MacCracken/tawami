@@ -1,0 +1,118 @@
+# Tests for the laws in src/rift.cyr: the laboratory's tests for rubber that tears. A sheet with a slit in it is in
+# tests/slit.tcyr.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+include "tests/slab.cyr"
+
+# The strip of Rivlin and Thomas (1953): gripped along its two long sides, pulled apart across, and cut from one end.
+# When the cut gets longer by a metre, a metre that was stretched like the middle is let go. So for each square metre
+# it gives away what a cubic metre holds in the middle, times the height, however long the cut is; and it goes on when
+# that is what tearing takes. Too few cubes, or steps, change how much is stored by a few in a hundred.
+fn test_strip(nx, ny, nz, from, steps) {
+    test_group("the strip of Rivlin and Thomas");
+    var w: TawamiWorld;
+    var id = slab(&w, nx, ny, nz, 0.45, 1000000000000.0, 100.0);
+    slit(&w, id, -1.0, 0.01 * f64_from(from), 0.005 * f64_from(ny));
+    assert_eq(tawami_solid_torn(&w, id), from * (nz + 1), "cut");
+    var first = tawami_solid_points(&w, id);
+    var high: f64 = 0.01 * f64_from(ny);
+    for (var i = 0; i < first; i = i + 1) {
+        var y: f64 = first_place(&w, i, 1);
+        if (y < 0.001 || y > high - 0.001) { tawami_hold(&w, i); }
+    }
+    tawami_rate(&w, 60, steps);
+    tawami_drag(&w, 5.0);
+    var cut = tawami_solid_torn(&w, id);
+    var gives: f64 = 0.0;
+    var whole = cut + (nx - from - 1) * (nz + 1);    # all but where it is gripped at its end
+    for (var t = 1; t <= 80 && (gives == 0.0 || tawami_solid_torn(&w, id) < whole); t = t + 1) {
+        for (var i = 0; i < first; i = i + 1) {
+            var y: f64 = first_place(&w, i, 1);
+            if (y < 0.001 || y > high - 0.001) {
+                y = 0.5 * high + (y - 0.5 * high) * (1.12 + 0.0008 * f64_from(t));
+                tawami_lead(&w, i, first_place(&w, i, 0), y, first_place(&w, i, 2));
+            }
+        }
+        tawami_frame(&w);
+        if (gives == 0.0 && tawami_solid_torn(&w, id) > cut) {
+            var e: f64 = 0.0;                        # of all cubes half-way between the cut and the far end
+            for (var k = 0; k < ny * nz; k = k + 1) {
+                e = e + stored(&w, id, nx - 1 - (nx - from) / 2, k / nz, k % nz);
+            }
+            gives = e / (0.0001 * f64_from(nz));
+        }
+    }
+    told("it begins to tear at so many J/m², of 100", gives);
+    assert(f64_abs(gives - 100.0) < 8.0, "it tears when that is given away");
+    assert(tawami_solid_torn(&w, id) >= whole, "and then it goes through");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# The force on each square metre of a bar, as wide as it is then, when it is s times as long, with its sides free; and
+# how wide it is, at `thin`. As in tests/rubber.tcyr.
+fn true_pull(s: f64, young: f64, poisson: f64, thin: *f64): f64 {
+    var g: f64 = 0.5 * young / (1.0 + poisson);
+    var half: f64 = g * poisson / (1.0 - 2.0 * poisson);
+    var u: f64 = 2.0 * (half + g) / (g + f64_sqrt(g * g + 4.0 * half * s * s * (half + g)));
+    thin[0] = f64_sqrt(u);
+    return (g * s + half * s * u * u - (half + g) / s) / u;
+}
+
+# A bar without a flaw parts by its strength: the true stress in it. Its ends are led as the law has them, so it is
+# stretched everywhere alike.
+fn test_bar(poisson: f64, strength: f64) {
+    test_group("a bar without a flaw");
+    var w: TawamiWorld;
+    var id = slab(&w, 6, 2, 2, poisson, strength, 0.1);
+    tawami_rate(&w, 60, 40);
+    tawami_drag(&w, 5.0);
+    var thin: f64 = 1.0;
+    var low: f64 = 1.0;                              # where the law has that stress
+    var high: f64 = 3.0;
+    for (var i = 0; i < 60; i = i + 1) {
+        var s: f64 = 0.5 * (low + high);
+        if (true_pull(s, 100000.0, poisson, &thin) > strength) { high = s; } else { low = s; }
+    }
+    var when: f64 = 0.0;
+    var first = tawami_solid_points(&w, id);
+    for (var t = 1; t <= 120 && when == 0.0; t = t + 1) {
+        var s: f64 = 1.0 + (1.1 * low - 1.0) * f64_from(t) / 120.0;
+        true_pull(s, 100000.0, poisson, &thin);
+        for (var i = 0; i < first; i = i + 1) {
+            var x: f64 = first_place(&w, i, 0);
+            if (x > 0.001 && x < 0.059) { continue; }
+            if (t == 1) { tawami_hold(&w, i); }
+            var y: f64 = 0.01 + thin * (first_place(&w, i, 1) - 0.01);
+            tawami_lead(&w, i, x * s, y, 0.01 + thin * (first_place(&w, i, 2) - 0.01));
+        }
+        tawami_frame(&w);
+        if (tawami_solid_torn(&w, id) > 0) { when = s; }
+    }
+    told("it parts when it is so many times as long", when);
+    told("  and by the law", low);
+    assert(f64_abs(when - low) < 0.01 * low, "it parts where the stress is what it can bear");
+    for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+    assert(tawami_solid_torn(&w, id) >= 9, "and right through, as next to nothing holds a tear");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main(): i64 {
+    alloc_init();
+    test_strip(14, 6, 1, 5, 120);
+    test_strip(12, 6, 2, 4, 60);
+    test_bar(0.45, 40000.0);
+    test_bar(0.0, 30000.0);
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

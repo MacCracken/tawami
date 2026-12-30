@@ -1,0 +1,15 @@
+# 022 — What has just parted isn't apart
+
+When a solid tears, two sides that were one lie in the same place. Nearly everything that went wrong with solids that tear (`src/rift.cyr`, `src/clump.cyr`) came from that. The laws of tearing were the smaller part.
+
+**Two things in one place have no sides.** Contact asks on which side of a face a point is, and takes the answer from the beginning of the small step. For the two halves of a point that is noise. So they mustn't be a pair until there is a gap between them, and "far enough apart" has to mean just that. Corners that have moved a quarter of a cube from each other weren't a good sign: they had slid along, and still touched. What works is a plane with all of one cube on this side of it and all of the other on that side.
+
+**The nearer two things are, the less their direction is worth.** Places are right to 1e-16 m or so. For two edges that are 1e-9 m apart, the way between them is then right to seven digits, and over an edge of 2 cm that makes 2e-9 m, more than the gap. Such a pair broke the rule even when nothing moved, and a full stop that waited for it to be kept never ended. So what is very near may come nearer by 1e-16 m² over the distance, and below 1e-8 m nobody is asked.
+
+**Whoever moves where a point *was* has to tell everybody who has looked.** Things that are pushed apart without a speed are moved in both rows, where they are and where they were. But bodies have been felt from the old place. A gap of 0.02 mm that a fence had opened downward made a point stop 0.02 mm too deep in the floor. And going back to "where it was" doesn't help when that is what was moved: only where the small step began is safe (`_tawami_shifted`).
+
+**An edge belongs to the cube whose face it borders.** Not to that of its first corner: several cubes may have that corner, and one of them may have gone its own way long ago. An edge that took it for its cube was a stranger to its own neighbours. Both hung on the same points of the lattice, so pushing them apart meant dividing by nothing, and a crumb of 30 mg flew off with 10¹³ m/s.
+
+**Contacts that work against each other gain nothing by rounds.** A thin corner between two faces was pushed up by one pair and down by the next, 4 % better each time. Five rounds without half of it done are enough to know. Then those points go on together, by their mean. That keeps their momentum, and in it nothing comes nearer to anything. It has to keep out of bodies as a whole, too, or the two rules undo each other's work until the last resort, which stops everything.
+
+**And one that was there before.** For a cube that is turned inside out, the matrix from which its spin is taken out can have two negative numbers among its three. Their product is positive, and a guard that only looked at product and sum let it pass. Whole solids could be thrown apart by that in 0.3.0, when they fell hard on something narrow. It only showed because a point that flies at 150 m/s makes everything look 13 cm around itself for neighbours.

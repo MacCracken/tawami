@@ -297,20 +297,24 @@ fn _tawami_calm_some(w: *TawamiWorld, about, k): i64 {
     var more: f64 = (w.teach_cubes - w.teach) / (1.0 - w.teach);
     for (var j = _tawami_part_of(b.len, tasks, k); j < _tawami_part_of(b.len, tasks, k + 1); j = j + 1) {
         var n: *TawamiSolid = _tawami_solid_at(w, j);
-        var v: *TawamiFour = _tawami_row(_tawami_speed(w), n.first);
-        for (var i = n.points + n.corners; i > 0; i = i - 1) {               # its riders come right after them
-            v.x = v.x * keep;
-            v.y = v.y * keep;
-            v.z = v.z * keep;
-            v = v + 1;
-        }
-        for (var i = 0; i < tawami_bodies(w) && n.corners == 0; i = i + 1) {
-            var t: *TawamiTouch = _tawami_touches_of(w, i) + n.first;
-            for (var c = n.points; c > 0; c = c - 1) {
-                t.knows = t.knows + more * (t.force - t.knows);
-                t.knows_y = t.knows_y + more * (t.force_y - t.knows_y);
-                t.knows_z = t.knows_z + more * (t.force_z - t.knows_z);
-                t = t + 1;
+        var walk = 0;
+        var g: TawamiStretch;
+        while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+            var v: *TawamiFour = _tawami_row(_tawami_speed(w), g.first);
+            for (var i = g.many; i > 0; i = i - 1) {
+                v.x = v.x * keep;
+                v.y = v.y * keep;
+                v.z = v.z * keep;
+                v = v + 1;
+            }
+            for (var i = 0; i < tawami_bodies(w) && n.corners == 0 && g.many > 0; i = i + 1) {
+                var t: *TawamiTouch = _tawami_touches_of(w, i) + g.first;
+                for (var c = g.many; c > 0; c = c - 1) {
+                    t.knows = t.knows + more * (t.force - t.knows);
+                    t.knows_y = t.knows_y + more * (t.force_y - t.knows_y);
+                    t.knows_z = t.knows_z + more * (t.force_z - t.knows_z);
+                    t = t + 1;
+                }
             }
         }
     }
@@ -373,9 +377,10 @@ fn _tawami_all_there(w: *TawamiWorld): i64 {
 fn _tawami_put_right(w: *TawamiWorld, touch): i64 {
     if (touch == 1 && _tawami_out_again(w, w.nudged > 0) < 0) { return 0; }
     if (w.each == 0) { return 1; }
+    w.asked = 0;
     var moved = 1;
     for (var turn = 0; turn < 5 && moved > 0; turn = turn + 1) {
-        moved = _tawami_apart_again(w);
+        moved = _tawami_apart_again(w, turn > 0);
         if (moved < 0) { return 0; }
         if (moved == 0) { break; }
         _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
@@ -428,6 +433,8 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var dents: *TawamiBuf = _tawami_dents(w);
     var rides = riders.len > 0;
     var rips: *TawamiBuf = _tawami_rips(w);
+    var rifts: *TawamiBuf = _tawami_rifts(w);
+    var tears = rips.len + rifts.len > 0;
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
     if (touch == 1 && _tawami_touch_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -439,6 +446,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         return _tawami_fail(w, TAWAMI_ERR_MEMORY);
     }
     if (w.nappers > 0 && _tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (rifts.len > 0 && _tawami_reins_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (touch == 1) {
         _tawami_for_awake(w, &_tawami_feel_some, 0);
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -485,7 +493,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (touch == 1 && rides == 1) {
             if (_tawami_ride_touch_all(w, 0) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         }
-        if (rips.len > 0) { _tawami_tie_all(w, 0); }
+        if (tears == 1) { _tawami_tie_all(w, 0); }
         _tawami_for_rules(w, &_tawami_pull);
         _tawami_for_lates(w, &_tawami_pull_ones, 0);
         if (pressing > 0) {                          # backwards, so the seams come first
@@ -493,9 +501,10 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             _tawami_for_groups(w, &_tawami_pull_back, 1);
             _tawami_for_groups(w, &_tawami_pull_back, 0);
         }
-        if (rips.len > 0) { _tawami_tie_all(w, 1); }
+        if (tears == 1) { _tawami_tie_all(w, 1); }
         _tawami_for_rules(w, &_tawami_bend_some);
         _tawami_for_lates(w, 0, &_tawami_straighten_ones);
+        if (rifts.len > 0) { _tawami_fence_all(w); }
         _tawami_carry_all(w, _tawami_place(w));
         if (w.each == 1) {
             _tawami_part(w, 1);
@@ -526,7 +535,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (w.keep_cubes < 1.0 && solids.len > 0) {
             _tawami_do(w, &_tawami_calm_some, 0, _tawami_tasks(solids.len, 1));
         }
-        if (rips.len > 0) {
+        if (tears == 1) {
             var torn = _tawami_tears_go(w);
             if (torn < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
             if (torn > 0) { count = i + 1; }

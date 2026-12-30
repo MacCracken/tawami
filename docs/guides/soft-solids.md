@@ -74,6 +74,10 @@ var much: f64 = tawami_solid_flowed(&w, lump);           # 0.1: as if it had bee
 
 The surface goes along with the cubes, so a dent has to be some cubes wide to show. A finger's print in a lump of ten centimetres wants cubes of half a centimetre, and that is 8,000 of them.
 
+## What breaks
+
+`tawami_solid_tears` lets a solid break, by its strength and by what tearing takes ([guide](tearing.md#solids-that-break)).
+
 ## How large the cubes should be
 
 - **Two across the thinnest part** are enough for 1 to 2 %, as long as its sides go along the cubes. One is enough for a wobble that only has to look right, but not for a band that is stretched by more than a fifth between two hooks: that would twist by itself.

@@ -1,0 +1,62 @@
+# slab.cyr — slabs of rubber that can tear, cut and measured, for the suites of the laws of tearing.
+
+# A box of nx × ny × nz cubes of 1 cm, 100 kPa stiff, that can tear.
+fn slab(w: *TawamiWorld, nx, ny, nz, poisson: f64, strength: f64, takes: f64): i64 {
+    tawami_init(w);
+    tawami_gravity(w, 0.0, 0.0, 0.0);
+    var s: *TawamiShape = begin(new_shape());
+    add_box(s, 0.0, 0.0, 0.0, 0.01 * f64_from(nx), 0.01 * f64_from(ny), 0.01 * f64_from(nz), 0);
+    var m: TawamiStuff;
+    m.density = 1000.0;
+    m.young = 100000.0;
+    m.poisson = poisson;
+    var id = tawami_solid(w, s, 0.01, &m);
+    tawami_solid_tears(w, id, s, strength, takes);
+    return id;
+}
+
+# Cuts it across y at `y`, from `from` to `to`, over its full depth.
+fn slit(w: *TawamiWorld, id, from: f64, to: f64, y: f64) {
+    var b: f64[9];
+    for (var half = 0; half < 2; half = half + 1) {
+        b[0] = from;
+        b[1] = y;
+        b[2] = -1.0;
+        b[3] = to;
+        b[4] = y;
+        b[5] = 1.0;
+        b[6] = to;
+        b[7] = y;
+        b[8] = -1.0;
+        if (half == 1) {
+            b[6] = from;
+            b[8] = 1.0;
+        }
+        tawami_solid_cut(w, id, &b);
+    }
+    return 0;
+}
+
+# Coordinate k of where point i was in the shape.
+fn first_place(w: *TawamiWorld, i, k): f64 {
+    var o: *f64 = _tawami_row(_tawami_woven_row(w), i);
+    return o[k];
+}
+
+# The number of cube (x, y, z).
+fn cube_at(w: *TawamiWorld, id, x, y, z): i64 {
+    var r: *TawamiRift = _tawami_rift_of(w, id);
+    return load64(r.cubes + 8 * ((x * r.ny + y) * r.nz + z));
+}
+
+# What the stuff of cube (x, y, z) holds, in joules.
+fn stored(w: *TawamiWorld, id, x, y, z): f64 {
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var keep: TawamiBuf;
+    keep = *b;
+    b.ptr = b.ptr + cube_at(w, id, x, y, z) * sizeof(TawamiCube);
+    b.len = 1;
+    var e: f64 = _tawami_cube_energy(w);
+    *b = keep;
+    return e;
+}

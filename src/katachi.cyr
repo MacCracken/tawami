@@ -1,5 +1,5 @@
 # katachi.cyr — a cloth becomes a part of a katachi model, as a single layer or with a thickness; and a part becomes a
-# soft solid, and takes the form that this has.
+# soft solid, and takes the form that this has, or a new part with all that a tear has laid open.
 #
 # The part has the triangles that touch bodies in the world (src/cloth.cyr). A thick cloth has two layers of them, half
 # the thickness to either side, and a rim around them. No place of a layer is further from the cloth than its points
@@ -451,4 +451,58 @@ fn tawami_into_katachi(w: *TawamiWorld, solid, m, part): i64 {
     }
     fl_free(to);
     return TAWAMI_ERR_NONE;
+}
+
+# Gives the last face of model `m` the material `id`: katachi_paint does that to all faces of a part. As above, this
+# knows where the word is.
+fn _tawami_paint_last(m, id): i64 {
+    var p: i64 = _katachi_face_at(m, katachi_faces(m) - 1);
+    store64(p + 16, id);
+    return 0;
+}
+
+# Makes a part of model `m` from a solid that can tear (tawami_solid_tears), as it is now, with what tears and cuts have
+# laid open: the part's number, or 0. It is called `name`. Its surface has the material `material`, and what was within
+# has `inside`. Textures lie on both as katachi_uv_box lays them, `size` metres to one width, on the shape that the
+# solid was made from: so they stay with the stuff wherever it goes. For the shape's own textures there is
+# tawami_rind_faces, which says of which triangle each piece is. When it can't be made, the world says why, and the
+# model has an error too.
+fn tawami_rind_to_katachi(w: *TawamiWorld, solid, m, name: cstring, material, inside, size: f64): i64 {
+    if (katachi_error(m) != 0) { return 0; }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_no_part(w, m, w.error); }
+    var corners = tawami_rind_corners(w, solid);
+    var many = tawami_rind_triangles(w, solid);
+    if (corners == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_SOLID); }
+    if (!(size >= 0.000001 && size <= f64_from(_TAWAMI_FAR))) { return _tawami_no_part(w, m, TAWAMI_ERR_LAYER); }
+    var last = katachi_materials(m);
+    if (material < 1 || inside < 1 || material > last || inside > last) {
+        katachi_paint(m, KATACHI_ALL, last + 1);     # which says that there is no such material
+        return 0;
+    }
+    var at: *f64 = _tawami_f64s(fl_alloc(24 * corners + 32 * many));
+    if (at == 0) { return _tawami_no_part(w, m, TAWAMI_ERR_MEMORY); }
+    var faces: *i64 = _tawami_i64s(at + 3 * corners);
+    tawami_rind_homes(w, solid, at);
+    tawami_rind_faces(w, solid, faces);
+    var part = katachi_part(m, name);
+    if (part > 0) {
+        for (var i = 0; i < corners; i = i + 1) { katachi_vertex(m, at[3 * i], at[3 * i + 1], at[3 * i + 2]); }
+        for (var i = 0; i < many; i = i + 1) {
+            katachi_face(m, faces + 4 * i, 3);
+            if (katachi_error(m) != 0) { break; }
+            if (faces[4 * i + 3] < 0) { _tawami_paint_last(m, inside); } else { _tawami_paint_last(m, material); }
+        }
+    }
+    if (katachi_error(m) == 0) {
+        katachi_uv_box(m, part, size);
+        katachi_sharpen(m, part, 40.0);
+        tawami_rind_places(w, solid, at);
+        for (var i = 0; i < corners; i = i + 1) {
+            var v: *f64 = _tawami_part_vertex(m, part, i);
+            for (var k = 0; k < 3; k = k + 1) { v[k] = at[3 * i + k] + 0.0; }                   # -0 becomes 0
+        }
+    }
+    fl_free(at);
+    if (katachi_error(m) != 0) { return 0; }
+    return part;
 }

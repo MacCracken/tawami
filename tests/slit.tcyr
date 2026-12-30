@@ -1,0 +1,65 @@
+# Tests for the laws in src/rift.cyr, against the formula of fracture mechanics for a sheet with a slit in its middle.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+include "tests/slab.cyr"
+
+# A sheet with a slit across its middle, 2·a long, that is pulled longer by a hundredth or so. There rubber's law is
+# that of Hooke, and the slit goes on when K²/E is what tearing takes, with K = σ·√(π·a·sec(π·a/b)) for a sheet of
+# width b (Feddersen 1966; Tada, Paris and Irwin find it right to three parts in a thousand up to 2·a = 0.8·b). So the
+# longer the slit is, the less pull it bears: √(E·takes·cos(π·a/b)/(π·a)). What is led are the ends, so how much
+# longer the sheet is then has to be known: by σ/E, and by what the slit adds. That is had from the energy: while the
+# slit grew, its two ends gave away 2·K²/E for each metre, and that is half the pull times what it adds. The sheet is
+# one cube thick and can get thinner, so E is the right modulus.
+fn test_slit_in_sheet(half) {
+    test_group("a slit in the middle of a sheet");
+    var w: TawamiWorld;
+    var id = slab(&w, 12, 20, 1, 0.3, 1000000000000.0, 1.0);
+    var a: f64 = 0.01 * f64_from(half);
+    slit(&w, id, 0.06 - a, 0.06 + a, 0.10);
+    var cut = tawami_solid_torn(&w, id);
+    assert_eq(cut, 4 * half - 2, "both ends hold");
+    var q: f64 = 3.141592653589793 * a;
+    var bears: f64 = f64_sqrt(100000.0 * ganita_f64_cos_cr(q / 0.12) / q);
+    var sum: f64 = 0.0;                              # ∫ x·sec(π·x/b) dx from 0 to a
+    for (var i = 0; i < 1000; i = i + 1) {
+        var x: f64 = a * (f64_from(i) + 0.5) / 1000.0;
+        sum = sum + 0.001 * a * x / ganita_f64_cos_cr(3.141592653589793 * x / 0.12);
+    }
+    var should: f64 = bears / 100000.0 * (1.0 + 4.0 * 3.141592653589793 / (0.12 * 0.20) * sum);
+    var first = tawami_solid_points(&w, id);
+    tawami_rate(&w, 60, 60);
+    tawami_drag(&w, 8.0);
+    var is: f64 = 0.0;
+    for (var t = 1; t <= 70 && is == 0.0; t = t + 1) {
+        var more: f64 = should * (0.35 + 0.8 * f64_from(t) / 70.0);
+        for (var i = 0; i < first; i = i + 1) {
+            var y: f64 = first_place(&w, i, 1);
+            if (y > 0.001 && y < 0.199) { continue; }
+            if (t == 1) { tawami_hold(&w, i); }
+            tawami_lead(&w, i, first_place(&w, i, 0), y * (1.0 + more), first_place(&w, i, 2));
+        }
+        tawami_frame(&w);
+        if (tawami_solid_torn(&w, id) > cut) { is = more; }
+    }
+    told("it goes on when the sheet is longer by", is);
+    told("  and by the formula", should);
+    assert(f64_abs(is - should) < 0.08 * should, "as long as the formula says");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main(): i64 {
+    alloc_init();
+    test_slit_in_sheet(3);
+    test_slit_in_sheet(4);
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1224,14 +1224,18 @@ fn _tawami_rest_solids_held(w: *TawamiWorld): f64 {
     for (var back = 0; back < 2; back = back + 1) {
         var s: *TawamiSolid = _tawami_as_solids(solids.ptr);
         for (var i = 0; i < solids.len; i = i + 1) {
-            for (var k = s.first; k < s.first + s.points; k = k + 1) {
-                var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
-                var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
-                if (back == 0) {
-                    store8(held + k, p.w == 0.0);
-                    p.w = 0.0;
-                } elif (load8(held + k) == 0) {
-                    p.w = 1.0 / v.w;
+            var walk = 0;
+            var g: TawamiStretch;
+            while (_tawami_next_stretch(w, s, &walk, &g) == 1) {
+                for (var k = g.first; k < g.first + g.many && g.rider < 0; k = k + 1) {
+                    var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
+                    var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
+                    if (back == 0) {
+                        store8(held + k, p.w == 0.0);
+                        p.w = 0.0;
+                    } elif (load8(held + k) == 0) {
+                        p.w = 1.0 / v.w;
+                    }
                 }
             }
             s = s + 1;

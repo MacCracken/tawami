@@ -331,14 +331,60 @@ fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
     return 1;
 }
 
+# The same for all solids, from the beginning, after one of them has torn. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_rims_anew(w: *TawamiWorld): i64 {
+    var rims: *TawamiBuf = _tawami_rims(w);
+    var of: *TawamiBuf = _tawami_rim_of(w);
+    var points = tawami_points(w);
+    rims.len = 0;
+    of.len = 0;
+    if (_tawami_buf_add(rims, 1, 8) == 0 || _tawami_buf_add(of, points, 8) == 0) { return 0; }
+    var at: *i64 = _tawami_i64s(of.ptr);
+    var b: *TawamiBuf = _tawami_patches(w);
+    var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), 0);
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var list: *i64 = _tawami_i64s(rims.ptr);
+        for (var i = 0; i < b.len; i = i + 1) {
+            var e: *TawamiPatch = _tawami_as_patches(b.ptr) + i;
+            if (e.c >= 0) { continue; }
+            var o: *TawamiFour = woven + e.a;
+            if (!(o.w < 0.0)) { continue; }
+            var ids: i64[3];
+            ids[0] = e.a;
+            ids[1] = e.b;
+            ids[2] = e.a;
+            for (var k = 0; k < 2; k = k + 1) {
+                if (turn == 0) {
+                    at[ids[k]] = at[ids[k]] + 1;
+                } else {
+                    var from = at[ids[k]];
+                    list[from] = list[from] + 1;
+                    list[from + list[from]] = ids[k + 1];
+                }
+            }
+        }
+        for (var i = 0; i < points && turn == 0; i = i + 1) {
+            if (at[i] == 0) { continue; }
+            var many = at[i];
+            at[i] = rims.len;
+            if (_tawami_buf_add(rims, many + 1, 8) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
 # Lets all of a solid that can touch keep `far` metres away from what it touches, from 0, as it is made, to 1000: from
 # a body that far, and from another part twice that. An error code.
 fn tawami_solid_thick(w: *TawamiWorld, solid, far: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     var s: *TawamiSolid = _tawami_solid_of(w, solid);
     if (s == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
-    tawami_thick(w, s.first, s.points, far);
-    return tawami_thick(w, s.corner, s.corners, far);
+    s.thick = far;
+    var walk = 0;
+    var g: TawamiStretch;
+    while (_tawami_next_stretch(w, s, &walk, &g) == 1) { tawami_thick(w, g.first, g.many, far); }
+    return w.error;
 }
 
 # Gives the solid `n`, whose lattice has just been laid, its coat. 1, or 0 when memory is refused.

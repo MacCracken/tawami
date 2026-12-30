@@ -318,6 +318,66 @@ fn test_straight() {
     return 0;
 }
 
+# A cube that is turned inside out, as it was found where a block falls on a bar with 4 m/s. Its second side points
+# against its first, and the matrix from which it is told how to take its spin out has next to no volume. In the small
+# step that follows its points were thrown 27 cm far. It may not move them by more than a part of its size.
+fn test_inside_out() {
+    test_group("a cube that is inside out");
+    var x: f64[24];
+    x[0] = 0.0632965308917164;
+    x[1] = 0.026629891848335165;
+    x[2] = 0.06262742050038377;
+    x[3] = 0.056163313145303206;
+    x[4] = 0.0017725590347198767;
+    x[5] = 0.0627827543747361;
+    x[6] = 0.05663318153846901;
+    x[7] = 0.0025840546532616103;
+    x[8] = 0.06246572126318687;
+    x[9] = 0.06123299976837634;
+    x[10] = 0.006714303121147362;
+    x[11] = 0.06415485722077544;
+    x[12] = 0.06307185339611236;
+    x[13] = 0.026764192191232324;
+    x[14] = 0.07198513596777971;
+    x[15] = 0.05654417802635637;
+    x[16] = 0.004217367834782694;
+    x[17] = 0.07735969291692714;
+    x[18] = 0.0531026877015067;
+    x[19] = 0.004502979411886605;
+    x[20] = 0.07588905500523441;
+    x[21] = 0.062174430827299315;
+    x[22] = 0.008955830340884832;
+    x[23] = 0.0765142586414284;
+    for (var fours = 0; fours < 2; fours = fours + 1) {
+        var w: TawamiWorld;
+        block(&w, 0.01, 0.01, 0.01, 0.01, 50000.0, 0.45, 1000.0);
+        w.fours = w.fours & fours;
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_rate(&w, 1000, 1);
+        for (var i = 0; i < 8; i = i + 1) {
+            var o: f64[3];
+            for (var k = 0; k < 3; k = k + 1) { o[k] = first_at(&w, i, k); }
+            # The corners in the order of a cube: x first, then y, then z.
+            var c = (o[0] > 0.005) + 2 * (o[1] > 0.005) + 4 * (o[2] > 0.005);
+            tawami_move(&w, i, x[3 * c], x[3 * c + 1], x[3 * c + 2]);
+        }
+        var before: f64[24];
+        for (var i = 0; i < 8; i = i + 1) { tawami_where(&w, i, &before + 24 * i); }
+        tawami_frame(&w);
+        var far: f64 = 0.0;
+        for (var i = 0; i < 8; i = i + 1) {
+            var p: f64[3];
+            tawami_where(&w, i, &p);
+            for (var k = 0; k < 3; k = k + 1) { far = worse(far, p[k] - before[3 * i + k]); }
+        }
+        told("it moves its points by, m", far);
+        assert(far < 0.005, "by less than half its size");
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "and nothing gets lost");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
@@ -327,6 +387,7 @@ fn main() {
     test_slope();
     test_one_cube();
     test_refused();
+    test_inside_out();
     return verdict();
 }
 

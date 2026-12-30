@@ -1339,6 +1339,8 @@ _tawami_lie for fours of {kind} near a {'ball or a capsule' if shape == 'round' 
         wb, wc = (vv * us - uv * vs) / all, (uu * vs - uv * us) / all
         wa = k.one - wb - wc
         good = good & (wa > k.six) & (wb > k.six) & (wc > k.six)
+        _, there = k.gap([wa * p[0][i] + wb * p[1][i] + wc * p[2][i] for i in range(3)])
+        good = k.without(good, (gap < k.zero) & (there > k.zero))
         sign = k.pick(up, k.one, k.negative(k.one))
         parts, n = [wa, wb, wc], [sign * x for x in n]
         gap = gap - wa * keep[0] - wb * keep[1] - wc * keep[2]

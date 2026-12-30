@@ -4,7 +4,7 @@
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
 > **Status: 0.3.0, soft solids.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Dents and tears come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Dents and tears are on `main`, for 0.4.0 ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -46,7 +46,7 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice, the [eleventh](docs/examples/spring-back.cyr) bends four strips of metal and lets them go, in the [twelfth](docs/examples/clay.cyr) lumps of jelly and clay fall from a metre, and in the [thirteenth](docs/examples/canvas.cyr) a strip of canvas carries a weight until it tears.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice, the [eleventh](docs/examples/spring-back.cyr) bends four strips of metal and lets them go, in the [twelfth](docs/examples/clay.cyr) lumps of jelly and clay fall from a metre, in the [thirteenth](docs/examples/canvas.cyr) a strip of canvas carries a weight until it tears, and in the [fourteenth](docs/examples/cheese.cyr) a slab of cheese does.
 
 ## Fabrics
 
@@ -114,6 +114,8 @@ tawami_tears(&w, cloth, &strength);
 ```
 
 Cloth parts along its threads where it is pulled too hard, and a tear goes on with less, as in your hands ([guide](docs/guides/tearing.md)). A strip of canvas of 40 cm carries 800 kg when it is whole, and 90 with a cut of 4 cm ([ADR 0033](docs/adr/0033-a-tear-goes-by-energy.md)). `tawami_cut` is a pair of scissors.
+
+Solids break between their cubes: `tawami_solid_tears(&w, solid, &shape, 40000.0, 15.0)` has their strength in Pa, and what a square metre of tearing takes in J ([ADR 0034](docs/adr/0034-a-solid-tears-between-its-cubes.md)). What was within shows, touches, and can have a material of its own.
 
 ## Sleep
 

@@ -485,7 +485,12 @@ fn _tawami_mind_tip(r: *TawamiRip, i, j): i64 {
     var now = _tawami_ends_here(r, i, j);
     if (now == is[at]) { return 1; }
     is[at] = now;
-    var tips: *TawamiBuf = _tawami_rip_tips(r);
+    return _tawami_tip_list(_tawami_rip_tips(r), at, now);
+}
+
+# Puts a place on a list (now = 1), or takes it off. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tip_list(tips: *TawamiBuf, at, now): i64 {
     if (now == 1) {
         var to = _tawami_buf_add(tips, 1, 8);
         if (to == 0) { return 0; }
@@ -650,9 +655,11 @@ fn _tawami_copy_at(r: *TawamiRip, i, j, k): i64 {
 # What a mesh does to the point at one of its corners. x, y, z: how it pulls there. along, across: what it gives away
 # for each metre by which this corner goes on along its rows, or across them, while everything stays where it is: a part
 # of the sum of Rice, taken so that forces that cancel each other do so exactly. mx, my, mz: the middle of the mesh.
-# level, steep: how hard its two threads pull there, in newtons.
+# level, steep: how hard its two threads pull there, in newtons. long, deep: what a metre along its rows and across them
+# has become, on the average.
 struct TawamiTug {
     x: f64; y: f64; z: f64; along: f64; across: f64; mx: f64; my: f64; mz: f64; level: f64; steep: f64;
+    long: f64[3]; deep: f64[3];
 }
 
 # How hard a spring of a mesh pulls, as much as is the mesh's. Into `energy`, which goes on from what is there, what is
@@ -758,6 +765,8 @@ fn _tawami_tug(w: *TawamiWorld, r: *TawamiRip, mesh, here, t: *TawamiTug): i64 {
         along = along - f[k] * (sides[k] + sides[3 + k]);
         across = across - f[k] * (sides[6 + k] + sides[9 + k]);
         m[k] = 0.25 * (x[k] + x[3 + k] + x[6 + k] + x[9 + k]);
+        m[5 + k] = 0.5 * (sides[k] + sides[3 + k]) / r.x;
+        m[8 + k] = 0.5 * (sides[6 + k] + sides[9 + k]) / r.y;
     }
     var way: f64 = 1.0 - 2.0 * f64_from(here & 1);
     t.along = 0.5 * (along + way * energy) / r.x;
@@ -772,6 +781,26 @@ struct TawamiParting { at; p; mask; how: f64; first: f64; last: f64; until: f64;
 
 #inline
 fn _tawami_as_partings(p): *TawamiParting { return p; }
+
+# Puts `o` among the `many` at `parts`, those that are the furthest over it first, unless its place is there already.
+# When there are 64, the last one goes. How many there are now.
+fn _tawami_in_order(parts: *TawamiParting, many, o: *TawamiParting): i64 {
+    for (var l = 0; l < many; l = l + 1) {
+        var other: *TawamiParting = parts + l;
+        if (other.at == o.at) { return many; }
+    }
+    var k = many;
+    while (k > 0) {
+        var other: *TawamiParting = parts + k - 1;
+        if (!(o.how > other.how)) { break; }
+        if (k < 64) { *(parts + k) = *other; }
+        k = k - 1;
+    }
+    if (k >= 64) { return many; }
+    *(parts + k) = *o;
+    if (many < 64) { return many + 1; }
+    return many;
+}
 
 # Looks at the place `at` of the grid, and notes in `o` where its threads part most, if they do: 1. Or 0.
 fn _tawami_judge(w: *TawamiWorld, r: *TawamiRip, at, o: *TawamiParting): i64 {
@@ -829,6 +858,17 @@ fn _tawami_weigh_cut(w: *TawamiWorld, r: *TawamiRip, tugs: *TawamiTug, links: *i
     var along: f64 = 0.0;
     var across: f64 = 0.0;
     var many = 0;
+    # What is left of the forces, which moves the point and is nothing that a tear would get: it is taken off, as if it
+    # acted on the mean of the meshes.
+    var left: f64[3];
+    var long: f64[3];
+    var deep: f64[3];
+    var meshes: f64 = 0.0;
+    for (var n = 0; n < 3; n = n + 1) {
+        left[n] = 0.0;
+        long[n] = 0.0;
+        deep[n] = 0.0;
+    }
     # The threads that part: how hard they pull on the two sides, and how many halves there are.
     var strain: f64 = 0.0;
     var before = 0;
@@ -846,6 +886,13 @@ fn _tawami_weigh_cut(w: *TawamiWorld, r: *TawamiRip, tugs: *TawamiTug, links: *i
         way[2] = way[2] + side * t.mz;
         along = along + t.along;
         across = across + t.across;
+        var its: *f64 = _tawami_f64s(t);
+        for (var c = 0; c < 3; c = c + 1) {
+            left[c] = left[c] + its[c];
+            long[c] = long[c] + its[10 + c];
+            deep[c] = deep[c] + its[13 + c];
+        }
+        meshes = meshes + 1.0;
         many = many + (side > 0.0) - (side < 0.0);
         # Mesh k and the one before it are on the one side, and the two after it on the other.
         var near = n == k || n == (k + 3) % 4;
@@ -853,6 +900,8 @@ fn _tawami_weigh_cut(w: *TawamiWorld, r: *TawamiRip, tugs: *TawamiTug, links: *i
         if (near == 1) { before = before + 1; } else { behind = behind + 1; }
         if (k % 2 == 1) { strain = strain + t.steep; } else { strain = strain + t.level; }
     }
+    along = along + (left[0] * long[0] + left[1] * long[1] + left[2] * long[2]) / meshes;
+    across = across + (left[0] * deep[0] + left[1] * deep[1] + left[2] * deep[2]) / meshes;
     var at: *f64 = _tawami_row(_tawami_place(w), copy[k]);
     for (var n = 0; n < 3; n = n + 1) { way[n] = way[n] - f64_from(many) * at[n]; }
     # They only part when they are pulled apart.
@@ -892,42 +941,50 @@ fn _tawami_weigh_cut(w: *TawamiWorld, r: *TawamiRip, tugs: *TawamiTug, links: *i
         var one = _tawami_corner(r, _tawami_around(r, i, j, n), _tawami_corner_there(n, n));
         var two = _tawami_corner(r, _tawami_around(r, i, j, (n + 1) % 4), _tawami_corner_there((n + 1) % 4, n));
         var far: f64 = _tawami_apart(w, one, two);
-        var long: f64 = r.x;
-        if (n % 2 == 0) { long = r.y; }
-        if (far > 1.95 * long) {
+        var side: f64 = r.x;
+        if (n % 2 == 0) { side = r.y; }
+        if (far > 1.95 * side) {
             # They are, so each metre takes twice the pull. That holds as well with too few small steps, when light
             # points under a large force are far from where they should be, and the sum with them.
-            far = 1.95 * long;
+            far = 1.95 * side;
             if (n % 2 == k % 2) { gives = _tawami_more(gives, 2.0 * size / part); }
         }
         how = gives / yarn.takes;
         if (!(how > o.how)) { continue; }
         # Not before the threads behind it have let go.
-        if (_tawami_tied(r, one, two) == 1) { continue; }
+        if (_tawami_tied(_tawami_rip_ties(r), one, two) == 1) { continue; }
         o.how = how;
         o.p = copy[k];
         o.mask = mask;
-        o.first = size;
-        if (!(far > 0.0) || !(size * far > takes)) { # so near that it can't take all of it, or pulled that little
-            o.first = _tawami_more(size, takes / (1.95 * long));
-            o.last = o.first;
-            o.until = takes / o.first;
-            continue;
-        }
-        o.last = 2.0 * takes / far - size;
-        o.until = far;
-        if (o.last < 0.0) {
-            o.last = 0.0;
-            o.until = 2.0 * takes / size;
-        }
+        _tawami_tie_shape(o, size, takes, far, side);
+    }
+    return 0;
+}
+
+# Shapes the tie of a point that parts at the end of a tear, so that it takes up `takes` joules. It begins with the
+# `size` newtons that were there, and is gone when its halves are as far apart as those behind them are now, `far`; but
+# not further than the two can be when those before them still hold, `long` being how far away these are.
+fn _tawami_tie_shape(o: *TawamiParting, size: f64, takes: f64, far: f64, long: f64): i64 {
+    if (far > 1.95 * long) { far = 1.95 * long; }
+    o.first = size;
+    if (!(far > 0.0) || !(size * far > takes)) {     # so near that it can't take all of it, or pulled that little
+        o.first = _tawami_more(size, takes / (1.95 * long));
+        o.last = o.first;
+        o.until = takes / o.first;
+        return 0;
+    }
+    o.last = 2.0 * takes / far - size;
+    o.until = far;
+    if (o.last < 0.0) {
+        o.last = 0.0;
+        o.until = 2.0 * takes / size;
     }
     return 0;
 }
 
 # 1 when a tie holds points a and b.
 #must_use
-fn _tawami_tied(r: *TawamiRip, a, b): i64 {
-    var ties: *TawamiBuf = _tawami_rip_ties(r);
+fn _tawami_tied(ties: *TawamiBuf, a, b): i64 {
     var t: *TawamiTie = _tawami_as_ties(ties.ptr);
     for (var i = 0; i < ties.len; i = i + 1) {
         if ((t.a == a && t.b == b) || (t.a == b && t.b == a)) { return 1; }
@@ -946,11 +1003,17 @@ fn _tawami_tears_go(w: *TawamiWorld): i64 {
     var many = 0;
     for (var i = 0; i < b.len; i = i + 1) {
         var r: *TawamiRip = _tawami_as_rips(b.ptr) + i;
-        _tawami_ties_let_go(w, r);
+        _tawami_ties_let_go(w, _tawami_rip_ties(r));
         var hot: *TawamiBuf = _tawami_rip_hot(r);
         hot.len = 0;
         if (_tawami_yarns(w, r, 0) == 0 || _tawami_yarns(w, r, 1) == 0) { return -1; }
         var did = _tawami_part_all(w, r);
+        if (did < 0) { return -1; }
+        many = many + did;
+    }
+    b = _tawami_rifts(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var did = _tawami_rift_go(w, _tawami_as_rifts(b.ptr) + i);
         if (did < 0) { return -1; }
         many = many + did;
     }
@@ -962,8 +1025,7 @@ fn _tawami_tears_go(w: *TawamiWorld): i64 {
 fn _tawami_tie_force(t: *TawamiTie, far: f64): f64 { return t.first + (t.last - t.first) * far / t.until; }
 
 # Ties whose halves are far enough apart are gone.
-fn _tawami_ties_let_go(w: *TawamiWorld, r: *TawamiRip): i64 {
-    var ties: *TawamiBuf = _tawami_rip_ties(r);
+fn _tawami_ties_let_go(w: *TawamiWorld, ties: *TawamiBuf): i64 {
     var t: *TawamiTie = _tawami_as_ties(ties.ptr);
     var kept = 0;
     for (var i = 0; i < ties.len; i = i + 1) {
@@ -1046,23 +1108,7 @@ fn _tawami_part_all(w: *TawamiWorld, r: *TawamiRip): i64 {
         for (var i = 0; i < list.len; i = i + 1) {
             var o: TawamiParting;
             var ids: *i64 = _tawami_i64s(list.ptr);
-            if (_tawami_judge(w, r, ids[i], &o) == 0) { continue; }
-            var k = many;                            # its place in the order, and the last one goes if there are more
-            var twice = 0;
-            for (var l = 0; l < many; l = l + 1) {
-                var other: *TawamiParting = parts + l;
-                if (other.at == o.at) { twice = 1; }
-            }
-            if (twice == 1) { continue; }
-            while (k > 0) {
-                var other: *TawamiParting = parts + k - 1;
-                if (!(o.how > other.how)) { break; }
-                if (k < 64) { *(parts + k) = *other; }
-                k = k - 1;
-            }
-            if (k >= 64) { continue; }
-            *(parts + k) = o;
-            if (many < 64) { many = many + 1; }
+            if (_tawami_judge(w, r, ids[i], &o) == 1) { many = _tawami_in_order(parts, many, &o); }
         }
     }
     var did = 0;
@@ -1091,7 +1137,13 @@ fn _tawami_let_part(w: *TawamiWorld, r: *TawamiRip, o: *TawamiParting): i64 {
     var j = o.at / (r.m + 1);
     var q = _tawami_split(w, r, i, j, o.p, o.mask);
     if (q < 0) { return 0; }
-    var t: *TawamiTie = _tawami_as_ties(_tawami_buf_add(_tawami_rip_ties(r), 1, sizeof(TawamiTie)));
+    return _tawami_tie(w, _tawami_rip_ties(r), o, q);
+}
+
+# Ties point q to the one that it has parted from, as `o` says. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tie(w: *TawamiWorld, ties: *TawamiBuf, o: *TawamiParting, q): i64 {
+    var t: *TawamiTie = _tawami_as_ties(_tawami_buf_add(ties, 1, sizeof(TawamiTie)));
     var s: *TawamiSpring = _tawami_as_springs(_tawami_buf_add(_tawami_springs(w), 1, sizeof(TawamiSpring)));
     if (t == 0 || s == 0) { return 0; }
     t.a = o.p;
@@ -1113,39 +1165,51 @@ fn _tawami_let_part(w: *TawamiWorld, r: *TawamiRip, o: *TawamiParting): i64 {
 # tie would move its halves far in one small step, because they are light or the steps are long, it would close the gap
 # again and again with hardly any force. So then the springs come last. Else the tie does, which keeps its force exact.
 fn _tawami_tie_all(w: *TawamiWorld, late): i64 {
+    for (var i = 0; _tawami_ties_of(w, i) != 0; i = i + 1) { _tawami_tie_run(w, _tawami_ties_of(w, i), late); }
+    return 0;
+}
+
+# The ties of cloth `i` of those that can tear, or, behind these, of a solid; 0 when there are no more.
+fn _tawami_ties_of(w: *TawamiWorld, i): *TawamiBuf {
     var b: *TawamiBuf = _tawami_rips(w);
+    if (i < b.len) { return _tawami_rip_ties(_tawami_as_rips(b.ptr) + i); }
+    i = i - b.len;
+    b = _tawami_rifts(w);
+    if (i < b.len) { return _tawami_rift_ties(_tawami_as_rifts(b.ptr) + i); }
+    return 0;
+}
+
+# The same for one list.
+fn _tawami_tie_run(w: *TawamiWorld, ties: *TawamiBuf, late): i64 {
     var row: *TawamiBuf = _tawami_place(w);
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
-    for (var i = 0; i < b.len; i = i + 1) {
-        var ties: *TawamiBuf = _tawami_rip_ties(_tawami_as_rips(b.ptr) + i);
-        var t: *TawamiTie = _tawami_as_ties(ties.ptr);
-        for (var n = ties.len; n > 0; n = n - 1) {
-            var p: *TawamiFour = _tawami_row(row, t.a);
-            var q: *TawamiFour = _tawami_row(row, t.b);
-            var most: f64 = _tawami_tie_force(t, t.far);
-            if ((most * h * h * (p.w + q.w) <= 0.05 * t.until) != late) {
-                t = t + 1;
-                continue;
-            }
-            var x: f64 = q.x - p.x;
-            var y: f64 = q.y - p.y;
-            var z: f64 = q.z - p.z;
-            var far: f64 = f64_sqrt(x * x + y * y + z * z);
-            var pull: f64 = most;
-            if (p.w + q.w > 0.0 && far > 0.0) {
-                pull = far / (p.w + q.w + t.far / most * hh) * hh;
-                if (pull > most) { pull = most; }
-                var go: f64 = pull * h * h / far;
-                p.x = p.x + go * p.w * x;
-                p.y = p.y + go * p.w * y;
-                p.z = p.z + go * p.w * z;
-                q.x = q.x - go * q.w * x;
-                q.y = q.y - go * q.w * y;
-                q.z = q.z - go * q.w * z;
-            }
+    var t: *TawamiTie = _tawami_as_ties(ties.ptr);
+    for (var n = ties.len; n > 0; n = n - 1) {
+        var p: *TawamiFour = _tawami_row(row, t.a);
+        var q: *TawamiFour = _tawami_row(row, t.b);
+        var most: f64 = _tawami_tie_force(t, t.far);
+        if ((most * h * h * (p.w + q.w) <= 0.05 * t.until) != late) {
             t = t + 1;
+            continue;
         }
+        var x: f64 = q.x - p.x;
+        var y: f64 = q.y - p.y;
+        var z: f64 = q.z - p.z;
+        var far: f64 = f64_sqrt(x * x + y * y + z * z);
+        var pull: f64 = most;
+        if (p.w + q.w > 0.0 && far > 0.0) {
+            pull = far / (p.w + q.w + t.far / most * hh) * hh;
+            if (pull > most) { pull = most; }
+            var go: f64 = pull * h * h / far;
+            p.x = p.x + go * p.w * x;
+            p.y = p.y + go * p.w * y;
+            p.z = p.z + go * p.w * z;
+            q.x = q.x - go * q.w * x;
+            q.y = q.y - go * q.w * y;
+            q.z = q.z - go * q.w * z;
+        }
+        t = t + 1;
     }
     return 0;
 }
@@ -1199,10 +1263,9 @@ fn _tawami_for_lates(w: *TawamiWorld, for_springs, for_bends): i64 {
 # Lets the springs of all ties do what the ties do (on = 1), for whoever only knows springs (src/rest.cyr,
 # src/still.cyr), or nothing again. 1 when they did so before.
 fn _tawami_ties_hold(w: *TawamiWorld, on): i64 {
-    var b: *TawamiBuf = _tawami_rips(w);
     var did = 0;
-    for (var i = 0; i < b.len; i = i + 1) {
-        var ties: *TawamiBuf = _tawami_rip_ties(_tawami_as_rips(b.ptr) + i);
+    for (var i = 0; _tawami_ties_of(w, i) != 0; i = i + 1) {
+        var ties: *TawamiBuf = _tawami_ties_of(w, i);
         var t: *TawamiTie = _tawami_as_ties(ties.ptr);
         for (var n = ties.len; n > 0; n = n - 1) {
             var s: *TawamiSpring = _tawami_spring_at(w, t.spring);
