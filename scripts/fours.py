@@ -2670,6 +2670,325 @@ at its end, and how far is too far, squared.""", ('h', 'fall', 'time', 'most'), 
     return k.finish()
 
 
+# ── strands (src/strand.cyr) ──
+
+KNOT = {n: 32 * i for i, n in enumerate(('w', 'x', 'y', 'z', 'length', 'full', 'soft', 'pull', 'spun', 'rest_x', 'rest_y', 'rest_z',
+                                         'bend', 'twist', 'bears', 'leap', 'late_x', 'late_y', 'late_z'))}
+COMB = {n: 32 * i for i, n in enumerate(('x', 'y', 'z', 'light', 'vx', 'vy', 'vz', 'w', 'i', 'j', 'k', 'ax', 'ay', 'az', 'near',
+                                         'spun', 'one', 'way', 'off', 'fx', 'fy', 'fz'))}
+KNOTS, COMBS = 32 * len(KNOT), 32 * len(COMB)
+
+
+class Strands(Kernel):
+    """Four strands at a time, from knot to knot. All these kernels have one desk: its first numbers are the same for all
+    strands that take as many steps of their own, and then come those of a tress."""
+    NUMBERS = ('zero', 'one', 'two', 'half', 'minus', 'four', 'quarter', 'tiny', 'sign', 'short', 'long',
+               'world', 'keep', 'gx', 'gy', 'gz', 'h', 'hh', 'back', 'backs', 'others', 'share', 'part', 'bx', 'by', 'bz',
+               'firm', 'quick', 'faint', 'whole', 'knows', 'gone')
+    WORDS = ('a', 'b', 'c', 'd', 'speeds', 'off', 'own')
+
+    def __init__(self, name, about, rows=False):
+        super().__init__(name, ('rsi', 'rdi', 'rcx', 'rdx'), self.NUMBERS, self.WORDS)
+        self.names, self.about = ('from', 'comb', 'to', 'desk'), about
+        for n in self.NUMBERS: setattr(self, n, self.number(n))
+        self.rows = rows
+        if rows:
+            for r, n in zip(RECORDS, 'abcd'): self.raw(f'mov {r}, {self.word(n)}')
+            self.raw(f'mov rax, {self.word("speeds")}')
+
+    def knot(self, name, on=0): return Value(self, f'[rsi{KNOT[name] + on * KNOTS:+d}]')
+    def comb(self, name, on=0): return Value(self, f'[rdi{COMB[name] + on * COMBS:+d}]')
+    def lay(self, name, v, on=0): self.store(self.comb(name, on).at, v)
+    def tie(self, name, v, on=0): self.store(self.knot(name, on).at, v)
+
+    def on(self, back=False):
+        """On to the next knot, or the one before."""
+        self.raw(f'{"sub" if back else "add"} rsi, {KNOTS}')
+        self.raw(f'{"sub" if back else "add"} rdi, {COMBS}')
+        if self.rows:
+            for r in RECORDS: self.raw(f'add {r}, 32')
+        self.raw('cmp rsi, rcx')
+
+    def across(self, extra='', want=4): return self.turn(*[self.load(f'[{r}{extra}]') for r in RECORDS], want=want)
+
+    def fine(self, bad):
+        """Notes who has a link here that is off by a tenth."""
+        e = [self.comb(n, 1) - self.comb(n) for n in 'xyz']
+        far, length = self.dot(e, e), self.knot('length')
+        full = length * length
+        fine = (far > self.short * full) & (far < self.long * full)
+        free = self.comb('light') + self.comb('light', 1) > self.zero
+        self.store(bad.at, bad | self.without(self.differs(self.whole, self.zero) & free, fine))
+
+    def tell(self, bad):
+        self.node('vmovmskpd eax, {1}', [bad])
+        self.raw(f'mov {self.word("off")}, rax')
+
+    def down(self, v, extra=''):
+        """Where there is no strand its place stands for the first one, so that one goes last."""
+        for r, row in reversed(list(zip(RECORDS, self.turn(*v)))): self.store(f'[{r}{extra}]', row)
+
+    def cross(self, a, b): return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def strand_load(speeds):
+    k = Strands('_tawami_strand_' + ('load' if speeds else 'place') + '_fours', f"""
+Four strands at a time as in _tawami_strand_{'load' if speeds else 'pull'}: where their points are, how heavy{', and how fast' if speeds else ''}.""", True)
+    k.label('2')
+    for n, v in zip(('x', 'y', 'z', 'light'), k.across()): k.lay(n, v)
+    v = k.across('+rax', 3) if speeds else [k.zero] * 3
+    for a, x in zip('xyz', v): k.lay('v' + a, x + k.knot('late_' + a) if speeds else x)
+    k.on()
+    k.jump('jbe 2b')
+    return k
+
+
+def strand_along():
+    k = Strands('_tawami_strand_along_fours', '_tawami_strand_along for four strands, with a guess of 1. What that returns is on the desk afterwards.')
+    k.store(k.gone.at, k.zero)
+    k.label('2')
+    c, d = k.comb, lambda n: k.comb(n, 1)
+    g = [d(n) - c(n) for n in ('vx', 'vy', 'vz')]
+    far = k.dot(g, g)
+    k.store(k.gone.at, k.pick(far > k.gone, far, k.gone))
+    e = [d(n) - c(n) for n in 'xyz']
+    far = k.sqrt(k.dot(e, e))
+    near = (k.one / far) & (far > k.zero)
+    e = [x * near for x in e]
+    kw, kx, ky, kz = [k.knot(n) for n in 'wxyz']
+    a = [k.two * (kx * kz + kw * ky), k.two * (ky * kz - kw * kx), kw * kw + kz * kz - kx * kx - ky * ky]
+    s = k.one + k.dot(a, e)
+    x = k.cross(a, e)
+    spun = k.knot('spun')
+    spun = k.pick(spun > k.half, k.half, spun)
+    spun = k.pick(spun < k.minus, k.minus, spun) & (c('light') + d('light') > k.zero)
+    half = k.half * spun
+    turn = k.cross(e, x)
+    i = [x[n] + half * (s * e[n] + turn[n]) for n in range(3)]
+    q = [kx, ky, kz]
+    turn = k.cross(i, q)
+    v = [s * kw - k.dot(i, q)] + [s * q[n] + kw * i[n] + turn[n] for n in range(3)]
+    back = s < k.tiny
+    v = [k.pick(back, y, x) for x, y in zip(v, (k.negative(kx), kw, kz, k.negative(ky)))]
+    one = k.one / k.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3])
+    for n, x in zip('wijk', v): k.lay(n, x * one)
+    for n, x in zip(('ax', 'ay', 'az'), e): k.lay(n, x)
+    k.lay('near', near)
+    k.lay('spun', spun)
+    k.on()
+    k.jump('jb 2b')
+    return k
+
+
+def strand_forces():
+    k = Strands('_tawami_strand_forces_fours', '_tawami_strand_forces for four strands. to: their last link.')
+    names = ('tx', 'ty', 'tz', 'fx', 'fy', 'fz', 'both', 'off', 'one', 'way')
+    s = {n: k.slot(k.zero) for n in names}
+    def link(last):
+        c, d = k.comb, lambda n: k.comb(n, 1)
+        a, v = [c(n) for n in 'ijk'], [d(n) for n in 'ijk']
+        pull, zero = k.knows * k.knot('pull'), k.zero
+        m, stiff, held = [zero] * 3, zero, zero
+        if not last:
+            w, u = c('w'), d('w')
+            r = w * u + k.dot(a, v)
+            x = k.cross(a, v)
+            x = [w * v[n] - u * a[n] - x[n] for n in range(3)]
+            flip = (r < zero) & k.sign
+            r = k.op('vxorpd', r, flip)
+            x = [k.op('vxorpd', y, flip) for y in x]
+            one = k.one / (k.one + r)
+            by = k.four * one
+            b = [by * y for y in x]
+            bend, twist = k.firm * k.knot('bend', 1), k.firm * k.knot('twist', 1)
+            rest = [k.knot('rest_' + n, 1) for n in 'xyz']
+            g = [bend * (b[0] - rest[0]), bend * (b[1] - rest[1]), twist * (b[2] - rest[2])]
+            along = one * k.dot(x, g)
+            twice = k.two * one
+            q = k.cross(x, g)
+            h = [twice * (r * g[n] + q[n] + along * x[n]) for n in range(3)]
+            q = [k.two * y for y in k.cross(a, h)]
+            z = k.cross(a, q)
+            m = [h[n] + w * q[n] + z[n] for n in range(3)]
+            bent = b[0] * b[0] + b[1] * b[1]
+            held = k.quarter * bend * k.sqrt(bent * (rest[0] * rest[0] + rest[1] * rest[1]))
+            z = one * x[2]
+            stiff = twist * (twice * twice * (r * r + x[2] * x[2])) + k.quarter * bend * (bent * (z * z))
+        t = [s[n] + y for n, y in zip(('tx', 'ty', 'tz'), m)]
+        e = [c(n) for n in ('ax', 'ay', 'az')]
+        turns = k.dot(t, e)
+        near = c('near')
+        q = k.cross(t, e)
+        f = [near * q[n] + pull * e[n] for n in range(3)]
+        was = [s[n] for n in ('fx', 'fy', 'fz')]
+        there = [was[n] - f[n] for n in range(3)]
+        both = stiff + held
+        kept = s['off'] * s['one']
+        low = s['both'] + both - s['off'] * kept
+        way = turns - kept * s['way']
+        one = (k.one / low) & ((c('light') + d('light') > zero) & (low > k.faint))
+        k.lay('off', s['off'])
+        for n, y in zip(('fx', 'fy', 'fz'), there): k.lay(n, y)
+        k.lay('one', one)
+        k.lay('way', way)
+        new = dict(zip(names, [k.negative(y) for y in m] + f + [both, held - stiff, one, way]))
+        if last:
+            for n in ('fx', 'fy', 'fz'): k.lay(n, new[n], 1)
+            k.lay('off', zero, 1)
+            return
+        for n in names: k.store(s[n].at, new[n])
+    k.raw('cmp rsi, rcx')
+    k.raw('jae 3f')
+    k.label('2')
+    link(False)
+    k.on()
+    k.jump('jb 2b')
+    k.label('3')
+    link(True)
+    return k
+
+
+def strand_spin():
+    k = Strands('_tawami_strand_spin_fours', '_tawami_strand_spin for four strands, from their last knots down to `to`.')
+    over = k.gone * k.quick * k.hh
+    calm = k.one / over
+    calm = k.slot(k.pick(over > k.one, k.pick(calm < k.half, k.half, calm), k.one))
+    more = k.slot(k.zero)
+    def speed():
+        c = k.comb
+        light = c('light')
+        f = k.h * light
+        for n in 'xyz':
+            v = c('v' + n)
+            k.lay('v' + n, k.pick(light > k.zero, calm * v + f * c('f' + n) + getattr(k, 'b' + n), v))
+    k.label('2')
+    speed()
+    c = lambda n: k.comb(n, -1)
+    by = c('one') * (c('way') - k.comb('off') * more)
+    by = k.pick(by > k.one, k.one, by)
+    by = k.pick(by < k.negative(k.one), k.negative(k.one), by)
+    half = k.half * by
+    x = [half * c(n) for n in ('ax', 'ay', 'az')]
+    w, q = c('w'), [c(n) for n in 'ijk']
+    turn = k.cross(x, q)
+    v = [w - k.dot(x, q)] + [q[n] + w * x[n] + turn[n] for n in range(3)]
+    one = k.one / k.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3])
+    for n, y in zip('wxyz', v): k.tie(n, y * one, -1)
+    k.tie('spun', (c('spun') + by) & (c('one') > k.zero), -1)
+    k.store(more.at, by)
+    k.on(True)
+    k.jump('ja 2b')
+    k.label('3')
+    speed()
+    return k
+
+
+def strand_move():
+    k = Strands('_tawami_strand_move_fours', '_tawami_strand_move for four strands.')
+    k.label('2')
+    for n in 'xyz': k.lay(n, k.comb(n) + k.h * k.comb('v' + n))
+    k.on()
+    k.jump('jbe 2b')
+    return k
+
+
+def strand_lengths():
+    k = Strands('_tawami_strand_lengths_fours', '_tawami_strand_lengths for four strands. to: their last knots.')
+    k.raw('push rsi')
+    a, one, way = [k.slot(k.zero) for _ in range(3)], k.slot(k.zero), k.slot(k.zero)
+    more = k.slot(k.zero)
+    k.label('2')
+    c, d = k.comb, lambda n: k.comb(n, 1)
+    e = [d(n) - c(n) for n in 'xyz']
+    far = k.sqrt(k.dot(e, e))
+    near = (k.one / far) & (far > k.zero)
+    e = [x * near for x in e]
+    light, soft = c('light'), k.knot('soft')
+    off = k.negative(light * k.dot(e, a))
+    kept = off * one
+    new = k.knot('length') - far - soft * (k.knows * k.knot('pull')) - kept * way
+    next = k.one / (light + d('light') + soft * k.backs - off * kept)
+    for n, x in zip(('ax', 'ay', 'az'), e): k.lay(n, x)
+    k.lay('off', off)
+    k.lay('one', next)
+    k.lay('way', new)
+    for i in range(3): k.store(a[i].at, e[i])
+    k.store(one.at, next)
+    k.store(way.at, new)
+    k.on()
+    k.jump('jb 2b')
+    # And back. The point behind the last link has nobody who pushes it from behind.
+    k.label('3')
+    k.lay('off', k.zero)
+    for i in range(3): k.store(a[i].at, k.zero)
+    k.raw('pop rcx')
+    def point(x, link):
+        g = [k.comb('light') * (x[i] - a[i]) for i in range(3)]
+        far, leap = k.dot(g, g), k.knot('leap', link)
+        part = leap / far
+        g = [k.pick(far > leap, part * y, y) for y in g]
+        for i, n in enumerate('xyz'):
+            k.lay(n, k.comb(n) + g[i])
+            k.lay('v' + n, k.comb('v' + n) + k.back * g[i])
+        for i in range(3): k.store(a[i].at, x[i])
+    k.label('4')
+    c = lambda n: k.comb(n, -1)
+    old = k.knot('pull', -1)
+    pull = k.knows * old
+    by = c('one') * (c('way') - k.comb('off') * more)
+    x = [by * c(n) for n in ('ax', 'ay', 'az')]
+    new = pull + (k.one - k.others * k.knows) * (by * k.backs)
+    bears = k.firm * k.knot('bears', -1)
+    new = k.pick(new > bears, bears, new)
+    new = k.pick(k.comb('light') + c('light') > k.zero, new, old)
+    point(x, -1)
+    k.store(more.at, by)
+    k.tie('pull', new, -1)
+    k.on(True)
+    k.jump('ja 4b')
+    k.label('5')
+    point([k.zero] * 3, 0)
+    return k
+
+
+def strand_store():
+    k = Strands('_tawami_strand_store_fours', '_tawami_strand_store for four strands.', True)
+    k.label('2')
+    c = k.comb
+    v = [c('v' + n) for n in 'xyz']
+    *old, mass = k.across('+rax')
+    free = c('light') > k.zero
+    *p, _ = k.across()
+    x = [k.world * (c(n) - p[i]) + k.share * v[i] for i, n in enumerate('xyz')]
+    for i, n in enumerate('xyz'): k.tie('late_' + n, k.pick(free, v[i] - x[i], k.knot('late_' + n)))
+    v = [x[i] - g for i, g in enumerate((k.gx, k.gy, k.gz))]
+    k.down([k.pick(free, v[i], old[i]) for i in range(3)] + [mass], '+rax')
+    k.on()
+    k.jump('jbe 2b')
+    return k
+
+
+def strand_put(ends):
+    k = Strands('_tawami_strand_put_' + ('ends' if ends else 'fours'), f"""
+What _tawami_strand_pull does for four strands{' at the end of their own steps,' if ends else ''} when they have their lengths. `off` on the desk says then which of them has a link that is off by a tenth, a
+bit for each.""", True)
+    bad = k.slot(k.zero)
+    def point():
+        c = k.comb
+        k.down([c('x'), c('y'), c('z'), c('light')])
+        if ends:
+            for n in 'xyz': k.tie('late_' + n, k.keep * (k.knot('late_' + n) + k.part * c('v' + n)))
+    k.label('2')
+    k.fine(bad)
+    point()
+    k.on()
+    k.jump('jb 2b')
+    k.label('3')
+    point()
+    k.tell(bad)
+    return k
+
+
 KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag, dip,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
@@ -2697,9 +3016,11 @@ HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine c
 
 SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carry, ride_turn, lambda: cube_hold(False, True),
           lambda: cube_hold(True, True), lambda: cube_remember(True), dent_calm, grains_rub, grains_meet,
-          lambda: grains_lean(False), lambda: grains_lean(True), grains_stray)
+          lambda: grains_lean(False), lambda: grains_lean(True), grains_stray,
+          lambda: strand_load(True), lambda: strand_load(False), strand_along, strand_forces, strand_spin, strand_move, strand_lengths,
+          strand_store, lambda: strand_put(False), lambda: strand_put(True))
 
-MORE = """# more.cyr — the kernels of soft solids and of sand: four cubes or contacts at a time, as machine code for processors
+MORE = """# more.cyr — the kernels of soft solids, of sand and of strands: four of them at a time, as machine code for processors
 # with AVX2 (ADR 0026).
 #
 # Written by scripts/fours.py, like src/fours.cyr, and a file of its own only because that one is full: cyrius distlib

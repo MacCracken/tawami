@@ -1,0 +1,83 @@
+# curl.cyr — a lock of hair that is wavy by nature: how far it hangs, how it springs when its root is tossed up, and
+# that it has the same waves afterwards.
+#
+#     cyrius build docs/examples/curl.cyr build/curl && build/curl
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in docs/guides/hair.md.
+
+include "dist/tawami.cyr"
+
+# Of how many links the lock is. Curved as it is, each is turned by some 40 degrees against the one before it.
+const LINKS = 16;
+
+# Prints a name, a number with two decimals, and its unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 2);
+    println(unit);
+    return 0;
+}
+
+# How far its end hangs below its root, in cm.
+fn hangs(w: *TawamiWorld, first): f64 {
+    var p: f64[3];
+    var q: f64[3];
+    tawami_where(w, first, &p);
+    tawami_where(w, first + LINKS, &q);
+    return 100.0 * (p[1] - q[1]);
+}
+
+# Lays it, lets it hang, tosses it, and looks.
+fn main(): i64 {
+    alloc_init();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 10);
+    tawami_drag(&w, 2.0);
+    var hair: TawamiFibre;
+    tawami_fibre_hair(&hair, 333.0);                 # one lock of 300 on a head with 100,000 hairs
+
+    # As it is when nothing pulls: 28 cm along an arc with a radius of 2.6 cm, which moves on to the side by a quarter.
+    var places: f64[3 * (LINKS + 1)];
+    var l: f64 = 0.28 / f64_from(LINKS);
+    for (var k = 0; k < 3; k = k + 1) { places[k] = 0.0; }
+    for (var j = 0; j < LINKS; j = j + 1) {
+        var a: f64 = l * f64_from(j) / 0.026;
+        places[3 * j + 3] = places[3 * j] + 0.97 * l * f64_sin(a);
+        places[3 * j + 4] = places[3 * j + 1] - 0.97 * l * f64_cos(a);
+        places[3 * j + 5] = places[3 * j + 2] + 0.24 * l;
+    }
+    var first = tawami_strand(&w, &places, LINKS, &hair);
+    tawami_hold(&w, first);                          # its first link is held: so it leaves the head as it grew
+    tawami_hold(&w, first + 1);
+    line("as it grew, its end is below its root by: ", hangs(&w, first), " cm");
+    tawami_settle(&w, 8.0);
+    var before: f64 = hangs(&w, first);
+    line("when it hangs:                            ", before, " cm");
+    line("and it pulls at its root with:            ", 1000.0 * tawami_strand_tension(&w, first, 1), " mN");
+
+    # The head goes up by 8 cm in a tenth of a second.
+    var most: f64 = 0.0;
+    var least: f64 = 1000.0;
+    for (var i = 1; i <= 90; i = i + 1) {
+        if (i <= 6) {
+            var up: f64 = 0.08 * f64_from(i) / 6.0;
+            tawami_lead(&w, first, places[0], places[1] + up, places[2]);
+            tawami_lead(&w, first + 1, places[3], places[4] + up, places[5]);
+        }
+        tawami_frame(&w);
+        var now: f64 = hangs(&w, first);
+        if (now > most) { most = now; }
+        if (now < least) { least = now; }
+    }
+    line("tossed up, it is drawn out to:            ", most, " cm");
+    line("and springs back to:                      ", least, " cm");
+    tawami_settle(&w, 8.0);
+    line("when it hangs again that is another:      ", f64_abs(hangs(&w, first) - before), " cm");
+    println(tawami_error_text(tawami_error(&w)));
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

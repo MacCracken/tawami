@@ -1,0 +1,218 @@
+# strand.tcyr — strands with a shape at rest: beams and curls against their formulas, and silicone rods against the
+# equation of a hanging rod, which scripts/probes/hair/hanging.py integrates. How they move is in
+# tests/strand-moves.tcyr.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/locks.cyr"
+
+# A straight strand that sticks out sideways hardly bends when gravity is weak, and sinks by q·L⁴/(8·B) at its end, q
+# being its weight for each metre. The mistake of n links shrinks with n².
+fn test_a_beam() {
+    test_group("a strand that hardly bends is a beam");
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 1.0);
+    var long: f64 = 0.15;
+    var pull: f64 = 0.0003;                          # m/s²
+    var right: f64 = f.mass * pull * long * long * long * long / (8.0 * f.bend);
+    var before: f64 = 0.0;
+    for (var links = 5; links <= 20; links = links * 2) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, pull, 0.0, 0.0);          # it hangs down along y, so this is sideways
+        tawami_drag(&w, 8.0);
+        tawami_rate(&w, 60, 24);
+        var first = arc(&w, &f, 0.0, long, links, 0.0);
+        tawami_settle(&w, 20.0);
+        var p: f64[3];
+        tawami_where(&w, first + links, &p);
+        var off: f64 = p[0] / right - 1.0;
+        told("off by this part of the formula", off);
+        # The clamp is the middle of the first link, so n links are n - 1/2.
+        var less: f64 = before / off;
+        if (links > 5) { assert(less > 3.6 && less < 5.0, "twice the links, a quarter of the mistake"); }
+        before = off;
+        assert(tawami_unrest(&w) < 0.000000000000001, "nothing is left");
+        tawami_drop(&w);
+    }
+    assert(f64_abs(before) < 0.005, "within 5 thousandths with 20 links");
+    return 0;
+}
+
+# Hangs a silicone rod of 20 cm that is curved by nature, and says how far below its clamp its end is. Its links don't
+# get longer, as in the equation.
+fn hung(w: *TawamiWorld, links, steps, curved: f64, long: f64, seconds): f64 {
+    tawami_init(w);
+    tawami_rate(w, 60, steps);
+    tawami_drag(w, 4.0);
+    var f: TawamiFibre;
+    silicone(&f);
+    f.stretch = 1000000.0;
+    var first = arc(w, &f, 0.0, long, links, curved);
+    nudge(w, first, links);
+    for (var i = 0; i < 60 * seconds; i = i + 1) { tawami_frame(w); }
+    return lies_at(w, first + links);
+}
+
+# How far a strand of `links` links is from lying in an upright plane, in metres.
+fn winds(w: *TawamiWorld, links): f64 {
+    var xx: f64 = 0.0;
+    var xz: f64 = 0.0;
+    var zz: f64 = 0.0;
+    for (var j = 0; j <= links; j = j + 1) {
+        var p: f64[3];
+        tawami_where(w, j, &p);
+        xx = xx + p[0] * p[0];
+        xz = xz + p[0] * p[2];
+        zz = zz + p[2] * p[2];
+    }
+    var flat: f64 = 0.5 * (xx + zz - f64_sqrt((xx - zz) * (xx - zz) + 4.0 * xz * xz));
+    if (!(flat > 0.0)) { return 0.0; }
+    return f64_sqrt(flat / f64_from(links + 1));
+}
+
+# Rods of silicone as Miller, Lazarus, Audoly and Reis have hung them up (Physical Review Letters 112, 068103, 2014).
+# Where they come to rest is from hanging.py: the ends of rods of 20 cm that are curved by 16.6, 38 and 56.2 for each
+# metre hang at 19.0932, 15.2480 and 10.6878 cm. The last one winds. With 10 links the first two are within 0.8 mm, and
+# that one, with 65 degrees from link to link, within 3.4; with twice the links it is a quarter of that.
+fn test_rods() {
+    test_group("silicone rods that are curved by nature hang where they should");
+    var curved: f64[3];
+    var right: f64[3];
+    curved[0] = 16.6;
+    curved[1] = 38.0;
+    curved[2] = 56.2;
+    right[0] = 0.190932;
+    right[1] = 0.15248;
+    right[2] = 0.106878;
+    for (var i = 0; i < 3; i = i + 1) {
+        var before: f64 = 0.0;
+        for (var links = 10; links <= 20; links = links * 2) {
+            var w: TawamiWorld;
+            var off: f64 = hung(&w, links, 10, curved[i], 0.2, 12) - right[i];
+            told("off by, m", off);
+            var most: f64 = 0.0008 + 0.0026 * f64_from(i == 2);
+            most = most * 100.0 / f64_from(links * links);
+            assert(f64_abs(off) < most, "off by no more than so many links should be");
+            if (links == 20) { assert(f64_abs(off) < 0.4 * f64_abs(before), "and much nearer with 20"); }
+            assert((winds(&w, links) > 0.001) == (i == 2), "only the one that is curved most leaves its plane");
+            before = off;
+            tawami_drop(&w);
+        }
+    }
+    return 0;
+}
+
+# A long rod begins to wind when its weight for each metre is less than 0.2391 times B·κ³ (the same paper): for this
+# silicone, when it is curved by more than 39.9 for each metre. And how many small steps there are changes nothing.
+fn test_when_it_winds() {
+    test_group("a rod winds from the curvature on that theory says");
+    var w: TawamiWorld;
+    hung(&w, 40, 10, 38.5, 0.4, 30);
+    var flat: f64 = winds(&w, 40);
+    told("curved by 38.5: out of a plane by, m", flat);
+    tawami_drop(&w);
+    hung(&w, 40, 10, 41.5, 0.4, 30);
+    var wound: f64 = winds(&w, 40);
+    told("curved by 41.5: out of a plane by, m", wound);
+    tawami_drop(&w);
+    assert(flat < 0.00001 && wound > 0.003, "below it stays in its plane, above it winds");
+    var few: f64 = hung(&w, 20, 10, 56.2, 0.2, 15);
+    tawami_drop(&w);
+    var many: f64 = hung(&w, 20, 25, 56.2, 0.2, 15);
+    tawami_drop(&w);
+    told("10 small steps against 25, m", few - many);
+    assert(f64_abs(few - many) < 0.0000001, "with 10 small steps in a frame it hangs as with 25");
+    return 0;
+}
+
+# What is too stiff for its small steps is made softer, and sinks too far. The library says how many it takes, and with
+# these it is right.
+fn test_too_stiff() {
+    test_group("with too few small steps a strand is too soft, and says so");
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 1.0);
+    f.bend = 40.0 * f.bend;
+    f.twist = 40.0 * f.twist;
+    var long: f64 = 0.1;
+    var pull: f64 = 0.05;
+    var right: f64 = f.mass * pull * long * long * long * long / (8.0 * f.bend);
+    var steps = 10;
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, steps);
+        tawami_gravity(&w, pull, 0.0, 0.0);
+        tawami_drag(&w, 20.0);
+        var first = arc(&w, &f, 0.0, long, 12, 0.0);
+        tawami_settle(&w, 3.0);
+        var p: f64[3];
+        tawami_where(&w, first + 12, &p);
+        var off: f64 = p[0] / right - 1.0;
+        told("off by this part of the formula", off);
+        var wanted = tawami_steps_wanted(&w, 0.1);
+        if (turn == 0) {
+            assert(off > 0.5, "with 10 it sinks too far");
+            assert(wanted > steps, "and wants more");
+        } else {
+            assert(f64_abs(off) < 0.005, "with as many as it wants it is right");
+            assert(wanted <= steps, "and wants no more");
+        }
+        steps = wanted;
+        tawami_drop(&w);
+    }
+    told("small steps", f64_from(steps));
+    return 0;
+}
+
+# A curl whose axis is upright gets longer by its own weight as a spring does. For a wire with a length of L that winds
+# with radius R and slope a, w its weight for each metre: w·L²·R²/2 · (cos²a/C + sin²a/B). That is Kelvin's formula for
+# a spring, summed up for a weight that is spread along it.
+fn test_a_curl() {
+    test_group("a curl gets longer by its weight as a spring does");
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 1.0);
+    f.twist = 0.4 * f.bend;                          # not what a hair has, so that one sees which of them counts
+    var radius: f64 = 0.03;
+    var turns = 3;
+    var each = 24;                                   # links in a turn
+    var rise: f64 = 0.15;                            # the sine of its slope
+    var links = turns * each;
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 22);
+    var first = curl(&w, &f, turns, each, radius, rise);
+    var top: f64 = lies_at(&w, first + links);
+    var weak: f64 = 0.0015;
+    tawami_gravity(&w, 0.0, -weak, 0.0);
+    tawami_settle(&w, 20.0);
+    var longer: f64 = lies_at(&w, first + links) - top;
+    var wire: f64 = LINK * f64_from(links);
+    var right: f64 = 0.5 * f.mass * weak * wire * wire * radius * radius
+    * ((1.0 - rise * rise) / f.twist + rise * rise / f.bend);
+    told("longer by, m", longer);
+    told("by the formula, m", right);
+    told("one over the other, less 1", longer / right - 1.0);
+    assert(f64_abs(longer / right - 1.0) < 0.02, "within 2 %");
+    # And back.
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_settle(&w, 30.0);
+    told("and back within, m", lies_at(&w, first + links) - top);
+    assert(f64_abs(lies_at(&w, first + links) - top) < 0.000000001, "it goes back when nothing pulls any more");
+    assert(tawami_energy(&w) < 0.000000000000000000001, "and nothing is left in it");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs them.
+fn main() {
+    alloc_init();
+    test_a_beam();
+    test_rods();
+    test_when_it_winds();
+    test_too_stiff();
+    test_a_curl();
+    return verdict();
+}
+var r = main();
+sys_exit_group(r);

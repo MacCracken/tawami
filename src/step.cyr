@@ -449,6 +449,12 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     if (rifts.len > 0 && _tawami_reins_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     var sandy = tawami_grains(w) > 0;
     if (sandy == 1 && _tawami_grains_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    var tresses: *TawamiBuf = _tawami_tresses(w);
+    var hairy = _tawami_tasks(tresses.len, _TAWAMI_TRESSES);
+    if (hairy > 0) {
+        if (_tawami_strands_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        _tawami_strands_tidy(w);
+    }
     if (touch == 1) {
         _tawami_for_awake(w, &_tawami_feel_some, 0);
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -485,8 +491,10 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             if (rides == 1) { _tawami_do(w, &_tawami_ride_remember, 0, _tawami_tasks(solids.len, 1)); }
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        if (hairy > 0) { _tawami_do(w, &_tawami_strands_go, 0, hairy); }
         _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
         if (leads.len > 0) { _tawami_lead_on(w, count - i); }
+        if (hairy > 0) { _tawami_do(w, &_tawami_strands_end, 0, hairy); }
         if (sandy == 1 && _tawami_grains_go(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
@@ -503,6 +511,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (tears == 1) { _tawami_tie_all(w, 0); }
         _tawami_for_rules(w, &_tawami_pull);
         _tawami_for_lates(w, &_tawami_pull_ones, 0);
+        if (hairy > 0) { _tawami_do(w, &_tawami_strands_pull, 0, hairy); }
         if (pressing > 0) {                          # backwards, so the seams come first
             _tawami_for_lates(w, &_tawami_pull_back_ones, 0);
             _tawami_for_groups(w, &_tawami_pull_back, 1);

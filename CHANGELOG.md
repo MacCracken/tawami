@@ -5,7 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- The way for hair is decided ([ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md)), after a trial of six in `scripts/probes/hair/`. The library itself hasn't changed yet.
+- **Hair, and other strands with a shape** (`tawami_strand`, `TawamiFibre`, `tawami_fibre_hair`, [ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md), [guide](docs/guides/hair.md)). A strand keeps the shape that it is made with, every wave and curl: it bends, twists and springs back as a beam does, and doesn't get longer. A straight one sinks as the formula of a beam says, within 0.13 % with 20 links. Rods of silicone that were measured hang where they should, and begin to wind when theory says. A curl gets longer as a spring does. `tawami_fibre_hair` has the numbers of human hair. Hair with links of 1.75 cm wants five small steps in a frame, and `tawami_steps_wanted` says so for any other: with fewer a strand is too soft. Points of a strand are points like any others: they are held, led, pushed, touch bodies and sleep.
+- `tawami_strand_tension`, `tawami_strand_side`, `tawami_strand_links` and `tawami_strands` say how hard a link pulls, to which side it looks, and how many there are.
+- An example, [a lock of wavy hair](docs/examples/curl.cyr) that hangs, is tossed up, and has its waves back afterwards.
+- `tests/strand.fcyr`, the seventeenth fuzzer: 40 random worlds with strands, held, thrown, jerked and tied together. Nobody is lost or gets into a body, no energy is won, and threads and kernels change nothing. 1,600 more were run at home.
+- Before it was built, six ways to move hair were tried side by side (`scripts/probes/hair/`).
+
+### Performance
+- 300 strands of 16 links on a head with a neck take 2.9 ms for a frame with one thread and 0.7 with eight, with the five small steps that they want, and 4.7 and 1.3 with ten. With 32 links and the 18 small steps that these want it is 20 and 4.4.
+- Worlds without strands move by the same digits as in 0.5.0, and as fast: 420 random ones were compared.
 
 ## [0.5.0] - 2026-12-30
 

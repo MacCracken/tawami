@@ -1,0 +1,76 @@
+# locks.cyr — strands for the suites of strands: arcs of silicone and of hair, clamped at their upper end.
+
+# What a rod of the silicone of Miller and others (2014) is made of, 3.1 mm thick: 1290 kPa, 1200 kg/m³, and a volume
+# that it keeps.
+fn silicone(f: *TawamiFibre): i64 {
+    var r: f64 = 0.00155;
+    var flat: f64 = 3.141592653589793 * r * r;
+    f.mass = 1200.0 * flat;
+    f.bend = 1290000.0 * flat * r * r / 4.0;
+    f.twist = f.bend * 2.0 / 3.0;
+    f.stretch = 1290000.0 * flat;
+    return 0;
+}
+
+# A strand of `links` links, `long` metres in all, that is curved by nature by `curved` for each metre, always to the
+# same side. It begins in (x, 0, 0), and leaves its clamp straight down: that is the middle of its first link, which is
+# held. The number of its first point.
+fn arc(w: *TawamiWorld, f: *TawamiFibre, x: f64, long: f64, links, curved: f64): i64 {
+    var l: f64 = long / (f64_from(links) - 0.5);
+    var places = fl_alloc(24 * (links + 1));
+    var p: *f64 = _tawami_f64s(places);
+    p[0] = x;
+    p[1] = 0.5 * l;
+    p[2] = 0.0;
+    for (var j = 0; j < links; j = j + 1) {
+        var a: f64 = curved * l * f64_from(j);
+        p[3 * j + 3] = p[3 * j] + l * f64_sin(a);
+        p[3 * j + 4] = p[3 * j + 1] - l * f64_cos(a);
+        p[3 * j + 5] = 0.0;
+    }
+    var first = tawami_strand(w, p, links, f);
+    fl_free(places);
+    tawami_hold(w, first);
+    tawami_hold(w, first + 1);
+    return first;
+}
+
+# Gives a strand a little push to the side, which it needs to find out that it may wind.
+fn nudge(w: *TawamiWorld, first, links): i64 {
+    for (var j = 2; j <= links; j = j + 1) {
+        var part: f64 = f64_from(j) / f64_from(links);
+        tawami_push(w, first + j, 0.05 * part, 0.0, 0.03 * part);
+    }
+    return 0;
+}
+
+# How far below (0, 0, 0) point `id` is, in metres.
+fn lies_at(w: *TawamiWorld, id): f64 {
+    var p: f64[3];
+    tawami_where(w, id, &p);
+    return -p[1];
+}
+
+# How long a link of the last curl is.
+var LINK: f64 = 0.0;
+
+# A curl of `turns` turns with `each` links in a turn, on a cylinder with radius `radius` that stands upright. rise: the
+# sine of its slope. Its first link is held. The number of its first point. It leaves how long a link is in LINK.
+fn curl(w: *TawamiWorld, f: *TawamiFibre, turns, each, radius: f64, rise: f64): i64 {
+    var links = turns * each;
+    var places = fl_alloc(24 * (links + 1));
+    var p: *f64 = _tawami_f64s(places);
+    var turn: f64 = 6.283185307179586 / f64_from(each);
+    LINK = radius * turn / f64_sqrt(1.0 - rise * rise);              # as long as the bow that it stands for
+    for (var j = 0; j <= links; j = j + 1) {
+        var a: f64 = turn * f64_from(j);
+        p[3 * j] = radius * f64_cos(a);
+        p[3 * j + 1] = -rise * LINK * f64_from(j);
+        p[3 * j + 2] = radius * f64_sin(a);
+    }
+    var first = tawami_strand(w, p, links, f);
+    fl_free(places);
+    tawami_hold(w, first);
+    tawami_hold(w, first + 1);
+    return first;
+}

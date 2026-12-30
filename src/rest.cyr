@@ -132,7 +132,7 @@ fn _tawami_add_within(w: *TawamiWorld): i64 {
     _tawami_bend_forces(w, rows);
     _tawami_bent_forces(w, rows);
     _tawami_cube_forces(w, rows);
-    return 0;
+    return _tawami_strand_adds(w, rows);
 }
 
 # The same with what bodies do to threads and faces, and these to each other, in the last small step.
@@ -189,7 +189,7 @@ fn tawami_energy(w: *TawamiWorld): f64 {
             e = e + 0.5 * d * d / s.soft;
         }
     }
-    e = e + _tawami_bend_energy(w) + _tawami_bent_energy(w) + _tawami_cube_energy(w);
+    e = e + _tawami_bend_energy(w) + _tawami_bent_energy(w) + _tawami_cube_energy(w) + _tawami_strand_energy(w);
     _tawami_yarns_at_rest(w, &e);
     return e;
 }

@@ -165,6 +165,11 @@ struct TawamiWorld {
     nap: f64; naps: TawamiBuf; isle: TawamiBuf; isles: TawamiBuf; ups: TawamiBuf;
     nap_points; nap_rules; nappers; lively; woken; slept_holds: TawamiBuf; slept_closes: TawamiBuf;
     grains: TawamiGrains;                            # src/grain.cyr
+    # src/strand.cyr. tresses: strands by fours; knots: what they know of each of their points; combs: where the tasks
+    # work things out, `comb` knots for each. strands: how many there are. unheld: 1 when a point has been held or let
+    # go since the tresses were made ready. jerked: 1 when one has been moved, held or let go by hand since the last
+    # small step.
+    tresses: TawamiBuf; knots: TawamiBuf; combs: TawamiBuf; comb; strands; unheld; jerked;
     error;
 }
 
@@ -297,6 +302,9 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
     _tawami_grains_drop(w);
+    _tawami_buf_drop(_tawami_tresses(w));
+    _tawami_buf_drop(_tawami_knots(w));
+    _tawami_buf_drop(_tawami_combs(w));
     _tawami_buf_drop(_tawami_tiles(w));
     _tawami_buf_drop(_tawami_tiled(w));
     _tawami_buf_drop(_tawami_tile_lists(w));
@@ -513,6 +521,8 @@ fn tawami_hold(w: *TawamiWorld, id): i64 {
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 0.0;
     w.nap_points = -1;
+    w.unheld = 1;
+    w.jerked = 1;
     _tawami_grains_anew(w);
     v.x = 0.0;
     v.y = 0.0;
@@ -527,6 +537,8 @@ fn tawami_let_go(w: *TawamiWorld, id): i64 {
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 1.0 / v.w;
     w.nap_points = -1;
+    w.unheld = 1;
+    w.jerked = 1;
     _tawami_grains_anew(w);
     return TAWAMI_ERR_NONE;
 }
@@ -541,6 +553,7 @@ fn tawami_move(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     p.y = y;
     p.z = z;
     w.horizon = 0.0;
+    w.jerked = 1;
     return TAWAMI_ERR_NONE;
 }
 

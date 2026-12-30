@@ -305,6 +305,23 @@ fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
     return 2 + (e.c >= 0);
 }
 
+# Point a belongs to the isle of point `first`, or begins one when that is -1: who is first there now. One that is held
+# belongs to none.
+fn _tawami_nap_join(of: *i64, a, first): i64 {
+    if (of[a] < 0) { return first; }
+    while (of[a] != a) {
+        of[a] = of[of[a]];
+        a = of[a];
+    }
+    if (first < 0 || a == first) { return a; }
+    if (a < first) {
+        of[first] = a;
+        return a;
+    }
+    of[a] = first;
+    return first;
+}
+
 # Finds out who belongs together, if anything has been added, held or let go since: 1, or 0 when memory is refused.
 # Everybody is awake then.
 #must_use
@@ -339,22 +356,14 @@ fn _tawami_nap_ready(w: *TawamiWorld): i64 {
         var ids: i64[9];
         var many = _tawami_nap_joined(w, r, &ids);
         var first = -1;
-        for (var k = 0; k < many; k = k + 1) {
-            var a = ids[k];
-            if (of[a] < 0) { continue; }
-            while (of[a] != a) {
-                of[a] = of[of[a]];
-                a = of[a];
-            }
-            if (first < 0 || a == first) {
-                first = a;
-            } elif (a < first) {
-                of[first] = a;
-                first = a;
-            } else {
-                of[a] = first;
-            }
-        }
+        for (var k = 0; k < many; k = k + 1) { first = _tawami_nap_join(of, ids[k], first); }
+    }
+    var tresses: *TawamiBuf = _tawami_tresses(w);
+    for (var i = 0; i < 4 * tresses.len; i = i + 1) {
+        var t: *TawamiTress = _tawami_tress_at(w, i / 4);
+        if ((i & 3) >= t.many) { continue; }
+        var first = -1;
+        for (var k = 0; k <= t.links; k = k + 1) { first = _tawami_nap_join(of, t.first[i & 3] + k, first); }
     }
     for (var i = 0; i < points; i = i + 1) {
         if (of[i] < 0) { continue; }

@@ -19,7 +19,8 @@
 # between points of mass m that lie l apart, that builds up sideways when T·h²/(m·l) is above 1 (note 011). So where
 # springs have learned, by tawami_settle or tawami_rest, there are at least so many small steps that it is a half. The
 # same goes for what cubes have learned. Grains that stick (src/grain.cyr) want as many as it takes until they carry
-# what they are told to.
+# what they are told to. Strands (src/strand.cyr) take two steps of their own where a small step is too long for
+# them. When these aren't enough they are made softer, and here is how many it takes not to be.
 #must_use
 fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     if (!(part > 0.0)) { return 0; }
@@ -80,6 +81,8 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
     long = _tawami_cubes_want(w, part);
     if (long > want) { want = long; }
     long = _tawami_grains_want(w);
+    if (long > want) { want = long; }
+    long = _tawami_strands_want(w);
     if (long > want) { want = long; }
     _tawami_nap_lift(w, 0);
     if (!(want < 10000.0)) { return 10000; }

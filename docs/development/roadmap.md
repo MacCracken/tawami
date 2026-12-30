@@ -14,7 +14,7 @@ keeps priority over all of this.
 | **0.3.0** | Soft solids | M4 | released 2026-12-29 |
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
-| **0.6.0** | Hair | M8 | begun; 8.1 is done, and 8.2 to 8.4 wait for nothing |
+| **0.6.0** | Hair | M8 | begun; 8.1 and 8.2 are done, and 8.3 and 8.4 wait for nothing |
 | **0.7.0** | In the engine | M7 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -114,18 +114,18 @@ engine, by the maintainer's word of the same day, as only 8.5 needs anybody else
 than 1 %, waves are still waves when it hangs again, and a frame takes 2 ms or less with eight threads, with the same bits as with one.
 
 **What is there already.** `tawami_rope` with `tawami_bend` swings and bends as a beam does, `tawami_lead` takes held points along, `tawami_thick` keeps it out of balls and
-capsules, `tawami_wind` moves it, and what lies still sleeps. 300 ropes of 16 links on a head take 5.2 ms with one thread and 1.8 with eight (8.1). A ponytail or a few locks can be made today.
+capsules, `tawami_wind` moves it, and what lies still sleeps. 300 ropes of 16 links on a head take 5.2 ms with one thread and 1.8 with eight (8.1). A ponytail or a few locks can be made with 0.5.0.
 
-**What isn't.** A rope only wants to be straight, so nothing holds a wave or a curl. `tawami_each_other` looks at every thread that is near, which is too dear for hair. And
+**What wasn't.** A rope only wants to be straight, so nothing held a wave or a curl before 8.2. `tawami_each_other` looks at every thread that is near, which is too dear for hair. And
 nobody can draw it.
 
 - [x] **8.1 A trial, and which method** (2026-12-30). A strand is worked out as a whole in each small step: all its lengths at once, and links with a direction that twist as if at rest ([ADR 0037](../adr/0037-a-strand-is-solved-whole.md),
       [note 026](../architecture/026-hair-is-stiff-in-one-thing-only.md)). Of six ways it is the only one that is right with few small steps: 10 in a frame for 16 to 32 links, 0.7 mm off while the hair is thrown about, and at rest, with 20 links, within 0.1 mm for a hook and 0.7 mm for a curl of 20 cm by the second calculation. In the trial 300 strands of 16 links take 0.2 ms with eight threads, and 1,000 take 0.7.
-- [ ] **8.2 A strand with a shape**, as ADR 0037 says: in Cyrius, with a kernel for four strands at a time, on every target with the same bits. The numbers of hair, each with its source: how thick, how heavy, how stiff. A strand here stands for many hairs, so its mass is theirs and its bending the sum of theirs. Whatever looks at all rules has to know it: sleep, the energy,
-      `tawami_steps_wanted`.
-  - *Done when* a strand that is held at one end bends under its own weight by the formula of a beam, the silicone rods of Miller and others hang where `hanging.py` has them, a curl that hangs gets longer by the formula of a spring, and all go back.
+- [x] **8.2 A strand with a shape** (2026-12-30): `tawami_strand`, with kernels for four strands at a time, and the numbers of hair in `tawami_fibre_hair` ([guide](../guides/hair.md)). Sleep, the energy, `tawami_rest` and `tawami_steps_wanted` know it. It bends by the formula of a beam (0.13 % off with 20 links), the silicone rods hang where `hanging.py` has them (0.1 mm for a hook and 0.7 for one that winds, with 20 links), a curl gets longer by the formula of a spring (1.6 % off with 24 links in a turn), and all go back.
+      Where a small step is too long for how stiff a strand is, it takes two of its own, and is made softer when that isn't enough: hair with 16 links wants 5 small steps in a frame, and with 32 it wants 18. The trial had chosen masses that are added instead, and with tight curls that won energy from nowhere ([note 026](../architecture/026-hair-is-stiff-in-one-thing-only.md)).
 - [ ] **8.3 A head of hair in one call.** From a list of strands, each a row of points from its root on: `tawami_hair`, `tawami_hair_lead` for the roots of all of them with a
-      direction for each, so that a strand leaves the head as it grows. Contact with bodies, wind, sleep; and a head that jumps to another place takes its hair along.
+      direction for each, so that a strand leaves the head as it grows, and turns about itself with it. Contact of its links with bodies, wind, sleep; and a head that jumps to another place takes its hair along.
+      Its goal of 2 ms holds since 8.2 for points on bodies, with 0.7 to 1.3 ms.
   - *Done when* the goal above holds without 8.4, and a fuzzer finds nobody inside of a body.
 - [ ] **8.4 Hair among hair.** Not strand against strand. In a coarse grid each strand takes on some of the speed of those around it, and where there are too many they are
       pushed apart (Petrovic, Henne and Anderson, 2005). That gives hair its body, and keeps it from falling into one line.

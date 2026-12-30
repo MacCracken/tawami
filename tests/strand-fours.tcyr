@@ -1,0 +1,167 @@
+# strand-fours.tcyr — the kernels for strands (src/more.cyr) against the loops in Cyrius that they stand for: the same
+# random strands go through both, in all states that they can be in, and every word of what comes out is the same.
+# Without AVX2 both are the same loop.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+
+# The first word in which two blocks differ, or -1. In every four, words from `many` on don't count.
+fn differ(a, b, bytes, many): i64 {
+    for (var i = 0; i < bytes / 8; i = i + 1) {
+        if ((i & 3) < many && load64(a + 8 * i) != load64(b + 8 * i)) { return i; }
+    }
+    return -1;
+}
+
+# A world with one tress of `many` strands with `links` links, all of them out of order.
+fn tousled(w: *TawamiWorld, links, many): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 1 + below(20));
+    tawami_drag(w, 1.0);
+    if (below(3) == 0) { tawami_gravity(w, 3.0 * part(), 3.0 * part(), 3.0 * part()); }
+    var places: *f64 = _tawami_f64s(fl_alloc(24 * (links + 1)));
+    for (var lane = 0; lane < many; lane = lane + 1) {
+        var way: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            places[k] = part();
+            way[k] = part();
+        }
+        for (var j = 0; j < links; j = j + 1) {
+            var size: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                way[k] = way[k] + 0.5 * part();
+                size = size + way[k] * way[k];
+            }
+            for (var k = 0; k < 3; k = k + 1) {
+                way[k] = way[k] / f64_sqrt(size);
+                places[3 * j + 3 + k] = places[3 * j + k] + 0.01 * way[k];
+            }
+        }
+        var f: TawamiFibre;
+        tawami_fibre_hair(&f, 1.0 + 100.0 * f64_abs(part()));
+        var stiff: f64 = f64_exp(4.0 * part());
+        if (below(8) == 0) { stiff = 1000000.0; }
+        f.bend = f.bend * stiff;
+        f.twist = f.twist * stiff * (0.2 + f64_abs(part()));
+        if (below(8) == 0) { f.stretch = 1001.0 * f.mass * 0.01 * f64_from(links); }
+        tawami_strand(w, places, links, &f);
+    }
+    fl_free(places);
+    # Where its points are, how fast, and what it remembers.
+    var wide: f64 = 0.0005;
+    if (below(5) == 0) { wide = 0.02; }
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        for (var k = 0; k < 3; k = k + 1) { p[k] = p[k] + wide * part(); }
+        tawami_push(w, i, 3.0 * part(), 3.0 * part(), 3.0 * part());
+        if (below(5) == 0) { tawami_hold(w, i); }
+    }
+    if (below(3) == 0) { tawami_hold(w, 0); }
+    if (below(20) == 0 && links > 1) {               # two points in one place
+        memcpy(_tawami_row(_tawami_place(w), 1), _tawami_row(_tawami_place(w), 0), 24);
+    }
+    var t: *TawamiTress = _tawami_tress_at(w, 0);
+    for (var lane = 0; lane < many; lane = lane + 1) {
+        for (var j = 0; j <= links; j = j + 1) {
+            var k: *TawamiKnot = _tawami_knots_of(w, t, lane) + j;
+            k.pull = 0.001 * part();
+            if (below(6) == 0) { k.pull = 10.0 * part(); }
+            k.spun = 0.3 * part();
+            if (below(9) == 0) { k.spun = 3.0 * part(); }
+            if (below(12) == 0) {                    # turned right back
+                var x: f64 = k.w;
+                k.w = -k.x;
+                k.x = x;
+                x = k.y;
+                k.y = k.z;
+                k.z = -x;
+            }
+        }
+    }
+    return 0;
+}
+
+# 6000 tresses, each for one small step.
+fn test_every_word() {
+    test_group("strands by kernels and one by one");
+    var wrong = 0;
+    var own = 0;
+    var mended = 0;
+    var before = fl_alloc(200000);
+    var after = fl_alloc(200000);
+    for (var turn = 0; turn < 6000; turn = turn + 1) {
+        var links = 1 + below(7);
+        var many = 1 + below(4);
+        var w: TawamiWorld;
+        tousled(&w, links, many);
+        var has = w.fours;
+        w.keep = 0.999;
+        if (_tawami_strands_ready(&w) == 0) { wrong = wrong + 1; }
+        var t: *TawamiTress = _tawami_tress_at(&w, 0);
+        if (below(2) == 0 && t.turns > 1) {
+            for (var i = 0; i < many * (links + 1); i = i + 1) {
+                var k: *TawamiKnot = _tawami_knots_of(&w, t, i % many) + i / many;
+                k.late_x = part();
+                k.late_y = part();
+                k.late_z = part();
+            }
+        }
+        own = own + (t.turns > 1);
+        var knots: *TawamiBuf = _tawami_knots(&w);
+        var rows = tawami_points(&w) * _TAWAMI_ROW;
+        var tied = knots.len * sizeof(TawamiKnot);
+        memcpy(before, _tawami_row(_tawami_place(&w), 0), rows);
+        memcpy(before + rows, _tawami_row(_tawami_speed(&w), 0), rows);
+        memcpy(before + 2 * rows, knots.ptr, tied);
+        var once: *TawamiKnot = _tawami_knots_of(&w, t, 0);
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            memcpy(_tawami_row(_tawami_place(&w), 0), before, rows);
+            memcpy(_tawami_row(_tawami_speed(&w), 0), before + rows, rows);
+            memcpy(knots.ptr, before + 2 * rows, tied);
+            _tawami_strands_go(&w, 0, 0);
+            _tawami_fall(&w, 0, 0);
+            _tawami_strands_end(&w, 0, 0);
+            _tawami_strands_pull(&w, 0, 0);
+            if (way == 1) { continue; }
+            if (once.pull == 0.0) { mended = mended + 1; }
+            memcpy(after, _tawami_row(_tawami_place(&w), 0), rows);
+            memcpy(after + rows, _tawami_row(_tawami_speed(&w), 0), rows);
+            memcpy(after + 2 * rows, knots.ptr, tied);
+        }
+        var one = differ(_tawami_row(_tawami_place(&w), 0), after, rows, 4);
+        var two = differ(_tawami_row(_tawami_speed(&w), 0), after + rows, rows, 4);
+        var three = differ(knots.ptr, after + 2 * rows, tied, many);
+        if (one >= 0 || two >= 0 || three >= 0) {
+            if (wrong == 0) {
+                told("turn", f64_from(turn));
+                told("links", f64_from(links));
+                told("strands", f64_from(many));
+                told("steps of their own", f64_from(t.turns));
+                told("the first word of the places", f64_from(one));
+                told("of the speeds", f64_from(two));
+                told("of the knots", f64_from(three));
+            }
+            wrong = wrong + 1;
+        }
+        tawami_drop(&w);
+    }
+    told("take several steps of their own", f64_from(own) / 6000.0);
+    told("have been put right", f64_from(mended) / 6000.0);
+    assert_eq(wrong, 0, "every word is the same");
+    assert(own > 1000 && own < 5000, "some take several steps of their own");
+    assert(mended > 100 && mended < 4000, "and some had to be put right");
+    fl_free(before);
+    fl_free(after);
+    return 0;
+}
+
+# Runs them.
+fn main() {
+    alloc_init();
+    test_every_word();
+    return verdict();
+}
+var r = main();
+sys_exit_group(r);

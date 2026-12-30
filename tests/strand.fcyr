@@ -1,0 +1,266 @@
+# strand.fcyr — random worlds of strands: straight, curved and crooked ones, from limp to far too stiff for a small
+# step, held here and there, thrown, jerked and joined, among bodies and with a cloth. Whatever happens, nobody is lost,
+# no link gets longer than it may, and kernels and threads change nothing.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+
+# A strand somewhere, of any shape and stiffness: the number of its first point.
+fn some_strand(w: *TawamiWorld): i64 {
+    var links = 1 + below(12);
+    if (below(3) == 0) { links = 1 + below(40); }
+    var l: f64 = 0.005 + 0.01 * f64_abs(part());
+    var places: *f64 = _tawami_f64s(fl_alloc(24 * (links + 1)));
+    var way: f64[3];
+    var side: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        places[k] = 0.3 * part();
+        way[k] = part();
+        side[k] = part();
+    }
+    var kind = below(4);
+    var bent: f64 = 0.0;                             # how far from link to link: not, a little, or up to right back
+    if (kind == 1) { bent = 0.5 * part(); }
+    if (kind == 2) { bent = 1.0; }
+    for (var j = 0; j < links; j = j + 1) {
+        var size: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            if (kind == 1) { way[k] = way[k] + bent * side[k]; }
+            if (kind == 2) { way[k] = way[k] + 0.6 * part(); }
+            if (kind == 3 && j % 5 == 4) { way[k] = part(); }
+            size = size + way[k] * way[k];
+        }
+        size = f64_sqrt(size);
+        var far: f64 = l;
+        if (kind == 3) { far = l * (1.0 + 0.6 * part()); }
+        for (var k = 0; k < 3; k = k + 1) {
+            way[k] = way[k] / size;
+            places[3 * j + 3 + k] = places[3 * j + k] + far * way[k];
+        }
+    }
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 1.0 + 300.0 * f64_abs(part()));
+    var stiff: f64 = f64_exp(4.0 + 8.0 * part());    # from 0.02 to 160,000 times a hair
+    f.bend = f.bend * stiff;
+    f.twist = f.bend * (0.1 + 2.0 * f64_abs(part()));
+    if (below(6) == 0) { f.stretch = 1602.0 * f.mass * l * f64_from(links); }        # nearly as limp as may be
+    var first = tawami_strand(w, places, links, &f);
+    fl_free(places);
+    if (first >= 0) {
+        tawami_thick(w, first, links + 1, 0.001 * f64_abs(part()));
+        if (below(3) > 0) { tawami_hold(w, first); }
+        if (below(3) > 0) { tawami_hold(w, first + 1); }
+        if (below(6) == 0) { tawami_hold(w, first + links); }
+    }
+    return first;
+}
+
+# A world with some strands. An error code.
+fn hairdo(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 1 + below(20));
+    tawami_drag(w, 0.5 + 2.0 * f64_abs(part()));
+    if (below(3) == 0) {                             # some calm down fast, and sleep
+        tawami_sleep(w, 0.01);
+        tawami_drag(w, 10.0);
+    }
+    var o: f64[3];
+    var u: f64[3];
+    for (var i = below(4); i > 0; i = i - 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            o[k] = 0.4 * part();
+            u[k] = o[k] + 0.3 * part();
+        }
+        var kind = below(3);
+        if (kind == 0) { tawami_ball(w, &o, 0.02 + 0.1 * f64_abs(part()), 0.5); }
+        if (kind == 1) { tawami_capsule(w, &o, &u, 0.02 + 0.05 * f64_abs(part()), 0.3); }
+        if (kind == 2) {
+            for (var k = 0; k < 3; k = k + 1) {
+                o[k] = -0.5 * f64_from(k == 1);
+                u[k] = f64_from(k == 1);
+            }
+            tawami_floor(w, &o, &u, 0.4);
+        }
+    }
+    for (var i = 1 + below(9); i > 0; i = i - 1) { some_strand(w); }
+    if (below(6) == 0) {                             # a cloth among them, that they touch
+        var c: f64[3];
+        var s: f64[3];
+        var d: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            c[k] = -0.1 - 0.05 * f64_from(k == 1);
+            s[k] = 0.2 * f64_from(k == 0);
+            d[k] = 0.2 * f64_from(k == 2);
+        }
+        var f: TawamiFabric;
+        tawami_fabric(1 + below(9), &f);
+        var first = tawami_cloth(w, &c, &s, &d, 6, 6, &f);
+        tawami_thick(w, first, 49, 0.001);
+        tawami_hold(w, first);
+        tawami_hold(w, first + 6);
+        tawami_each_other(w, 0.3);
+    }
+    return w.error;
+}
+
+# Something may happen before a frame. 1 when it has.
+fn happen(w: *TawamiWorld): i64 {
+    var k = below(24);
+    var id = below(tawami_points(w));
+    var p: f64[3];
+    tawami_where(w, id, &p);
+    if (k == 0) { tawami_push(w, id, 5.0 * part(), 5.0 * part(), 5.0 * part()); }
+    if (k == 1) { tawami_hold(w, id); }
+    if (k == 2) { tawami_let_go(w, id); }
+    if (k == 3) { tawami_lead(w, id, p[0] + 0.05 * part(), p[1] + 0.05 * part(), p[2] + 0.05 * part()); }
+    if (k == 4 && below(3) == 0) { tawami_move(w, id, p[0] + 0.5 * part(), p[1] + 0.5 * part(), p[2] + 0.5 * part()); }
+    if (k == 5) { tawami_rate(w, 60, 1 + below(20)); }
+    if (k == 6 && below(3) == 0) { tawami_gravity(w, 10.0 * part(), 10.0 * part(), 10.0 * part()); }
+    if (k == 7 && tawami_points(w) < 300) { some_strand(w); }
+    if (k == 8) {                                    # two of them are tied together
+        var other = below(tawami_points(w));
+        if (other != id) { tawami_spring(w, id, other, _tawami_apart(w, id, other), 1.0 + 100.0 * f64_abs(part())); }
+    }
+    return k < 9;
+}
+
+# 1 when energy says nothing. A chain of links can be swung right through a fold, which no hair can, and its shape at
+# rest pulls the other way then: that is energy from nowhere, once. So when a joint is bent by more than some 130
+# degrees. A strand that is pulled too long between two hands has a tension that jumps to and fro. And a link that is
+# off by more than a hundredth, as somebody has moved it, holds far more than what is counted.
+fn unfair(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_tresses(w);
+    for (var i = 0; i < 4 * b.len; i = i + 1) {
+        var t: *TawamiTress = _tawami_tress_at(w, i / 4);
+        if ((i & 3) < t.many && t.knows[i & 3] == 0.0) { return 1; }
+        for (var j = 1; (i & 3) < t.many && j < t.links; j = j + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(w), t.first[i & 3] + j - 1);
+            var q: *f64 = p + 4;
+            var r: *f64 = p + 8;
+            var in_line: f64 = 0.0;
+            var one: f64 = 0.0;
+            var two: f64 = 0.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                in_line = in_line + (q[k] - p[k]) * (r[k] - q[k]);
+                one = one + (q[k] - p[k]) * (q[k] - p[k]);
+                two = two + (r[k] - q[k]) * (r[k] - q[k]);
+            }
+            if (in_line < -0.65 * f64_sqrt(one * two)) { return 1; }
+            var k: *TawamiKnot = _tawami_knots_of(w, t, i & 3) + j - 1;
+            if (f64_abs(f64_sqrt(one) / k.length - 1.0) > 0.01) { return 1; }
+        }
+    }
+    return 0;
+}
+
+# Looks after a frame whether every place is a number, and no link longer than it may be.
+fn in_order(w: *TawamiWorld, turn, some: *i64) {
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        for (var k = 0; k < 3; k = k + 1) { if (f64_is_finite(p[k]) == 0) { broken("a place is no number", turn); } }
+    }
+    var b: *TawamiBuf = _tawami_tresses(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTress = _tawami_tress_at(w, i);
+        some[2] = some[2] + (t.turns > 1);
+        for (var lane = 0; lane < t.many; lane = lane + 1) {
+            if (t.whole[lane] == 0.0) { continue; }
+            var k: *TawamiKnot = _tawami_knots_of(w, t, lane);
+            for (var j = 0; j < t.links; j = j + 1) {
+                var one: *TawamiFour = _tawami_row(_tawami_place(w), t.first[lane] + j);
+                var two: *TawamiFour = _tawami_row(_tawami_place(w), t.first[lane] + j + 1);
+                var off: f64 = _tawami_apart(w, t.first[lane] + j, t.first[lane] + j + 1) / k.length;
+                off = f64_abs(off - 1.0);
+                # Who is held twice is where it is held, and bodies have the last word.
+                if (one.w + two.w > 0.0 && off > 0.100001 && tawami_bodies(w) == 0 && w.each == 0) {
+                    broken("a link is off by more than a tenth", turn);
+                }
+                k = k + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# What the springs of a world hold, in joules, as tawami_energy counts it.
+fn in_springs(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_springs(w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(w, i);
+        var d: f64 = _tawami_apart(w, s.a, s.b) - s.length;
+        if (s.soft > 0.0) { e = e + 0.5 * d * d / s.soft; }
+    }
+    return e;
+}
+
+# `worlds` random worlds, each for a second and a half and twice, the second time with kernels and by several threads.
+fn heads(worlds, some: *i64) {
+    for (var turn = 0; turn < worlds; turn = turn + 1) {
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            var w: TawamiWorld;
+            if (hairdo(&w) != TAWAMI_ERR_NONE) { broken("a head was refused", turn); }
+            if (again == 1) { tawami_threads(&w, 2 + turn % 5); } else { w.fours = 0; }
+            var most: f64 = 0.0;
+            var over = 0;                            # for how many frames it has been too much
+            for (var i = 0; i < 90; i = i + 1) {
+                var stirred = 0;
+                if (i < 60 && (w.nap == 0.0 || i < 10)) { stirred = happen(&w); }
+                var clear = stirred == 0 && tawami_bodies(&w) > 0 && deepest(&w) == 0.0;
+                if (tawami_frame(&w) != TAWAMI_ERR_NONE) { broken("a world was lost", turn); }
+                if (clear == 1 && deepest(&w) > 0.000001) { broken("a point got into a body", turn); }
+                some[4] = some[4] + clear;
+                in_order(&w, turn, some);
+                # Where nobody has stirred: what moves and what is bent gets less. A hard spring seems to hold too much,
+                # as a tenth of a millimetre counts for a lot there. So what all the rest has is held against what
+                # everything had before: never more, but for a tenth while one of these swings through. And a body that
+                # pushes a wire out which is far too stiff for its small steps bends it, for a frame.
+                var now: f64 = tawami_energy(&w);
+                if (i == 0 || stirred == 1 || unfair(&w) == 1) {
+                    most = now;
+                    over = 0;
+                }
+                if (w.each == 0) {
+                    var bit: f64 = 0.02 + 0.08 * f64_from(tawami_springs(&w) > 0);
+                    var slack: f64 = bit * f64_abs(most) + 0.0000001;
+                    if (now - in_springs(&w) > most + slack) { over = over + 1; } else { over = 0; }
+                    if (over > 2 * (tawami_bodies(&w) > 0)) { broken("energy from nowhere", turn); }
+                    if (now < most) { most = now; }
+                    some[3] = some[3] + 1;
+                }
+                some[0] = some[0] + 1;
+                some[1] = some[1] + (w.nappers > 0);
+            }
+            var bits = 0;
+            var rows: *TawamiBuf = _tawami_place(&w);
+            for (var i = 0; i < 4 * tawami_points(&w); i = i + 1) { bits = (bits * 31) ^ load64(rows.ptr + 8 * i); }
+            rows = _tawami_speed(&w);
+            for (var i = 0; i < 4 * tawami_points(&w); i = i + 1) { bits = (bits * 31) ^ load64(rows.ptr + 8 * i); }
+            if (again == 1 && bits != sum) { broken("threads or kernels make a difference", turn); }
+            sum = bits;
+            tawami_drop(&w);
+        }
+    }
+    return 0;
+}
+
+# All of it.
+fn main(): i64 {
+    alloc_init();
+    var some: i64[5];
+    for (var i = 0; i < 5; i = i + 1) { some[i] = 0; }
+    heads(40, &some);
+    print("fuzz: 40 random worlds of strands, a second and a half each; frames, and of these with sleepers: ", 97);
+    fmt_int(some[0]);
+    print(", ", 2);
+    fmt_int(some[1]);
+    println("");
+    if (some[1] == 0 || some[2] == 0) { broken("nobody slept, or was stiff", 0); }
+    if (some[3] == 0 || some[4] == 0) { broken("nobody was left alone, or touched a body", 0); }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

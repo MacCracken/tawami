@@ -49,8 +49,9 @@
 - **Phase 6.2 is done**: sand, as grains that are points of this library (`tawami_sand`, `tawami_grain`, [ADR 0035](../adr/0035-grains-are-points-of-this-library.md), [guide](../guides/sand.md)). 
 - **Phase 6.3 is done**: grains on cloth, in bags and on solids, each pushing the other. 
 - **Phase 6.4 is done**: grains that stick, by a strength ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)), for wet sand and snow. With it M6 is done.
-- **Phase 8.1 is done**, the first of 0.6.0: a trial of six ways to move hair, and the decision for one ([ADR 0037](../adr/0037-a-strand-is-solved-whole.md), [note 026](../architecture/026-hair-is-stiff-in-one-thing-only.md)). Nothing of it is in the library yet.
-- **Next**: 8.2, a strand with a shape. 0.6.0, hair (M8), waits for nobody. In the engine (M7) is 0.7.0 now, after kiran's port. The maintainer changed the two around on 2026-12-30.
+- **Phase 8.1 is done**, the first of 0.6.0: a trial of six ways to move hair, and the decision for one ([ADR 0037](../adr/0037-a-strand-is-solved-whole.md), [note 026](../architecture/026-hair-is-stiff-in-one-thing-only.md)).
+- **Phase 8.2 is done**: strands with a shape (`tawami_strand`, `tawami_fibre_hair`, [guide](../guides/hair.md)). Its points touch bodies, its links don't yet, and it feels no wind: that is 8.3. A strand with too few small steps is softer than it should be, which `tawami_steps_wanted` tells. One at which a spring pulls wants twice as many ([guide](../guides/hair.md)). A chain of links can be flung right through a fold, and springs back from there with energy from nowhere, once.
+- **Next**: 8.3, a head of hair in one call. 0.6.0, hair (M8), waits for nobody. In the engine (M7) is 0.7.0 now, after kiran's port. The maintainer changed the two around on 2026-12-30.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -60,7 +61,7 @@
 
 ## Tests
 
-- 57 suites with 2,331 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,006 numbers, is the same on all of them to
+- 65 suites with 2,502 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,097 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -85,7 +86,7 @@
 - nothing dips in (`tests/dips.tcyr`): 1,772 threads and faces that are flung at a box, a ball, a disc and a gap, how deep they are by plain formulas in every small step, and the same without kernels
 - the kernels (`tests/fours.tcyr`): contacts, looks, searches, cubes with and without forms of their own, riders, points on bodies and grains with random numbers, with them and without, to the last bit
 - sand: how large and heavy grains are, two that hit each other against Coulomb's law, one on three others and one on the side of another against statics (`tests/grain.tcyr`); how steep heaps stand, and that they come to rest (`tests/sand-heap.tcyr`); what the floor of a bin carries, that in each small step nobody is overlooked, by looking at all pairs, sleep, and threads (`tests/sand.tcyr`); a bag whose rim carries all that is in it, grains that are thrown at a sheet with up to 16 m/s, and a heap on jelly (`tests/sand-on.tcyr`); and grains that stick: blocks that are pulled apart, walls against Mohr and Coulomb, and snow (`tests/sand-wet.tcyr`)
-- sixteen fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
+- seventeen fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, of which 1 is not reached, and more than 2 would be an error
 - the eighth: 30 random rooms in which cloths and ropes fall asleep, are touched and pushed, and wake (`tests/nap.fcyr`): who hangs together sleeps together, a sleeper doesn't move by a bit, nothing passes through anything, and several threads give the same bits
@@ -97,9 +98,11 @@
 - the fourteenth: 48 random worlds with cloth that tears (`tests/tear.fcyr`), in 16 of which it does so by itself: nothing passes through anything, no energy is won, motion stays, and all ways of working end alike
 - the fifteenth: 30 random worlds with solids that break (`tests/rift.fcyr`): nothing passes through anything, no piece gets into a body, no energy is won, motion stays, and all ways of working end alike. 1,000 more were run at home
 - the sixteenth: 40 random worlds of sand, some with a cloth, ropes and jelly in it (`tests/sand.fcyr`), thrown, held, moved and let go: all grains that touch each other, a thread or a face are among the contacts, sand gains no more energy than a hard hit echoes for one small step, a sleeper doesn't move by a bit, and all ways of working end alike. 700 more were run at home
+- strands (`tests/strand.tcyr`, `tests/strand-moves.tcyr`): a beam that sinks, rods of silicone and a curl as a spring, at rest; how fast one swings with few small steps and with many, what too few of them do, its momentum, a stiff one at a spring, 24 curls from soft to 300,000 times too stiff for a small step of which none wins energy, a root that is torn about, what it carries, and sleep. The kernels do as the loops do in 6,000 random ones, to the last bit (`tests/strand-fours.tcyr`)
+- the seventeenth: 40 random worlds with strands (`tests/strand.fcyr`), held, thrown, jerked, tied together, with cloths and among bodies: nobody is lost or gets into a body, no energy is won in any frame in which nobody interferes, and all ways of working end alike. 1,600 more were run at home
 - all suites and that fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
-- seventeen examples with the output they must print
-- a small room with everything in it (`tests/room.cyr`), which takes each of the 92 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
+- eighteen examples with the output they must print
+- a small room with everything in it (`tests/room.cyr`), which takes each of the 102 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
 - `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
 ## Speed
@@ -123,6 +126,17 @@ The goal of 0.2.0 was 4 ms for 1,024 points with eight threads, contact included
 These are the times of 0.2.0. Since then nothing dips into a body any more ([ADR 0027](../adr/0027-nothing-dips-in.md)). Measured by turns with 0.2.0 beside it, that takes 4 to 13 % more time with one thread. With eight the cloth that falls and touches itself takes 3.6 ms, as without it, and one that falls over the table 2.1 ms in place of 1.8. In the air there is no difference.
 
 It isn't met by every scene. Where two cloths lie flat on each other, each point has some four contacts, and 512 points take 5 ms. More than four threads bring nothing there: a round of contacts is too short to share. Where a cloth falls and touches itself, eight threads are 2.6 times as fast as one, as a quarter of the time is work for one thread only.
+Hair, on 2026-12-30, on the same machine while one or two of its 16 hardware threads had other work, on a head with a neck, in ms:
+
+| | small steps | 1 thread | 8 |
+|---|---|---|---|
+| 300 strands of 16 links | 5 | 2.9 | 0.7 |
+| the same | 10 | 4.7 | 1.3 |
+| 1,000 of them | 10 | 15.9 | 3.4 |
+| 300 strands of 32 links | 18 | 20 | 4.4 |
+
+So the goal of 0.6.0, 2 ms for 300 strands with eight threads, is met by strands of 16 links, before links touch and wind blows (8.3).
+
 Sand, on 2026-12-30, on the same machine when it was quiet, 20 small steps a frame, in ms:
 
 | 4,096 grains of 1 cm | 1 thread | 8 |
