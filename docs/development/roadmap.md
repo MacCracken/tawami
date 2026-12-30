@@ -11,7 +11,7 @@ keeps priority over all of this.
 | — | Preparation | M0 | done 2026-12-28 |
 | **0.1.0** | A cloth that is right | M1 and M2 | released 2026-12-29 |
 | **0.2.0** | Real fabrics, in real time | M3 | released 2026-12-29 |
-| **0.3.0** | Soft solids | M4 | |
+| **0.3.0** | Soft solids | M4 | released 2026-12-29 |
 | **0.4.0** | Dents and tears | M5 | |
 | **0.5.0** | Grains and snow, with pravash | M6 | |
 | **0.6.0** | In the engine | M7 | after kiran's port |
@@ -66,7 +66,7 @@ source.
 - [x] **3.5 Four at a time** (2026-12-29), beyond the plan: the hottest loops in machine code with AVX2, written by a script, with the same bits as the loops in Cyrius ([ADR 0026](../adr/0026-four-at-a-time-in-machine-code.md)), and less waiting between tasks. One thread is four to five times as fast, and eight threads take 3.7 ms where they took 9.
 - [x] **Release 0.2.0** (2026-12-29)
 
-## 0.3.0 — Soft solids
+## 0.3.0 — Soft solids ✅
 
 *Done when* a rubber block that is pressed and one that hangs agree with their formulas, and the shape's surface follows.
 
@@ -76,7 +76,7 @@ source.
       rule for the number of small steps ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)), and 1,200 scrambled blocks, to see which find back.
 - [x] **4.3 Solids in contact** (2026-12-29) with bodies, cloth and each other ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). Their surface is a coat of threads and faces, whose corners ride on the cubes, so everything that is there for cloth works for solids as well. Slopes, towers, a groove, a ball in a vice and a lump in a cloth against their formulas. Beyond the plan: why a ball drove itself ([note 018](../architecture/018-what-learns-slowly-drives.md)),
       and a finer judgement of what has passed through what, for cloth too.
-- [ ] **Release 0.3.0**
+- [x] **Release 0.3.0** (2026-12-29)
 
 ## 0.4.0 — Dents and tears
 

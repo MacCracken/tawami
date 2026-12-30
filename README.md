@@ -3,8 +3,8 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
-> **Status: 0.2.0, real fabrics.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Soft solids come with 0.3.0 ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> **Status: 0.3.0, soft solids.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. A
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Dents and tears come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -26,7 +26,7 @@ In `cyrius.cyml`, then `cyrius deps`:
 ```toml
 [deps.tawami]
 git = "https://github.com/MacCracken/tawami.git"
-tag = "0.2.0"
+tag = "0.3.0"
 modules = ["dist/tawami.cyr"]           # or dist/tawami-model.cyr, see below
 ```
 
@@ -86,7 +86,7 @@ tawami_frame(&w);
 tawami_solid_surface(&w, solid, &places);                       # where the corners of the shape are now
 ```
 
-They fall, swing and come to rest, lie on bodies, on cloths and on each other, and rub ([guide](docs/guides/soft-solids.md)). A block slides as Coulomb's law says to six digits, and a ball in a vice needs Hertz's force within 2 % ([ADR 0030](docs/adr/0030-a-solid-touches-with-its-surface.md)). What rubber and other stuffs are like comes from [dravya](https://github.com/MacCracken/dravya). A block that is pulled, pressed or hangs is as long as the formulas say ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)).
+They fall, swing and come to rest, lie on bodies, on cloths and on each other, and rub ([guide](docs/guides/soft-solids.md)). A block slides on a slope as Coulomb's law says to nine digits, and a ball in a vice needs Hertz's force within 2 % ([ADR 0030](docs/adr/0030-a-solid-touches-with-its-surface.md)). What rubber and other stuffs are like comes from [dravya](https://github.com/MacCracken/dravya). A block that is pulled, pressed or hangs is as long as the formulas say ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)).
 
 ## Sleep
 

@@ -4,12 +4,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+Soft solids: jelly, foam and rubber in any closed shape, with the numbers of real materials. They fall, swing, rest, and touch bodies, cloth, ropes and each other. And threads and faces of cloth no longer dip into a body.
+
+A program from 0.2.0 goes on as it is. Two things to know: some worlds move by other digits (see *Changed*), and in a world with solids `tawami_points` also counts the corners that ride between the points of a lattice, so go through a solid by `tawami_solid_points`.
+
 ### Fixed
 - **Threads and faces get no deeper than 0.01 mm into a body, at any speed** ([ADR 0027](docs/adr/0027-nothing-dips-in.md)). In 14 of 1,706 random worlds the middle of a fast thread, or of a face, was 0.1 to 2.5 mm deep, over an edge or between two bodies, for two frames on the average. In 0.1.0 as well. Now everybody is looked at again at the end of a small step, and what has dipped in comes out before the next one.
 
 ### Changed
-- Worlds in which that happens move by other digits than in 0.2.0. All others keep their bits.
-- **What keeps things from passing through each other raises fewer false alarms.** Two parts are clear when any direction separates them, and not only the one from the beginning of the small step, or when one does so for each half of the step, or a part of a half. Before, a corner that slid quickly over a side was pushed back now and then. Worlds of cloth in which that happens move by other digits.
+- **Some worlds move by other digits than in 0.2.0**: those in which something dipped into a body, and those in which what keeps things from passing through each other judges otherwise (the next two points).
+- **What keeps things from passing through each other raises fewer false alarms.** Two parts are clear when any direction separates them, and not only the one from the beginning of the small step, or when one does so for each half of the step, or a part of a half. Before, a corner that slid quickly over a side was pushed back now and then. Of 96 cloths that fell on a table and on themselves the middle one is left as calm as before, but 12 instead of 7 have more than 5 mN of force left; that may be chance ([state](docs/development/state.md)).
 - What gets into a body because it was kept from passing through something else, and doesn't come out in five turns, stays where it was in that small step.
 - A frame takes 4 to 13 % longer with one thread where cloth lies on something, for that look at the end of each small step. With eight threads the cloth that falls over a table and touches itself takes 3.6 ms, as before.
 
@@ -18,16 +24,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   exact. Cubes and not tetrahedra, as a bar of rubber that is two cubes thick then bends within 1 % of the right answer ([ADR 0028](docs/adr/0028-cubes-not-tetrahedra.md)). They fall, swing and come to rest ([guide](docs/guides/soft-solids.md)).
 - **Rubber's law** holds them together ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)), with three numbers in SI units (`TawamiStuff`: density, Young's modulus, Poisson's ratio), from foam to rubber that keeps its volume. A block that is pulled or pressed needs the force of the formula within 2e-5, a bar that sticks out rests within 1e-10 m of a second calculation, and what is
   crushed or inside out finds its form again. `tawami_settle` and `tawami_unrest` have solids too, `tawami_steps_wanted` says how many small steps they want ([note 017](docs/architecture/017-few-steps-make-a-solid-soft.md)), they sleep with what hangs on them, and they have the same bits with any number of threads.
-- **Solids touch**: bodies from the beginning, and cloths, ropes, each other and themselves once `tawami_each_other` is on ([ADR 0030](docs/adr/0030-a-solid-touches-with-its-surface.md)). What touches is the shape's own surface, cut as finely as the cubes, and its corners ride between the points of the lattice. They rub, stick, stand on each other, lie in a cloth, sleep and wake. A block slides on a slope or on another
-  block as Coulomb's law says to six digits, a tower of three is as high as the law says within 1e-11 m, and a ball between two plates needs Hertz's force within 2 % where three cubes carry it. `tawami_solid_thick` keeps a solid at a distance. `tawami_rest` brings a cloth to rest that lies on a solid.
+- `tawami_from_dravya` takes these numbers from a material of [dravya](https://github.com/MacCracken/dravya), each of which has its source. In the second bundle, which compiles without dravya as well. dravya 2.2.0 is an optional dependency for a suite and an example.
+- **Solids touch**: bodies from the beginning, and cloths, ropes, each other and themselves once `tawami_each_other` is on ([ADR 0030](docs/adr/0030-a-solid-touches-with-its-surface.md)). What touches is the shape's own surface, cut as finely as the cubes, and its corners ride between the points of the lattice. They rub, stick, stand on each other, lie in a cloth, sleep and wake. A block slides on a slope as Coulomb's law says to nine digits, a stone
+  to six, and a block on another one to five; a tower of three is as high as the law says within 1e-11 m, and a ball between two plates needs Hertz's force within 2 % where three cubes carry it. `tawami_solid_thick` keeps a solid at a distance. `tawami_rest` brings a cloth to rest that lies on a solid.
 - An example, a [ball in a vice](docs/examples/vice.cyr), beside Hertz's formula.
 - `tests/bumps.fcyr`, the eleventh fuzzer: 24 random worlds in which solids are thrown at each other, at bodies and at cloths. A second program looks in every small step whether anything has passed through anything.
-- `tawami_from_dravya` takes these numbers from a material of [dravya](https://github.com/MacCracken/dravya), each of which has its source. In the second bundle, which compiles without dravya as well. dravya 2.2.0 is an optional dependency for a suite and an example.
 - An example, a [cord of rubber](docs/examples/rubber.cyr) that carries twenty kilograms, as a model. It is as long as the textbook says within 2 µm in 47 mm.
-- Three kernels for cubes, in `src/more.cyr`. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight; without kernels it is 41.
+- Three kernels for cubes, and two for the corners that ride in them, in `src/more.cyr`. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight; without kernels it is 41.
 - `tawami_from_katachi` makes a solid of a part of a model, and `tawami_into_katachi` gives the part the form that the solid has now. Its faces, colors and textures stay. In the second bundle.
 - The errors `TAWAMI_ERR_SHAPE`, `TAWAMI_ERR_SOLID` and `TAWAMI_ERR_STUFF`.
 - `tests/dips.tcyr`: threads and faces that are flung at a box, a ball, a disc and into a gap, and how deep they get, by plain formulas.
+
+### Performance
+A frame of 20 small steps with solids, in ms, on a Ryzen 7 5800H while half of its 16 hardware threads had other work. A quiet machine is quicker.
+
+| | 1 thread | 8 |
+|---|---|---|
+| a block of 1,000 cubes, in the air | 3.7 | 1.2 |
+| the same, on a floor | 4.2 | 1.6 |
+| a ball of 300 cubes on a floor | 3.7 | |
+| two such balls, one falling over the other | 24 | 7.6 |
+| a cloth of 16 × 16 points over such a ball | 15 | |
+
+That solids touch costs cloth next to nothing: five cloths that fall on a table and on themselves need 2 % more instructions than before it, and to bring one to its exact rest takes 0.5 % more. What the look at the end of each small step costs is under *Changed*.
 
 ## [0.2.0] - 2026-12-29
 

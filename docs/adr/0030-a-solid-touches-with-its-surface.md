@@ -31,7 +31,7 @@ times as far as it should be. The points of a lattice that aren't corners touch 
 ## Consequences
 
 - **Positive** — Everything that a cloth can do with a body or a cloth, a solid can do with either, and with another solid: rub, stick, rest, sleep, carry and be carried. A box touches by the same kernels.
-- **Positive** — It is right where there is a formula. A block slides on a slope, and on another block, as Coulomb's law says to six digits. A tower of three blocks is as high as the law says within 1e-11 m, and each carries what is above it to 1e-12. A ball in a groove presses on both sides with its weight over 2·cos. A ball between two plates needs Hertz's force, within 2 % when what is pressed flat is three cubes wide from its middle to its rim, 4 %
+- **Positive** — It is right where there is a formula. A block slides on a slope as Coulomb's law says to nine digits, a stone whose corners ride to six, and a block on another one to five. A tower of three blocks is as high as the law says within 1e-11 m, and each carries what is above it to 1e-12. A ball in a groove presses on both sides with its weight over 2·cos. A ball between two plates needs Hertz's force, within 2 % when what is pressed flat is three cubes wide from its middle to its rim, 4 %
   with two and 19 % with one.
 - **Positive** — In 54 random worlds, in which soft and stiff solids are thrown at each other, at bodies and at cloths, a second program finds nothing that has passed through anything, in any small step. Nothing gets deeper into a body than 0.01 mm, nothing wins energy, and kernels and threads change no bit. `tests/bumps.fcyr` has 24 of them.
 - **Positive** — The other ways help cloth too. Pairs of cloths are pushed apart less often without need.

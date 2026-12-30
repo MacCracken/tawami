@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.2.0**, 2026-12-29: M3, real fabrics in real time ([roadmap](roadmap.md)). Before it, on the same day, 0.1.0 with M1 and M2.
+**0.3.0**, 2026-12-29: M4, soft solids ([roadmap](roadmap.md)). Before it, on the same day, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -30,7 +30,7 @@
 - **Phase 4.0 is done**, the first of 0.3.0: threads and faces don't get deeper than 0.01 mm into a body, at any speed ([ADR 0027](../adr/0027-nothing-dips-in.md)).
 - **Phase 4.1 is done**: `tawami_solid` lays a lattice of cubes in any closed shape, also in a part of a katachi model, with the shape's mass in the right places, and its surface goes along ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)).
 - **Phase 4.2 is done**: rubber's law holds a solid together, for foam, jelly and rubber ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md), [guide](../guides/soft-solids.md)), with numbers from dravya if one likes. A block that is pulled, pressed or hangs agrees with its formula.
-- **Phase 4.3 is done**: solids touch bodies, cloths, ropes and each other, with their own surface ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). Slopes, towers, a groove, a ball in a vice and a lump in a cloth agree with their formulas. With it M4 is met, and 0.3.0 can be released.
+- **Phase 4.3 is done**: solids touch bodies, cloths, ropes and each other, with their own surface ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). Slopes, towers, a groove, a ball in a vice and a lump in a cloth agree with their formulas. With it M4 is done.
 - **Known limits**: a cloth that hangs out from between two bodies with 0.1 mm of play or less doesn't come to rest ([note 015](../architecture/015-how-far-a-drape-can-be-foretold.md)). With too few small steps a cloth in wrinkles doesn't come to rest, and doesn't stay where `tawami_rest` has put it ([note 007](../architecture/007-wrinkles-need-short-steps-to-rest.md)).
   In loose heaps with a billion times stiffer springs beside soft ones, `tawami_rest` may run out of turns; it says how much force is left.
   With contact, `tawami_rest` doesn't always get there: of 368 random scenes 352 did (355 in 0.2.0, 352 in 0.1.0), and the others come out no worse ([ADR 0018](../adr/0018-props.md)). It takes most of a minute for the stool's cloth of 45 × 45 points. When the world moves on
@@ -40,7 +40,7 @@
   Stiff solids want many small steps: rubber in cubes of a centimetre 765 in a frame for a mistake of 1 %, jelly 85 ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)). One that is scrambled by more than one and a half of its cubes may stay in a wrong form, and a bar one cube thick twists by itself when it is pulled to more than some 1.2 times its length between two clamps ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md)). `tawami_rest` leaves solids where settling has put them.
   A ball that is pressed flat needs cubes: with one between the middle and the rim of the place that is pressed it is a fifth too stiff, with two 4 % ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). When solids hit each other hard, a tenth to a quarter of the spin gets lost with 40 small steps in a frame. The legs of a U that are less than a cube apart can go through each other. With points of a lattice that weigh next to nothing, beside a cube that is hardly filled, up to a ten-thousandth of a solid's weight
   is left when it rests. Solids don't feel the air.
-- **Next is the release of 0.3.0**. It waits for the maintainer's word.
+- **Next is 0.4.0**, dents and tears. Its first phase is 5.1, and it waits for the maintainer's word.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
@@ -113,7 +113,7 @@ What could still help:
 
 A lattice of 7,600 cubes in a ring with 1,536 corners is laid in 23 ms, and where its surface is takes 0.3 ms. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight, and one of 64 cubes 0.18 ms. Without kernels the first takes 41 ms.
 
-When solids touch, with half of the 16 hardware threads busy with other work, in ms: a block of 1,000 cubes takes 4.2 on a floor and 3.7 in the air with one thread, 1.6 and 1.2 with eight. A ball of 300 cubes on a floor takes 3.7, two of them that fall over each other 24 with one thread and 7.6 with eight, and a cloth of 16 × 16 points over such a ball 15. To lay the ring of 7,600 cubes takes 42 ms now, with its coat.
+When solids touch, with half of the 16 hardware threads busy with other work, in ms: a block of 1,000 cubes takes 4.2 on a floor and 3.7 in the air with one thread, 1.6 and 1.2 with eight. A ball of 300 cubes on a floor takes 3.7, two of them that fall over each other 24 with one thread and 7.6 with eight, and a cloth of 16 × 16 points over such a ball 15. To lay the ring of 7,600 cubes takes 42 ms now, with its coat. Cloth pays next to nothing for it: 2 % more instructions where it falls on a table and on itself, and 0.5 % more in `tawami_rest`. A quiet machine has not measured any of this yet.
 
 A world of 1,024 points that sleep takes 3 µs for a frame.
 
