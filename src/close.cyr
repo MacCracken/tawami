@@ -1017,7 +1017,7 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
     var owns: *TawamiBuf = _tawami_owns(w);
     if (owns.len != tawami_patches(w)) { w.horizon = 0.0; }
     w.foreseen = 0;
-    if (_tawami_lasts(w, far, 0) == 0) {
+    if (_tawami_lasts(w, far, 0) == 0 || _tawami_too_wide(w, far) == 1) {
         if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far), 0.00002, 0) == 0) { return 0; }
     }
     var again = w.anew == 0;
@@ -1066,6 +1066,14 @@ fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
     _tawami_tile_room(w, moved);
     w.foreseen = moved == 0;
     return w.room_then > w.thickest;
+}
+
+# 1 when the last search looked much further than one would now, as something was very fast then, and has found so much
+# that it is worth another one: else everybody goes on asking about pairs that are far from each other.
+fn _tawami_too_wide(w: *TawamiWorld, far: f64): i64 {
+    var b: *TawamiBuf = _tawami_closes(w);
+    if (b.len < 20 * tawami_points(w)) { return 0; }
+    return w.horizon - w.thickest > 1.5 * _tawami_foresight(w, far);
 }
 
 # How far one of some points is at most from where its speed would have taken it in this small step, squared, into the
@@ -1383,9 +1391,19 @@ fn _tawami_part_ones(w: *TawamiWorld, from, end, last): i64 {
     return pressing;
 }
 
+# How deep a grain may be in what it lies on and stay so, as with another grain (_tawami_grain_sunk): who is lifted
+# loses its hold, falls, and slides on. 0.0 for all other pairs.
+fn _tawami_spared(w: *TawamiWorld, r: *TawamiClose): f64 {
+    if (r.kind != _TAWAMI_POINT || tawami_grains(w) == 0) { return 0.0; }
+    if (tawami_grain_radius(w, r.a) == 0.0) { return 0.0; }
+    return _tawami_grain_sunk() * r.thick;
+}
+
 # A pair that was too near by -low from the beginning of the small step moves apart, without a speed.
 fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
     var out: f64 = _tawami_creep() * w.small;
+    low = low + _tawami_spared(w, r);
+    if (low >= 0.0) { return 0; }
     if (out > -low) { out = -low; }
     return _tawami_ease(w, r, out);
 }
@@ -1393,9 +1411,16 @@ fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
 # The same for those of a four that desk[86] has a bit for, with a kernel: desk has how near they are, as the kernel for
 # contacts has left it, and `ease` is the desk of this one.
 fn _tawami_part_ease_four(w: *TawamiWorld, four, desk: *i64, ease: *i64): i64 {
+    var sandy = tawami_grains(w) > 0;
+    var lows: *f64 = _tawami_f64s(desk + 88);
     for (var k = 0; k < 4; k = k + 1) {
         var bit = desk[86] >> k;
         if ((load64(four + 8 * k) & _TAWAMI_AGAIN) != 0) { bit = desk[86]; }           # it does what the first does
+        if (sandy == 1 && (bit & 1) == 1) {
+            var base = _tawami_close_at(w, 0);
+            lows[k] = lows[k] + _tawami_spared(w, _tawami_as_closes(base + (load64(four + 8 * k) & ~_TAWAMI_AGAIN)));
+            if (lows[k] >= 0.0) { bit = 0; }
+        }
         ease[116 + k] = desk[88 + k];
         ease[120 + k] = 0 - (bit & 1);
     }

@@ -1,6 +1,6 @@
 # Sand
 
-Sand, gravel, grain, coffee: thousands of small balls that fall, pile up, slide and come to rest. The [example](../examples/sand.cyr) is a whole program.
+Sand, gravel, grain, coffee: thousands of small balls that fall, pile up, slide and come to rest. The [heaps](../examples/sand.cyr) and the [hammock](../examples/hammock.cyr) are whole programs.
 
 ```cyrius
 var s: TawamiSand;
@@ -44,8 +44,21 @@ Grains of 2 to 5 mm look like coarse sand from two metres away. Real sand has a 
 
 Leave `uneven` at 0.1 or so. Grains of one size lie down in rows, like cannonballs.
 
+## On cloth, on jelly, in a bag
+
+```cyrius
+tawami_each_other(&w, 0.5);                              # everything touches everything, and rubs that much
+```
+
+Then cloth, ropes and solids carry grains and are pushed by them. Nothing gets through, at any speed.
+
+- **Ask for the small steps**: `tawami_steps_wanted(&w, 0.1)` while the sand lies there, and set them with `tawami_rate`. Sand weighs many times what the cloth does under it, and with too few small steps the cloth trembles, or throws it out ([note 024](../architecture/024-what-carries-much-wants-small-steps.md)). 40 to 60 are usual.
+- **Take wide meshes.** A cloth with meshes of 2 cm carries the same sand with half of the small steps that one of 1 cm takes, and looks the same under it.
+- Hold a cloth by a side or a rim, and not by one point: a corner of 0.01 g would have to carry everything.
+- Some drag, `tawami_drag(&w, 1.0)`, calms it, and `tawami_sleep` ends it.
+
 ## What it doesn't do
 
 - Single grains don't roll. One on a slope stays where a marble would run off.
 - Wet sand and snow don't stick yet.
-- `tawami_rest` leaves grains where they are. `tawami_settle` brings them to rest.
+- `tawami_rest` leaves grains where they are. `tawami_settle` brings them to rest. In a cloth it takes its time: some eight seconds until its threads have learned what they carry.

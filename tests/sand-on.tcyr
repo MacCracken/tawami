@@ -1,0 +1,221 @@
+# sand-on.tcyr — sand on cloth and on solids: a bag carries what is in it, nothing goes through at any speed, nobody who
+# touches is overlooked, and a heap on jelly sleeps with it.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/grains.cyr"
+include "tests/shapes.cyr"
+
+# A cloth of side × side meshes, `wide` metres square, at the height `y`, held all around: its first point.
+fn sheet(w: *TawamiWorld, side, wide: f64, y: f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    a[0] = -0.5 * wide;
+    a[1] = y;
+    a[2] = -0.5 * wide;
+    b[0] = wide;
+    b[1] = 0.0;
+    b[2] = 0.0;
+    c[0] = 0.0;
+    c[1] = 0.0;
+    c[2] = wide;
+    var f: TawamiFabric;
+    f.mass = 0.3;
+    f.along = 2000.0;
+    f.across = 2000.0;
+    f.shear = 100.0;
+    f.bend_along = 0.00001;
+    f.bend_across = 0.00001;
+    var first = tawami_cloth(w, &a, &b, &c, side, side, &f);
+    tawami_thick(w, first, (side + 1) * (side + 1), 0.0005);
+    for (var i = 0; i < (side + 1) * (side + 1); i = i + 1) {
+        var x = i % (side + 1);
+        var z = i / (side + 1);
+        if (x == 0 || z == 0 || x == side || z == side) { tawami_hold(w, first + i); }
+    }
+    return first;
+}
+
+# Its rim is drawn in to `part` of where it was, so that it hangs through.
+fn draw_in(w: *TawamiWorld, first, side, part: f64) {
+    for (var i = 0; i < (side + 1) * (side + 1); i = i + 1) {
+        var x = i % (side + 1);
+        var z = i / (side + 1);
+        if (x > 0 && z > 0 && x < side && z < side) { continue; }
+        var p: f64[3];
+        tawami_where(w, first + i, &p);
+        tawami_lead(w, first + i, p[0] * part, p[1], p[2] * part);
+    }
+    return 0;
+}
+
+# A bag, held all around its rim, with sand in it, comes to rest: the rim carries the bag and all that is in it.
+fn test_bag() {
+    test_group("a bag of sand");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    var side = 8;
+    var first = sheet(&w, side, 0.12, 0.0);
+    draw_in(&w, first, side, 0.8);
+    tawami_each_other(&w, 0.4);
+    var n = tawami_points(&w);
+    var kind = sand(&w, 0.005, 0.6);
+    for (var i = 0; i < 18; i = i + 1) {
+        var x: f64 = 0.013 * f64_from(i % 3 - 1) + 0.0005 * part();
+        var z: f64 = 0.013 * f64_from(i / 3 % 3 - 1) + 0.0005 * part();
+        tawami_grain(&w, kind, x, 0.01 + 0.013 * f64_from(i / 9), z);
+    }
+    tawami_settle(&w, 6.0);
+    var left: f64 = tawami_unrest(&w);
+    var weight: f64 = 0.0;
+    var rim: f64 = 0.0;
+    var low: f64 = 1.0;
+    var under = 0;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var v: *TawamiFour = _tawami_row(_tawami_speed(&w), i);
+        var p: *TawamiFour = _tawami_row(_tawami_place(&w), i);
+        var l: *TawamiFour = _tawami_row(_tawami_load(&w), i);
+        weight = weight + 9.81 * v.w;
+        if (p.w == 0.0) { rim = rim - l.y; }
+        if (i < n) { low = _tawami_less(low, p.y); } else { under = under + (p.y < low); }
+    }
+    told("the bag and what is in it, N", weight);
+    told("what its rim carries, N", rim);
+    told("force that is left, N", left);
+    told("energy of motion, J", motion(&w));
+    assert(f64_abs(rim / weight - 1.0) < 0.01, "the rim carries all of it");
+    assert(motion(&w) < 0.0000001, "it is at rest");
+    assert_eq(under, 0, "nothing has fallen through");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Grains are thrown at a sheet, up to 16 m/s: none gets through, and all that touch are among the pairs.
+fn test_thrown() {
+    test_group("thrown at a sheet");
+    var through = 0;
+    var bad = 0;
+    var seen = 0;
+    var errors = 0;
+    for (var s = 0; s < 5; s = s + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_rate(&w, 1000, 1);                    # a frame is a small step
+        sheet(&w, 8, 0.1, 0.0);
+        tawami_each_other(&w, 0.4);
+        var n = tawami_points(&w);
+        var kind = sand(&w, 0.004, 0.6);
+        var fast: f64 = f64_from(1 << s);
+        for (var i = 0; i < 20; i = i + 1) {
+            var x: f64 = 0.012 * f64_from(i % 5 - 2) + 0.001 * part();
+            var z: f64 = 0.012 * f64_from(i * 3 % 5 - 2) + 0.001 * part();
+            var id = tawami_grain(&w, kind, x, 0.01 + 0.01 * f64_from(i / 5), z);
+            tawami_push(&w, id, 0.3 * part(), -fast, 0.3 * part());
+        }
+        for (var t = 0; t < 40 + 40 / (1 << s); t = t + 1) {
+            tawami_frame(&w);
+            if (t % 4 == 0) { bad = bad + overlooked(&w, &seen); }
+        }
+        for (var i = n; i < tawami_points(&w); i = i + 1) {
+            var p: f64[3];
+            tawami_where(&w, i, &p);
+            through = through + (p[1] < -0.04);      # the sheet itself doesn't give way by that much
+        }
+        errors = errors + (tawami_error(&w) != TAWAMI_ERR_NONE);
+        tawami_drop(&w);
+    }
+    told("touches that were looked at", f64_from(seen));
+    assert_eq(through, 0, "none gets through");
+    assert(seen > 100, "many touch it");
+    assert_eq(bad, 0, "all that touch are known");
+    assert_eq(errors, 0, "without an error");
+    return 0;
+}
+
+# A block of jelly on a floor, and `many` grains that fall onto it. threads, fours: how it is worked out.
+fn on_jelly(w: *TawamiWorld, many, threads, fours): i64 {
+    tawami_init(w);
+    w.fours = w.fours & fours;
+    tawami_threads(w, threads);
+    ground(w, 0.0);
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, -0.04, 0.0001, -0.04, 0.04, 0.0401, 0.04, 0);
+    tawami_solid(w, s, 0.02, stuff());
+    fl_free(h);
+    tawami_each_other(w, 0.5);
+    var n = tawami_points(w);
+    var kind = sand(w, 0.005, 0.6);
+    seed = 88172645463325252;
+    for (var i = 0; i < many; i = i + 1) {
+        var x: f64 = 0.0125 * f64_from(i % 3 - 1) + 0.0005 * part();
+        var z: f64 = 0.0125 * f64_from(i / 3 % 3 - 1) + 0.0005 * part();
+        tawami_push(w, tawami_grain(w, kind, x, 0.046 + 0.012 * f64_from(i / 9), z), 0.0, -0.3, 0.0);
+    }
+    return n;
+}
+
+# They stay on it, fall asleep with it, and wake with it.
+fn test_on_jelly() {
+    test_group("a heap on jelly");
+    var w: TawamiWorld;
+    var n = on_jelly(&w, 27, 1, 1);
+    tawami_drag(&w, 1.0);
+    tawami_sleep(&w, 0.001);
+    var t = 0;
+    while (t < 400 && w.lively != 0 || t == 0) {
+        tawami_frame(&w);
+        t = t + 1;
+    }
+    told("frames until all sleep", f64_from(t));
+    var within = 0;
+    for (var i = n; i < tawami_points(&w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        within = within + (p[1] < 0.042 && f64_abs(p[0]) < 0.039 && f64_abs(p[2]) < 0.039);
+    }
+    assert_eq(within, 0, "no grain is in the jelly");
+    assert(t < 400, "they fall asleep together");
+    tawami_push(&w, n + 5, 0.0, 0.3, 0.0);
+    tawami_frame(&w);
+    tawami_frame(&w);
+    assert(w.lively > 20, "one that is flung up wakes what it touched");
+    tawami_drop(&w);
+    var same = 0;
+    var one: TawamiWorld;
+    on_jelly(&one, 27, 1, 0);
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&one); }
+    for (var k = 0; k < 2; k = k + 1) {
+        var other: TawamiWorld;
+        on_jelly(&other, 27, 1 + 7 * k, 1);
+        for (var i = 0; i < 30; i = i + 1) { tawami_frame(&other); }
+        var differ = 0;
+        for (var i = 0; i < 4 * tawami_points(&one) && differ == 0; i = i + 1) {
+            var a: *TawamiBuf = _tawami_place(&one);
+            var b: *TawamiBuf = _tawami_place(&other);
+            differ = load64(a.ptr + 8 * i) != load64(b.ptr + 8 * i);
+        }
+        same = same + (differ == 0);
+        tawami_drop(&other);
+    }
+    tawami_drop(&one);
+    assert_eq(same, 2, "threads and kernels change nothing");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    test_bag();
+    test_thrown();
+    test_on_jelly();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

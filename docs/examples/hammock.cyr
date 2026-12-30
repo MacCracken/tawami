@@ -1,0 +1,102 @@
+# hammock.cyr — a third of a kilogram of gravel in a cloth that hangs by two sides: how far it hangs through, whether
+# all of it stays in, and how many small steps such a load wants.
+#
+#     cyrius build docs/examples/hammock.cyr build/hammock && build/hammock
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in docs/guides/sand.md.
+
+include "dist/tawami.cyr"
+
+# How many meshes the cloth has along each side. Wide ones: what carries much heavier things wants many small steps
+# with fine meshes.
+const SIDE = 16;
+
+# Prints a name, a number with one decimal, and its unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 1);
+    println(unit);
+    return 0;
+}
+
+# How far below its hooks the lowest point of the cloth is, in cm.
+fn sag(w: *TawamiWorld): f64 {
+    var low: f64 = 0.0;
+    for (var i = 0; i < (SIDE + 1) * (SIDE + 1); i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        if (-p[1] > low) { low = -p[1]; }
+    }
+    return 100.0 * low;
+}
+
+# Hangs it up, pours the gravel in, and looks.
+fn main(): i64 {
+    alloc_init();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 40);
+    tawami_drag(&w, 1.0);
+    var corner: f64[3];
+    var side: f64[3];
+    var down: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        corner[k] = -0.16 * f64_from(k != 1);
+        side[k] = 0.32 * f64_from(k == 0);
+        down[k] = 0.32 * f64_from(k == 2);
+    }
+    var linen: TawamiFabric;
+    linen.mass = 0.25;                               # kg/m²
+    linen.along = 3000.0;                            # N/m
+    linen.across = 3000.0;
+    linen.shear = 100.0;
+    linen.bend_along = 0.00002;                      # N·m
+    linen.bend_across = 0.00002;
+    tawami_cloth(&w, &corner, &side, &down, SIDE, SIDE, &linen);
+    tawami_thick(&w, 0, tawami_points(&w), 0.0005);
+    tawami_each_other(&w, 0.5);
+    for (var i = 0; i < 2 * (SIDE + 1); i = i + 1) { # both sides are held, and come nearer to each other
+        var id = i / 2 * (SIDE + 1) + SIDE * (i % 2);
+        var p: f64[3];
+        tawami_where(&w, id, &p);
+        tawami_hold(&w, id);
+        tawami_lead(&w, id, 0.8 * p[0], 0.0, p[2]);
+    }
+    for (var i = 0; i < 90; i = i + 1) { tawami_frame(&w); }
+    line("empty, it hangs through by ", sag(&w), " cm");
+    var gravel: TawamiSand;
+    gravel.radius = 0.006;
+    gravel.uneven = 0.2;
+    gravel.density = 2650.0;
+    gravel.slope = 0.9;
+    var kind = tawami_sand(&w, &gravel);
+    var grams: f64 = 0.0;
+    for (var t = 0; t < 240; t = t + 1) {
+        for (var i = 0; i < 4 && tawami_grains(&w) < 140; i = i + 1) {
+            var x: f64 = 0.015 * f64_from(i % 2) - 0.0075;
+            var z: f64 = 0.015 * f64_from(i / 2) - 0.0075 + 0.03 * f64_from(t % 3 - 1);
+            var id = tawami_grain(&w, kind, x, 0.05, z);
+            tawami_push(&w, id, 0.0, -0.9, 0.0);
+            var r: f64 = tawami_grain_radius(&w, id);
+            grams = grams + 1000.0 * gravel.density * 4.18879 * r * r * r;
+        }
+        tawami_frame(&w);
+    }
+    line("with ", grams, " g of gravel in it");
+    line("  by ", sag(&w), " cm");
+    var out = 0;
+    for (var i = (SIDE + 1) * (SIDE + 1); i < tawami_points(&w); i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, i, &p);
+        out = out + (p[1] < -0.2);
+    }
+    if (out == 0) { println("  and nothing has fallen out"); }
+    if (tawami_steps_wanted(&w, 0.1) <= 40) { println("  and 40 small steps in a frame are enough"); }
+    var bad = tawami_error(&w);
+    if (bad != TAWAMI_ERR_NONE) { println(tawami_error_text(bad)); }
+    tawami_drop(&w);
+    return bad;
+}
+
+var r = main();
+sys_exit_group(r);

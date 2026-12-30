@@ -30783,7 +30783,7 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
     var owns: *TawamiBuf = _tawami_owns(w);
     if (owns.len != tawami_patches(w)) { w.horizon = 0.0; }
     w.foreseen = 0;
-    if (_tawami_lasts(w, far, 0) == 0) {
+    if (_tawami_lasts(w, far, 0) == 0 || _tawami_too_wide(w, far) == 1) {
         if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far), 0.00002, 0) == 0) { return 0; }
     }
     var again = w.anew == 0;
@@ -30832,6 +30832,14 @@ fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
     _tawami_tile_room(w, moved);
     w.foreseen = moved == 0;
     return w.room_then > w.thickest;
+}
+
+# 1 when the last search looked much further than one would now, as something was very fast then, and has found so much
+# that it is worth another one: else everybody goes on asking about pairs that are far from each other.
+fn _tawami_too_wide(w: *TawamiWorld, far: f64): i64 {
+    var b: *TawamiBuf = _tawami_closes(w);
+    if (b.len < 20 * tawami_points(w)) { return 0; }
+    return w.horizon - w.thickest > 1.5 * _tawami_foresight(w, far);
 }
 
 # How far one of some points is at most from where its speed would have taken it in this small step, squared, into the
@@ -31149,9 +31157,19 @@ fn _tawami_part_ones(w: *TawamiWorld, from, end, last): i64 {
     return pressing;
 }
 
+# How deep a grain may be in what it lies on and stay so, as with another grain (_tawami_grain_sunk): who is lifted
+# loses its hold, falls, and slides on. 0.0 for all other pairs.
+fn _tawami_spared(w: *TawamiWorld, r: *TawamiClose): f64 {
+    if (r.kind != _TAWAMI_POINT || tawami_grains(w) == 0) { return 0.0; }
+    if (tawami_grain_radius(w, r.a) == 0.0) { return 0.0; }
+    return _tawami_grain_sunk() * r.thick;
+}
+
 # A pair that was too near by -low from the beginning of the small step moves apart, without a speed.
 fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
     var out: f64 = _tawami_creep() * w.small;
+    low = low + _tawami_spared(w, r);
+    if (low >= 0.0) { return 0; }
     if (out > -low) { out = -low; }
     return _tawami_ease(w, r, out);
 }
@@ -31159,9 +31177,16 @@ fn _tawami_part_ease(w: *TawamiWorld, r: *TawamiClose, low: f64): i64 {
 # The same for those of a four that desk[86] has a bit for, with a kernel: desk has how near they are, as the kernel for
 # contacts has left it, and `ease` is the desk of this one.
 fn _tawami_part_ease_four(w: *TawamiWorld, four, desk: *i64, ease: *i64): i64 {
+    var sandy = tawami_grains(w) > 0;
+    var lows: *f64 = _tawami_f64s(desk + 88);
     for (var k = 0; k < 4; k = k + 1) {
         var bit = desk[86] >> k;
         if ((load64(four + 8 * k) & _TAWAMI_AGAIN) != 0) { bit = desk[86]; }           # it does what the first does
+        if (sandy == 1 && (bit & 1) == 1) {
+            var base = _tawami_close_at(w, 0);
+            lows[k] = lows[k] + _tawami_spared(w, _tawami_as_closes(base + (load64(four + 8 * k) & ~_TAWAMI_AGAIN)));
+            if (lows[k] >= 0.0) { bit = 0; }
+        }
         ease[116 + k] = desk[88 + k];
         ease[120 + k] = 0 - (bit & 1);
     }
@@ -34254,6 +34279,10 @@ const _TAWAMI_TILE_POINTS = 24;
 const _TAWAMI_TILES = 16;
 const _TAWAMI_TILE_PAIRS = 512;
 
+# For how many small steps two tiles look ahead.
+#inline
+fn _tawami_tile_steps_ahead(): f64 { return 12.0; }
+
 # How many times as far as the search itself looks tiles are looked for that may come near.
 #must_use
 #inline
@@ -34778,6 +34807,27 @@ fn _tawami_tile_step(w: *TawamiWorld, t: *TawamiTile, moved): i64 {
     return _tawami_tile_mean(w, t, _tawami_speed(w), 0, w.small, o);
 }
 
+# 1 when point `id` is in a tile of its own: no thread and no face has it.
+#must_use
+fn _tawami_lone(w: *TawamiWorld, id): i64 {
+    var tiled: *TawamiBuf = _tawami_tiled(w);
+    var of = load64(tiled.ptr + 8 * id);
+    if (of < 0) { return 0; }
+    var t: *TawamiTile = _tawami_tile_at(w, of);
+    return t.face_many + t.thread_many == 0;
+}
+
+# How much thicker point `id` is than a thread or a face can be, when it is in a tile of its own, else 0.0. By so much
+# larger is its box, and by so much further it looks. So a cloth's own parts are looked at by how thick the cloth is,
+# whatever lies on it.
+#must_use
+fn _tawami_bulk_of(w: *TawamiWorld, id): f64 {
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    var more: f64 = keep.w - 0.5 * w.thickest;
+    if (more <= 0.0 || _tawami_lone(w, id) == 0) { return 0.0; }
+    return more;
+}
+
 # The jobs over some tiles. This one, at a search: the box around each, how its threads lie, and that it hasn't moved.
 # about: the row of places.
 fn _tawami_tile_begin(w: *TawamiWorld, about: *TawamiBuf, k): i64 {
@@ -34823,6 +34873,46 @@ fn _tawami_tile_begin(w: *TawamiWorld, about: *TawamiBuf, k): i64 {
         _tawami_tile_ways(about, t);
     }
     return 0;
+}
+
+# Makes the boxes of single points as large as they are thick. A job.
+fn _tawami_tile_swell(w: *TawamiWorld, about, k): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var lists: *TawamiBuf = _tawami_tile_lists(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
+    for (var i = _tawami_part_of(b.len, tasks, k); i < _tawami_part_of(b.len, tasks, k + 1); i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        if (t.face_many + t.thread_many > 0) { continue; }
+        var bulk: f64 = _tawami_bulk_of(w, load64(lists.ptr + 8 * t.points));
+        t.x = t.x - bulk;
+        t.y = t.y - bulk;
+        t.z = t.z - bulk;
+        t.to_x = t.to_x + bulk;
+        t.to_y = t.to_y + bulk;
+        t.to_z = t.to_z + bulk;
+    }
+    return 0;
+}
+
+# How far tiles a and b have to look for each other in a search that looks as far as `far` at most: some small steps
+# ahead, by how fast these two go against each other in the one that begins. What lies still beside something fast
+# isn't looked at any more closely for that.
+fn _tawami_tile_far(w: *TawamiWorld, a, b, far: f64): f64 {
+    var x: *TawamiTile = _tawami_tile_at(w, a);
+    var y: *TawamiTile = _tawami_tile_at(w, b);
+    var u: f64 = x.sx - y.sx;
+    var v: f64 = x.sy - y.sy;
+    var z: f64 = x.sz - y.sz;
+    var step: f64 = f64_sqrt(u * u + v * v + z * z) + x.swing + y.swing;
+    return _tawami_less(far, w.thickest + _tawami_more(_tawami_tile_steps_ahead() * step, 0.002));
+}
+
+# 1 when both of two tiles are single points, which don't touch here.
+#must_use
+fn _tawami_tiles_lone(w: *TawamiWorld, a, b): i64 {
+    var x: *TawamiTile = _tawami_tile_at(w, a);
+    var y: *TawamiTile = _tawami_tile_at(w, b);
+    return x.face_many + x.thread_many + y.face_many + y.thread_many == 0;
 }
 
 # How far each goes in this small step. moved: as for _tawami_tile_step.
@@ -35016,7 +35106,7 @@ fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
             if (y.from > last) { break; }
             var gap: f64 = _tawami_more(x.low - y.high, y.low - x.high);
             if (gap <= wide) { gap = _tawami_more(gap, _tawami_more(x.near - y.far, y.near - x.far)); }
-            if (gap <= wide) {
+            if (gap <= wide && _tawami_tiles_lone(w, x.id, y.id) == 0) {
                 var p: *TawamiTilePair = _tawami_as_tile_pairs(_tawami_buf_add(list, 1, sizeof(TawamiTilePair)));
                 if (p == 0) {
                     note.bad = 1;
@@ -35030,7 +35120,10 @@ fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
                 }
                 p.room = _tawami_more(gap, y.from - x.to);
                 p.block = -1;
-                if (p.room <= g.far) { p.block = _tawami_block_of(w, p.a, p.b); }
+                if (p.room <= g.far) {
+                    if (p.room <= _tawami_tile_far(w, p.a, p.b, g.far)) { p.block = _tawami_block_of(w, p.a, p.b); }
+                    else { p.block = -2; }           # near, but not for these two
+                }
             }
             y = y + 1;
         }
@@ -35051,7 +35144,7 @@ fn _tawami_tile_judge(w: *TawamiWorld, g: *TawamiTiling, note: *TawamiNote): i64
     var near = 0;
     var kept = 0;
     for (var left = note.list.len; left > 0; left = left - 1) {
-        if (p.room <= g.far) {
+        if (p.room <= g.far && p.block > -2) {
             if (p.block >= 0) {
                 var t: *TawamiTile = _tawami_tile_at(w, p.block);
                 t.block = 1;                         # other tasks may say the same
@@ -35102,12 +35195,14 @@ fn _tawami_tile_near_quick(w: *TawamiWorld, g: *TawamiTiling, note: *TawamiNote,
         desk[6] = found.ptr + 8 * b.len;
         _tawami_tile_near_fours(g.rows + 8 * i, desk);
         var many = (desk[5] - found.ptr) / 8;
-        var p: *TawamiTilePair = _tawami_as_tile_pairs(_tawami_buf_add(list, many, sizeof(TawamiTilePair)));
-        if (p == 0) {
+        if (_tawami_buf_room(list, list.len + many, sizeof(TawamiTilePair)) == 0) {
             note.bad = 1;
             break;
         }
+        var p: *TawamiTilePair = _tawami_as_tile_pairs(list.ptr) + list.len;
         for (var n = 0; n < many; n = n + 1) {
+            if (_tawami_tiles_lone(w, ids[i], ids[i + load64(found.ptr + 8 * n)]) == 1) { continue; }
+            list.len = list.len + 1;
             p.a = ids[i];
             p.b = ids[i + load64(found.ptr + 8 * n)];
             if (p.a > p.b) {
@@ -35116,7 +35211,10 @@ fn _tawami_tile_near_quick(w: *TawamiWorld, g: *TawamiTiling, note: *TawamiNote,
             }
             p.room = load64(found.ptr + 8 * (b.len + n));
             p.block = -1;
-            if (p.room <= g.far) { p.block = _tawami_block_of(w, p.a, p.b); }
+            if (p.room <= g.far) {
+                if (p.room <= _tawami_tile_far(w, p.a, p.b, g.far)) { p.block = _tawami_block_of(w, p.a, p.b); }
+                else { p.block = -2; }               # near, but not for these two
+            }
             p = p + 1;
         }
     }
@@ -35223,6 +35321,7 @@ fn _tawami_tile_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, mo
     then.len = points;
     var tasks = _tawami_tasks(b.len, _TAWAMI_TILES);
     _tawami_do(w, &_tawami_tile_begin, row, tasks);
+    _tawami_do(w, &_tawami_tile_swell, 0, tasks);
     _tawami_do(w, &_tawami_tile_steps, moved, tasks);
     var g: TawamiTiling;
     g.far = far;
@@ -36108,8 +36207,22 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
     var words: *i64 = _tawami_words_desk(s, &other);
     var kins: *TawamiBuf = _tawami_kins(w);
     var mine: i64[3];
+    # For single points that are thicker than all else: they look further.
+    var usual: *TawamiSearch = s;
+    var wider: TawamiSearch;
+    var more: i64[_TAWAMI_DESK + 8];
     for (var i = from; i < to; i = i + 1) {
         if (of[i] < 0) { continue; }                 # it touches nothing
+        s = usual;
+        desk = _tawami_desk_at(&room);
+        var bulk: f64 = 0.0;
+        if (i < points) { bulk = _tawami_bulk_of(w, i); }
+        if (bulk > 0.0) {
+            wider = *usual;
+            wider.far = usual.far + bulk;
+            s = &wider;
+            desk = _tawami_near_desk(w, s, &more);
+        }
         var t: *TawamiTile = _tawami_tile_at(w, of[i]);
         if (t.near_many == 0) { continue; }
         var box: TawamiBox;
@@ -36150,7 +36263,7 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         var quiet = w.nappers > 0 && _tawami_nap_quiet(w, r.a) == 1;
         if (quiet == 1 && r.kind == _TAWAMI_THREADS) { quiet = _tawami_nap_quiet(w, r.b); }
         if (quiet == 1 && (s.lively == 0 || _tawami_boxes_meet(&box, _tawami_up_of(s)) == 0)) { continue; }
-        if (s.quick == 1) {
+        if (s.quick == 1 && bulk == 0.0) {
             var last = r.a;
             if (r.kind == _TAWAMI_THREADS) { last = r.b; }
             _tawami_ask_quick(w, s, t, r.kind == _TAWAMI_THREADS, r.a, last, after, found, words);
@@ -36318,10 +36431,12 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved):
     var patches = tawami_patches(w);
     var points = tawami_points(w);
     if (owns.len != patches || patches == 0) { if (_tawami_own(w) == 0) { return 0; } }
+    if (patches > 0 && _tawami_tile_up(w) == 0) { return 0; }
+    # Single points, as grains are, don't count here: they have larger boxes instead (_tawami_bulk_of).
     var keep: *TawamiFour = _tawami_row(_tawami_was(w), 0);
     var thickest: f64 = 0.5 * _tawami_thin();
-    for (var i = 0; i < points; i = i + 1) {
-        thickest = _tawami_more(thickest, keep.w);
+    for (var i = 0; i < points && patches > 0; i = i + 1) {
+        if (keep.w > thickest && _tawami_lone(w, i) == 0) { thickest = keep.w; }
         keep = keep + 1;
     }
     w.thickest = 2.0 * thickest;

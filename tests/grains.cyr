@@ -77,6 +77,43 @@ fn missed(w: *TawamiWorld): i64 {
     return bad;
 }
 
+# How many times a grain touches a thread or a face, and isn't among the pairs, by looking at all of them. seen: gets
+# how many touch.
+fn overlooked(w: *TawamiWorld, seen: *i64): i64 {
+    var b: *TawamiBuf = _tawami_patches(w);
+    var closes: *TawamiBuf = _tawami_closes(w);
+    var bad = 0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        if (tawami_grain_radius(w, i) == 0.0) { continue; }
+        for (var e = 0; e < b.len; e = e + 1) {
+            var r: TawamiClose;
+            memset(&r, 0, sizeof(TawamiClose));
+            r.first = i;
+            r.a = i;
+            if (_tawami_pair_with(w, &r, e) == 0) { continue; }
+            var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+            var q: *TawamiFour = _tawami_row(_tawami_place(w), r.b);
+            r.thick = _tawami_full_room(w, &r);
+            var c: *TawamiFour = _tawami_row(_tawami_place(w), r.c);
+            var d: *TawamiFour = _tawami_row(_tawami_place(w), r.d);
+            # No further from the first corner than the face is large.
+            var wide: f64 = r.thick + f64_abs(q.x - c.x) + f64_abs(q.y - c.y) + f64_abs(q.z - c.z);
+            wide = wide + f64_abs(q.x - d.x) + f64_abs(q.y - d.y) + f64_abs(q.z - d.z);
+            if (f64_abs(p.x - q.x) > wide || f64_abs(p.y - q.y) > wide || f64_abs(p.z - q.z) > wide) { continue; }
+            _tawami_look_at(&r, _tawami_place(w));
+            if (r.dist >= r.thick) { continue; }
+            seen[0] = seen[0] + 1;
+            var there = 0;
+            for (var j = 0; j < closes.len && there == 0; j = j + 1) {
+                var o: *TawamiClose = _tawami_close_at(w, j);
+                there = o.kind == 0 && o.a == i && o.second == e;
+            }
+            bad = bad + (there == 0);
+        }
+    }
+    return bad;
+}
+
 # The energy of motion of all points, in joules.
 fn motion(w: *TawamiWorld): f64 {
     var e: f64 = 0.0;

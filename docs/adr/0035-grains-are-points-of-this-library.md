@@ -26,11 +26,15 @@ the same for any number of threads, and so are the bits.
 
 **Only who strays looks around.** A search notes for each grain where it is and how fast. Whoever gets further from that way than 0.15 radii looks around again, alone, and what it finds goes into fours of its own. All search again when half of them have strayed, when too many have gone far from their cell, or when the search is too old.
 
+**Grains meet cloth and solids as every point does** ([ADR 0017](0017-cloth-on-cloth.md), [ADR 0030](0030-a-solid-touches-with-its-surface.md)), once `tawami_each_other` is on: each pushes the other, and nothing gets through. In what it lies on a grain may stay as deep as in another grain. The search takes a single thick point by a larger box ([ADR 0024](0024-tiles-say-who-is-near.md)).
+
 ## Consequences
 
 - **Positive** — A heap of sand comes to rest, to the last bit (1e-28 J), and sleeps then. It stands as steeply as was said within 5 %, for grains from 1 mm to 1 cm and 10 to 40 small steps in a frame. With grains of 5 cm it is 12 % flatter.
 - **Positive** — The walls of a bin carry what they carry in a real one: from some height on the floor gets no more, however much is on top.
 - **Positive** — Nothing had to be said twice: bodies, holding, sleep, threads and the last calculation work for grains as for other points.
+- **Positive** — A bag of cloth carries what is in it: its rim holds the weight of all, within 0.02 % once it has settled with 60 small steps.
+- **Negative** — A cloth that carries much heavier grains wants more small steps, or wide meshes ([note 024](../architecture/024-what-carries-much-wants-small-steps.md)).
 - **Negative** — Tens of thousands of grains at most on a processor. A beach isn't made of them.
 - **Negative** — Balls that don't turn don't roll down a slope, and a single one stays where a marble would run off.
 - **Negative** — A hard hit in a cluster of grains is felt once more in the next small step, as each contact remembers it. That can be a few hundredths of the energy of motion for one frame. It doesn't build up.

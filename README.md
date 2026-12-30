@@ -4,7 +4,7 @@
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
 > **Status: 0.4.0, dents and tears.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Sand is there on `main`; grains that meet cloth, and snow, come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Sand is there on `main`, on cloth and jelly as well; snow comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -129,7 +129,7 @@ var kind = tawami_sand(&w, &s);
 tawami_grain(&w, kind, x, y, z);                                # as often as you like
 ```
 
-Thousands of grains fall, pile up and come to rest ([guide](docs/guides/sand.md)). You say how steep a heap stands, and it does, within some 5 %. The walls of a bin carry most of what is in it, as Janssen measured in 1895 ([note 023](docs/architecture/023-what-makes-a-heap-stand.md)).
+Thousands of grains fall, pile up and come to rest ([guide](docs/guides/sand.md)). You say how steep a heap stands, and it does, within some 5 %. The walls of a bin carry most of what is in it, as Janssen measured in 1895 ([note 023](docs/architecture/023-what-makes-a-heap-stand.md)). It lies on cloth and jelly, too: a [hammock](docs/examples/hammock.cyr) of 26 g holds 340 g of gravel.
 
 ## Sleep
 

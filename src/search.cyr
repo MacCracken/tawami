@@ -695,8 +695,22 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
     var words: *i64 = _tawami_words_desk(s, &other);
     var kins: *TawamiBuf = _tawami_kins(w);
     var mine: i64[3];
+    # For single points that are thicker than all else: they look further.
+    var usual: *TawamiSearch = s;
+    var wider: TawamiSearch;
+    var more: i64[_TAWAMI_DESK + 8];
     for (var i = from; i < to; i = i + 1) {
         if (of[i] < 0) { continue; }                 # it touches nothing
+        s = usual;
+        desk = _tawami_desk_at(&room);
+        var bulk: f64 = 0.0;
+        if (i < points) { bulk = _tawami_bulk_of(w, i); }
+        if (bulk > 0.0) {
+            wider = *usual;
+            wider.far = usual.far + bulk;
+            s = &wider;
+            desk = _tawami_near_desk(w, s, &more);
+        }
         var t: *TawamiTile = _tawami_tile_at(w, of[i]);
         if (t.near_many == 0) { continue; }
         var box: TawamiBox;
@@ -737,7 +751,7 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         var quiet = w.nappers > 0 && _tawami_nap_quiet(w, r.a) == 1;
         if (quiet == 1 && r.kind == _TAWAMI_THREADS) { quiet = _tawami_nap_quiet(w, r.b); }
         if (quiet == 1 && (s.lively == 0 || _tawami_boxes_meet(&box, _tawami_up_of(s)) == 0)) { continue; }
-        if (s.quick == 1) {
+        if (s.quick == 1 && bulk == 0.0) {
             var last = r.a;
             if (r.kind == _TAWAMI_THREADS) { last = r.b; }
             _tawami_ask_quick(w, s, t, r.kind == _TAWAMI_THREADS, r.a, last, after, found, words);
@@ -905,10 +919,12 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved):
     var patches = tawami_patches(w);
     var points = tawami_points(w);
     if (owns.len != patches || patches == 0) { if (_tawami_own(w) == 0) { return 0; } }
+    if (patches > 0 && _tawami_tile_up(w) == 0) { return 0; }
+    # Single points, as grains are, don't count here: they have larger boxes instead (_tawami_bulk_of).
     var keep: *TawamiFour = _tawami_row(_tawami_was(w), 0);
     var thickest: f64 = 0.5 * _tawami_thin();
-    for (var i = 0; i < points; i = i + 1) {
-        thickest = _tawami_more(thickest, keep.w);
+    for (var i = 0; i < points && patches > 0; i = i + 1) {
+        if (keep.w > thickest && _tawami_lone(w, i) == 0) { thickest = keep.w; }
         keep = keep + 1;
     }
     w.thickest = 2.0 * thickest;
