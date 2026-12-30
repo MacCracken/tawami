@@ -4,6 +4,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Sand** (`tawami_sand`, `TawamiSand`, `tawami_grain`, `tawami_grains`, `tawami_grain_radius`): thousands of grains that fall, pile up, slide and come to rest ([ADR 0035](docs/adr/0035-grains-are-points-of-this-library.md), [guide](docs/guides/sand.md)). Whoever makes it says how steep a heap of it stands, and it does, within some 5 %. A grain is a point like any other: it is thrown, held, moved, sleeps, and touches every body. So sand and snow are this library's now, and not pravash's.
+- An example, [three heaps](docs/examples/sand.cyr) of different sands.
+- `tests/sand.fcyr`, the sixteenth fuzzer: 60 random worlds of sand. Nobody is overlooked, nothing gains energy by itself, and threads and kernels change nothing.
+
+### Fixed
+- **A world with bodies could crash, very rarely.** With eight bytes too few of memory behind the last contact, a kernel read past it. That is a crash when the block of memory ends exactly there and at the end of a page, which takes an unlucky number of points. Since 0.2.0 for points, and since 0.3.0 for solids.
+- **Two solids on several threads could lose a bit.** The kernel for corners of solids wrote the word behind a contact back as it had been. When that belonged to the next solid, and another thread had changed it in just that moment, its change was lost. Nobody has seen it happen. Since 0.3.0.
+- A rider whose place is exactly 0 had it as -0 without kernels, and as 0 with them.
+- One suite wrote a number behind its list, and another asked for more riders than there are. Both went well by luck.
+
+### Changed
+- A point that is added and hangs on nobody no longer wakes those who sleep. Whatever is joined to something, and everything that changes the world, does as before.
+
+### Performance
+- Points that lie on a body are held four at a time. A heap of 8,000 grains spends 10 % of its time on the floor, where it was 22.
+
 ## [0.4.0] - 2026-12-30
 
 Dents and tears. Metal, paper, clay and wax stay bent when it was too much for them. Cloth tears along its threads, and solids break into pieces that touch, slide and come to rest. All of it goes by the numbers of a data sheet: yield strength, tensile strength, and what tearing takes.

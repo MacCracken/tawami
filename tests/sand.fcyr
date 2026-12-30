@@ -1,0 +1,185 @@
+# sand.fcyr — random worlds of sand, some with cloths and ropes beside it: grains of all sizes that fall, are thrown,
+# held, moved and let go. All that touch are among the contacts, nothing gains energy by itself, who sleeps doesn't
+# move by a bit, and threads and kernels make no difference.
+
+include "src/lib.cyr"
+include "tests/random.cyr"
+include "tests/grains.cyr"
+
+# How large the grains of a world are, about.
+var SIZE = 0;
+
+# The same as a number.
+fn size_of(): f64 {
+    var x: f64 = 0.0;
+    store64(&x, SIZE);
+    return x;
+}
+
+# A floor, sometimes a table or a ball on it or walls around it, and one or two sands.
+fn desert(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 5 + below(25));
+    if (below(3) == 0) { tawami_drag(w, 2.0 * f64_abs(part())); }
+    var r: f64 = 0.0005 * f64_from(1 << below(6));
+    SIZE = load64(&r);
+    var a: f64[3];
+    var b: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = 0.2 * part();
+    }
+    b[1] = 1.0;
+    tawami_floor(w, &a, &b, 0.8 * f64_abs(part()));
+    a[1] = 4.0 * r;
+    if (below(3) == 0) { tawami_ball(w, &a, 3.0 * r, 0.5); }
+    b[0] = 0.0;
+    b[1] = a[1] + 2.0 * r;
+    b[2] = 0.0;
+    if (below(3) == 0) { tawami_disc(w, &a, &b, 5.0 * r, 0.5); }
+    for (var i = 1 + below(2); i > 0; i = i - 1) {
+        var s: TawamiSand;
+        s.radius = r * f64_from(1 + below(3));
+        s.uneven = 0.5 * f64_abs(part());
+        s.density = 500.0 + 4000.0 * f64_abs(part());
+        s.slope = 1.6 * f64_abs(part());
+        tawami_sand(w, &s);
+    }
+    if (below(3) == 0) { tawami_each_other(w, 0.5); }
+    if (below(2) == 0) { tawami_sleep(w, 0.1 * r * f64_from(1 + below(9))); }
+    return tawami_error(w);
+}
+
+# Something happens to the world, or nothing. 1 when that can give it energy.
+fn happen(w: *TawamiWorld): i64 {
+    var r: f64 = size_of();
+    var g: *TawamiGrains = _tawami_grains(w);
+    var kinds: *TawamiBuf = _tawami_g_sorts(g);
+    var fast: f64 = f64_sqrt(r) * 10.0;
+    var k = below(60);
+    if (k < 12 && tawami_points(w) < 220) {          # some more grains, on a grid above the others
+        var high: f64 = 14.0 * r + 8.0 * r * f64_from(below(6));
+        for (var i = below(18); i > 0; i = i - 1) {
+            var x: f64 = 7.0 * r * f64_from(i % 3 - 1) + 0.4 * r * part();
+            var z: f64 = 7.0 * r * f64_from(i / 3 % 3 - 1) + 0.4 * r * part();
+            var id = tawami_grain(w, below(kinds.len), x, high + 7.0 * r * f64_from(i / 9), z);
+            tawami_push(w, id, fast * part(), -fast * f64_abs(part()), fast * part());
+        }
+        return 1;
+    }
+    if (tawami_points(w) == 0) { return 0; }
+    var i = below(tawami_points(w));
+    if (k == 20) { tawami_push(w, i, 5.0 * fast * part(), 5.0 * fast * part(), 5.0 * fast * part()); }
+    if (k == 21) { tawami_hold(w, i); }
+    if (k == 22) { tawami_let_go(w, i); }
+    if (k == 23) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        tawami_move(w, i, p[0] + r * part(), p[1] + r * f64_abs(part()), p[2] + r * part());
+    }
+    if (k == 24) { tawami_gravity(w, 3.0 * part(), -9.81, 3.0 * part()); }
+    if (k == 25) { tawami_rate(w, 60, 5 + below(25)); }
+    if (k == 26) { tawami_settle(w, 0.05); }
+    if (k == 27 && f64_is_finite(tawami_unrest(w)) == 0) { broken("unrest is no number", k); }
+    if (k == 28) {                                   # something that isn't sand
+        var a: f64[3];
+        var b: f64[3];
+        a[0] = 6.0 * r * part();
+        a[1] = 40.0 * r + 40.0 * r * f64_abs(part());
+        a[2] = 6.0 * r * part();
+        b[0] = a[0] + 20.0 * r;
+        b[1] = a[1];
+        b[2] = a[2];
+        var first = tawami_rope(w, &a, &b, 5, 1000.0 * r * r * r, 1000.0);
+        tawami_thick(w, first, 6, 0.3 * r);
+    }
+    return k >= 20 && k < 30;
+}
+
+# Looks whether all is in order after a frame. were: for each point whether it slept before, and the bits of where it
+# was then.
+fn in_order(w: *TawamiWorld, were: *i64, had, turn) {
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var bits: *i64 = _tawami_i64s(p);
+        for (var k = 0; k < 3; k = k + 1) {
+            if (f64_is_finite(p[k]) == 0) { broken("a place is no number", turn); }
+            if (i < had && were[4 * i] == 1 && tawami_asleep(w, i) == 1 && bits[k] != were[4 * i + 1 + k]) {
+                broken("a sleeper has moved", turn);
+            }
+        }
+    }
+    if (_tawami_grains(w).many > 0 && missed(w) > 0) { broken("somebody was overlooked", turn); }
+    return 0;
+}
+
+# `worlds` random worlds, each for nearly three seconds and twice, the second time with kernels and by several threads.
+fn deserts(worlds, some: *i64) {
+    for (var turn = 0; turn < worlds; turn = turn + 1) {
+        var from = seed;
+        var sum = 0;
+        for (var again = 0; again < 2; again = again + 1) {
+            seed = from;
+            var w: TawamiWorld;
+            if (desert(&w) != TAWAMI_ERR_NONE) { broken("a desert was refused", turn); }
+            if (again == 1) { tawami_threads(&w, 2 + turn % 7); } else { w.fours = 0; }
+            var were: *i64 = _tawami_i64s(fl_alloc(32 * 400));
+            for (var i = 0; i < 160; i = i + 1) {
+                var stirred = 0;
+                if (i < 60 || turn % 2 == 0) { stirred = happen(&w); }           # then it is quiet for a while
+                var had = tawami_points(&w);
+                for (var k = 0; k < had && again == 0; k = k + 1) {
+                    were[4 * k] = tawami_asleep(&w, k);
+                    memcpy(were + 4 * k + 1, _tawami_row(_tawami_place(&w), k), 24);
+                }
+                some[0] = some[0] + (w.nappers > 0);
+                var before: f64 = tawami_energy(&w);
+                var fast: f64 = motion(&w);
+                var weigh: f64 = 0.0;
+                for (var k = 0; k < had; k = k + 1) {
+                    var v: *TawamiFour = _tawami_row(_tawami_speed(&w), k);
+                    weigh = weigh + v.w * 12.0;
+                }
+                if (tawami_frame(&w) != TAWAMI_ERR_NONE) { broken("a world was lost", turn); }
+                if (again == 0) { in_order(&w, were, had, turn); }
+                # Who is too deep in others is lifted, by 0.1 m/s at most. And a hard hit is felt once more in the next
+                # small step, where several touch each other: that can be a few hundredths of what moves.
+                var more: f64 = tawami_energy(&w) - before;
+                var most: f64 = weigh * 0.1 / 60.0 + 0.15 * fast + 0.000001 * f64_abs(before);
+                if (more > most && stirred == 0 && tawami_springs(&w) == 0) {
+                    broken("energy from nowhere", turn);
+                }
+                some[1] = some[1] + 1;
+            }
+            some[2] = some[2] + (tawami_points(&w) > 100);
+            var bits = 0;
+            for (var i = 0; i < 4 * tawami_points(&w); i = i + 1) {
+                var place: *TawamiBuf = _tawami_place(&w);
+                bits = (bits * 31) ^ load64(place.ptr + 8 * i);
+            }
+            if (again == 1 && bits != sum) { broken("threads or kernels make a difference", turn); }
+            sum = bits;
+            fl_free(were);
+            tawami_drop(&w);
+        }
+    }
+    return 0;
+}
+
+# All of it.
+fn main(): i64 {
+    alloc_init();
+    var some: i64[3];
+    for (var i = 0; i < 3; i = i + 1) { some[i] = 0; }
+    deserts(60, &some);
+    print("fuzz: 60 random worlds of sand, nearly three seconds each; frames, and of these with sleepers: ", 95);
+    fmt_int(some[1]);
+    print(", ", 2);
+    fmt_int(some[0]);
+    println("");
+    if (some[0] == 0 || some[2] == 0) { broken("nobody slept, or no world got large", 0); }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

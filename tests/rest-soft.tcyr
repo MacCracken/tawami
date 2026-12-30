@@ -1,5 +1,5 @@
 # rest-soft.tcyr — the last calculation (src/still.cyr) for a cloth that lies on a solid: tawami_rest leaves the solid
-# where settling has put it, and brings the cloth on it to rest.
+# where settling has put it, and brings the cloth on it to rest. So it does with sand.
 
 include "src/lib.cyr"
 include "src/order.cyr"
@@ -11,6 +11,7 @@ include "tests/tell.cyr"
 include "tests/random.cyr"
 include "tests/shapes.cyr"
 include "tests/soft.cyr"
+include "tests/grains.cyr"
 
 # A stiff cloth on a lump, or on a block, that lies on a floor.
 fn test_rest() {
@@ -90,10 +91,48 @@ fn test_rest() {
     return 0;
 }
 
+# A rope hangs above a small heap of sand. The rope comes to rest, and no grain moves by a bit.
+fn test_beside_sand() {
+    test_group("a rope over sand, brought to rest");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    ground(&w, 0.0);
+    var a: f64[3];
+    var b: f64[3];
+    a[0] = -0.1;
+    a[1] = 0.3;
+    a[2] = 0.0;
+    b[0] = 0.08;
+    b[1] = 0.3;
+    b[2] = 0.0;
+    var first = tawami_rope(&w, &a, &b, 12, 0.02, 1000.0);
+    tawami_hold(&w, first);
+    tawami_hold(&w, first + 12);
+    pour(&w, sand(&w, 0.005, 0.6), 60, 0.005, 1);
+    tawami_settle(&w, 2.0);
+    var many = tawami_points(&w);
+    var before: *i64 = _tawami_i64s(fl_alloc(32 * many));
+    memcpy(before, _tawami_row(_tawami_place(&w), 0), 32 * many);
+    var left: f64 = tawami_rest(&w);
+    told("force that is left, N", left);
+    assert(left >= 0.0 && left < 0.000000001, "all is at rest");
+    var here: *i64 = _tawami_i64s(_tawami_row(_tawami_place(&w), 0));
+    var moved = 0;
+    for (var i = 4 * (first + 13); i < 4 * many; i = i + 1) { moved = moved + (here[i] != before[i]); }
+    assert_eq(moved, 0, "no grain has moved");
+    assert_eq(tawami_grains(&w), 60, "and all are there");
+    for (var i = 0; i < 10; i = i + 1) { tawami_frame(&w); }
+    assert(motion(&w) < 0.000000000001, "when time goes on they stay there");
+    fl_free(before);
+    tawami_drop(&w);
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
     test_rest();
+    test_beside_sand();
     return verdict();
 }
 

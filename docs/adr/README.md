@@ -29,7 +29,7 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0006](0006-strips-for-threads.md) | Strips and seams for threads | D8 |
 | [0007](0007-two-bundles.md) | Two bundles: the solver, and the way to models | D9 |
 | [0008](0008-the-stool-first.md) | A cloth on katachi's stool is the first use | D3 |
-| [0009](0009-grains-stay-in-pravash.md) | Sand and snow stay in pravash | D10 |
+| [0009](0009-grains-stay-in-pravash.md) | Sand and snow stay in pravash (superseded by 0035) | D10 |
 | [0010](0010-the-resting-place.md) | A last calculation finds the resting place | D12 |
 | [0011](0011-springs-learn.md) | While a world settles, its springs learn what they have to hold | — |
 | [0012](0012-bending-is-a-distance.md) | Bending is a distance | — |
@@ -55,3 +55,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0032](0032-a-cube-takes-on-a-form.md) | A cube that can't take more takes on another form | — |
 | [0033](0033-a-tear-goes-by-energy.md) | A tear goes by energy, and runs between the meshes | — |
 | [0034](0034-a-solid-tears-between-its-cubes.md) | A solid tears between its cubes, and its surface is cut open with it | — |
+| [0035](0035-grains-are-points-of-this-library.md) | Grains are points of this library | D10 |

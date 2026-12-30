@@ -1,0 +1,228 @@
+# sand.tcyr — many grains: what the floor of a bin carries, that nobody is overlooked, that a heap sleeps and wakes as
+# one, and that threads and kernels change no bit.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/grains.cyr"
+
+# A plane through (x, y, z) that faces (a, b, c).
+fn plane(w: *TawamiWorld, x: f64, z: f64, a: f64, b: f64, c: f64, rub: f64): i64 {
+    var p: f64[3];
+    var n: f64[3];
+    p[0] = x;
+    p[1] = 0.0;
+    p[2] = z;
+    n[0] = a;
+    n[1] = b;
+    n[2] = c;
+    return tawami_floor(w, &p, &n, rub);
+}
+
+# What the floor of a bin carries, in newtons, and into `weight` what the sand in it weighs: nine grains in each of
+# `layers` layers, between walls that rub that much.
+fn floor_carries(layers, rub: f64, weight: *f64): f64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 10);
+    var half: f64 = 0.02;
+    plane(&w, 0.0, 0.0, 0.0, 1.0, 0.0, 0.5);
+    plane(&w, -half, 0.0, 1.0, 0.0, 0.0, rub);
+    plane(&w, half, 0.0, -1.0, 0.0, 0.0, rub);
+    plane(&w, 0.0, -half, 0.0, 0.0, 1.0, rub);
+    plane(&w, 0.0, half, 0.0, 0.0, -1.0, rub);
+    var kind = sand(&w, 0.005, 0.6);
+    for (var l = 0; l < layers; l = l + 1) {
+        var y: f64 = top_of(&w, 1.0) + 0.025;
+        for (var i = 0; i < 9; i = i + 1) {
+            var x: f64 = 0.0115 * f64_from(i % 3 - 1) + 0.0005 * part();
+            var z: f64 = 0.0115 * f64_from(i / 3 - 1) + 0.0005 * part();
+            tawami_push(&w, tawami_grain(&w, kind, x, y, z), 0.0, -0.3, 0.0);
+        }
+        for (var f = 0; f < 5; f = f + 1) { tawami_frame(&w); }
+    }
+    for (var f = 0; f < 60; f = f + 1) { tawami_frame(&w); }
+    var on: f64 = 0.0;
+    var sum: f64 = 0.0;
+    var t: *TawamiTouch = _tawami_touches_of(&w, 0);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var r: f64 = tawami_grain_radius(&w, i);
+        sum = sum + 4.0 / 3.0 * 3.141592653589793 * r * r * r * 2650.0 * 9.81;
+        on = on + t.force_y;
+        t = t + 1;
+    }
+    weight[0] = sum;
+    tawami_drop(&w);
+    return on;
+}
+
+# Janssen's bin: with walls that rub the floor carries no more from some height on, however much is on top of it. With
+# walls that don't it carries everything.
+fn test_bin() {
+    test_group("a bin");
+    var weight: f64[4];
+    var on: f64[4];
+    on[0] = floor_carries(15, 0.5, &weight);
+    var second: f64 = 0.0;
+    on[1] = floor_carries(30, 0.5, &second);
+    var smooth: f64 = 0.0;
+    on[2] = floor_carries(15, 0.0, &smooth);
+    told("sand, N", weight[0]);
+    told("  of it on the floor", on[0]);
+    told("twice as much, N", second);
+    told("  of it on the floor", on[1]);
+    told("between smooth walls, N", smooth);
+    told("  of it on the floor", on[2]);
+    assert(on[0] < 0.7 * weight[0] && on[1] < 0.35 * second, "walls that rub carry most of it");
+    assert(f64_abs(on[1] / on[0] - 1.0) < 0.25, "twice as much sand is no more for the floor");
+    assert(f64_abs(on[2] / smooth - 1.0) < 0.01, "and without rubbing it is on the floor");
+    return 0;
+}
+
+# Grains fall onto others at all speeds, and in each small step all pairs are looked at: those that touch are among the
+# contacts, and nobody twice.
+fn test_nobody_missed() {
+    test_group("nobody is overlooked");
+    var bad = 0;
+    var steps = 0;
+    var searches = 0;
+    var strays = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 1000, 1);                    # a frame is a small step
+        ground(&w, 0.0);
+        var kind = sand(&w, 0.005, 0.6);
+        for (var t = 0; t < 300; t = t + 1) {
+            if (t % 25 == 0) {
+                for (var i = 0; i < 9; i = i + 1) {
+                    var x: f64 = 0.015 * f64_from(i % 3 - 1) + 0.001 * part();
+                    var z: f64 = 0.015 * f64_from(i / 3 - 1) + 0.001 * part();
+                    var id = tawami_grain(&w, kind, x, 0.03 + 0.06 * f64_from(t % 50 / 25), z);
+                    var fast: f64 = 0.5 * f64_from(1 << k);
+                    tawami_push(&w, id, fast * 0.3 * part(), -fast, fast * 0.3 * part());
+                }
+            }
+            tawami_frame(&w);
+            if (t % 3 == 0) {
+                bad = bad + missed(&w);
+                steps = steps + 1;
+            }
+        }
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+        var g: *TawamiGrains = _tawami_grains(&w);
+        searches = searches + g.searches;
+        strays = strays + g.strays;
+        tawami_drop(&w);
+    }
+    told("small steps looked at", f64_from(steps));
+    told("searches of all, in 1200", f64_from(searches));
+    told("grains that looked around alone", f64_from(strays));
+    assert_eq(bad, 0, "all that touch are known, once");
+    assert(searches < 300 && strays > 500, "without everybody looking around all the time");
+    return 0;
+}
+
+# A block of grains falls down and comes to rest; then another falls on it. Returns how many frames it took until all
+# slept, into places where they were. threads, fours: how it is worked out.
+fn block_falls(w: *TawamiWorld, threads, fours): i64 {
+    tawami_init(w);
+    w.fours = w.fours & fours;
+    tawami_threads(w, threads);
+    tawami_rate(w, 60, 10);
+    tawami_sleep(w, 0.001);
+    ground(w, 0.0);
+    var kind = sand(w, 0.005, 0.6);
+    seed = 88172645463325252;
+    for (var i = 0; i < 343; i = i + 1) {
+        var x: f64 = 0.0115 * (f64_from(i % 7 - 3) + 0.1 * part());
+        var z: f64 = 0.0115 * (f64_from(i / 7 % 7 - 3) + 0.1 * part());
+        tawami_grain(w, kind, x, 0.006 + 0.0115 * f64_from(i / 49), z);
+    }
+    var t = 0;
+    while (t < 300 && w.lively != 0 || t == 0) {
+        tawami_frame(w);
+        t = t + 1;
+    }
+    return t;
+}
+
+# A heap falls asleep, and a grain that falls on it wakes it, but not one that lies alone. When it sleeps nothing is
+# worked out, and nothing has moved when it wakes.
+fn test_sleep() {
+    test_group("a heap sleeps");
+    var w: TawamiWorld;
+    var frames = block_falls(&w, 1, 1);
+    told("frames until all sleep", f64_from(frames));
+    assert(frames > 60 && frames < 200, "it falls asleep a second after it has come to rest");
+    var alone = tawami_grain(&w, 0, 0.5, 0.006, 0.5);
+    var t = 0;
+    while (t < 200 && w.lively > 0 || t == 0) {
+        tawami_frame(&w);
+        t = t + 1;
+    }
+    assert_eq(w.nappers, 344, "one that lies alone falls asleep as well, and wakes nobody");
+    var before: f64 = tawami_energy(&w);
+    var g: *TawamiGrains = _tawami_grains(&w);
+    var since = g.since;
+    for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+    assert(g.since == since && tawami_energy(&w) == before, "nobody works on it then");
+    var top: f64 = top_of(&w, 0.02);
+    var falls = tawami_grain(&w, 0, 0.0, top + 0.05, 0.0);
+    t = 0;
+    while (t < 60 && w.nappers == 344) {
+        tawami_frame(&w);
+        t = t + 1;
+    }
+    told("frames until it wakes", f64_from(t));
+    told("  and how many do, with those that touch each other", f64_from(344 - w.nappers));
+    assert(w.nappers < 150, "nearly all of it at once");
+    var falling: f64 = f64_sqrt(2.0 * 0.04 / 9.81);
+    assert(f64_abs(f64_from(t) / 60.0 - falling) < 0.02, "it wakes when the other one has fallen that far");
+    assert(tawami_asleep(&w, alone) == 1 && tawami_asleep(&w, falls) == 0, "the lone one doesn't");
+    t = 0;
+    while (t < 300 && w.lively > 0) {
+        tawami_frame(&w);
+        t = t + 1;
+    }
+    assert_eq(w.nappers, 345, "and then all sleep again");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# With one thread or eight, with kernels or without: the same bits.
+fn test_same_bits() {
+    test_group("the same bits");
+    var one: TawamiWorld;
+    var frames = block_falls(&one, 1, 0);
+    var same = 0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var other: TawamiWorld;
+        var took = block_falls(&other, 1 + 7 * (k > 0), k != 1);
+        var differ = took != frames || tawami_points(&one) != tawami_points(&other);
+        for (var i = 0; i < 4 * tawami_points(&one) && differ == 0; i = i + 1) {
+            var a: *TawamiBuf = _tawami_place(&one);
+            var b: *TawamiBuf = _tawami_place(&other);
+            differ = load64(a.ptr + 8 * i) != load64(b.ptr + 8 * i);
+        }
+        same = same + (differ == 0);
+        tawami_drop(&other);
+    }
+    tawami_drop(&one);
+    assert_eq(same, 3, "threads and kernels change nothing");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    test_bin();
+    test_nobody_missed();
+    test_sleep();
+    test_same_bits();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

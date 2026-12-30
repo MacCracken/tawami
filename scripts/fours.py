@@ -125,6 +125,11 @@ class Kernel:
         one = self.node('vmaxsd x{0}, x{1}, x{2}', [two, self.node('vunpckhpd x{0}, x{1}, x{1}', [two], True)], True)
         return self.node('vbroadcastsd {0}, x{1}', [one], True)
 
+    def store_three(self, base, at, v):
+        """The first three of the four, and nothing behind them: that may be somebody else's, on another thread."""
+        self.node(f'vmovupd [{base}+{at}], x{{1}}', [v])
+        self.node(f'vmovlpd [{base}+{at + 16}], x{{1}}', [self.node('vextractf128 x{0}, {1}, 1', [v], True)])
+
     def with_last(self, a, b): return self.node('vblendpd {0}, {1}, {2}, 8', [a, b], True)
     def broadcast(self, at): return self.node(f'vbroadcastsd {{0}}, {at}', out=True)
     def negative(self, a): return self.op('vxorpd', a, self.sign)
@@ -1514,6 +1519,62 @@ points feel, the contacts, of 48 bytes each, which are gone through with it, and
     return k.finish()
 
 
+def touch():
+    names = ('zero', 'sign', 'hh', 'rub', 'one', 'creep', 'keep')
+    k = Rows('_tawami_touch_fours', """
+_tawami_touch for one body and four points at a time, as long as one of them touches it or knows of it: else
+_tawami_touch_free_fours has less to do. desk: 0, -0, a point's mass to newtons, how the body rubs, 1, how far a point comes out
+of a body in a small step, and all bits set, or none for the first body; then `to`, the rows of `was`, of the speeds and of what the points feel,
+the contacts, of 48 bytes each, which are gone through with it, and the row `load`.""",
+             names, ('was', 'speeds', 'felt'), more=('touches', 'loads'))
+    k.raw(f'mov rcx, {k.word("touches")}')
+    f = k.turn(*[k.load(f'[rcx+{48 * i}]') for i in range(4)], want=3)
+    rows = [k.row(i) for i in range(4)]
+    p, q = k.turn(*rows), k.turn(*[k.row(i, 'was') for i in range(4)])
+    n, mass = k.turn(*[k.row(i, 'felt') for i in range(4)]), k.turn(*[k.row(i, 'speeds') for i in range(4)])[3]
+    gap = n[3] - q[3]
+    least = k.negative(k.more(gap, k.zero))
+    way = [p[i] - q[i] for i in range(3)]
+    into, held = k.dot(way, n), k.dot(f, n)
+    stiff = mass * k.hh
+    push = held + stiff * (least - into)
+    moves = (p[3] > k.zero) & (mass > k.zero)
+    does, sunk = moves & (push > k.zero), moves & (gap < k.zero)
+    knows = k.differs(f[0], k.zero) | k.differs(f[1], k.zero) | k.differs(f[2], k.zero)
+    # The same question as in touch_free, so that one of the two goes on.
+    k.node('vmovmskpd eax, {1}', [knows | ((p[3] > k.zero) & ((gap < k.zero) | (push > k.zero)))])
+    k.raw('test eax, eax')
+    k.raw('jz 9f')
+    # _tawami_meet
+    side = [(f[i] - held * n[i]) - stiff * (way[i] - into * n[i]) for i in range(3)]
+    most = k.rub * push
+    pull = k.dot(side, side)
+    part = k.pick(pull > most * most, most / k.sqrt(pull), k.one)
+    new = [(side[i] * part + push * n[i]) & does for i in range(3)]
+    free = p[3] > k.zero
+    p = [k.pick(moves, p[i] + (new[i] - f[i]) / stiff, k.pick(free, p[i] + k.zero, p[i])) for i in range(3)] + [p[3]]
+    new = [k.pick(moves, new[i], f[i]) for i in range(3)]
+    for i, row in enumerate(k.turn(*new, new[2])): k.store_three('rcx', 48 * i + 24, row)
+    # out of the body
+    depth = k.negative(gap)
+    out = k.pick(k.creep > depth, depth, k.creep)
+    p = [k.pick(sunk, p[i] + out * n[i], p[i]) for i in range(3)] + [p[3]]
+    q = [k.pick(sunk, q[i] + out * n[i], q[i]) for i in range(3)] + [q[3]]
+    for i, row in enumerate(k.turn(*p)): k.store(k.place(i), row)
+    for i, row in enumerate(k.turn(*q)): k.store(k.place(i, 'was'), row)
+    # who is pressed by one of the bodies
+    k.raw(f'mov rax, {k.word("loads")}')
+    low = [k.gather([f'QWORD PTR [rsi+rax+{32 * i + 24}]' for i in range(4)])]
+    load = k.pick(does, k.one, low[0] & k.keep)
+    k.node('vmovlpd [rsi+rax+24], x{1}', [load])
+    k.node('vmovhpd [rsi+rax+56], x{1}', [load])
+    high = k.node('vextractf128 x{0}, {1}, 1', [load], True)
+    k.node('vmovlpd [rsi+rax+88], x{1}', [high])
+    k.node('vmovhpd [rsi+rax+120], x{1}', [high])
+    k.raw(f'add QWORD PTR {k.word("touches")}, 192')
+    return k.finish()
+
+
 def touch_learn():
     k = Rows('_tawami_touch_learn_fours', """
 What contacts of points with a body learn at the end of _tawami_touch, for records of 48 bytes. desk: 0, and the part that they learn;
@@ -2401,7 +2462,7 @@ has moved at most; then `to`.""", ('from', 'places', 'was', 'desk'), ('zero', 's
     side = side * k.pick(pull > most * most, most / k.sqrt(pull), k.one)
     new = (side + push * n) & presses
     way = (new - f) / stiff
-    k.store('[r9+24]', k.with_last(new, old))
+    k.store_three('r9', 24, new)
     k.store(k.moved.at, k.more(k.load(k.moved.at), sum3(k.without(way, k.sign))))
     much = k.one / w
     for j in range(8):
@@ -2473,6 +2534,137 @@ _tawami_dents_flow_ones has to look at. desk: as that of _tawami_cube_hold_fours
     return k.finish()
 
 
+# ── sand (src/grain.cyr) ──
+
+def grains_rub():
+    names = ('hh', 'zero', 'one', 'sunk')
+    k = Kernel('_tawami_grains_rub_fours', ('rsi', 'rdi', 'rcx', 'rdx'), names, ('to', 'deep'))
+    k.names = ('from', 'places', 'were', 'desk')
+    k.about = """
+_tawami_grain_rub_one for four contacts at a time, which lie together from `from` to `to`. desk: h², 0, 1, and below which
+part of how far apart two are when they touch they are too deep in each other. The fours with such a pair are listed
+from where `deep` says, which then says where that ended."""
+    hh, zero, one, sunk = [k.number(n) for n in names]
+    k.raw(f'cmp rsi, {k.word("to")}')
+    k.raw('jae 9f')
+    def rows(base, at, want):
+        out = []
+        for i in range(4):
+            k.raw(f'mov rax, [rsi+{at + 8 * i}]')
+            out.append(k.load(f'[{base}+rax]'))
+        return k.turn(*out, want=want)
+    def put(at, v):
+        for i, row in enumerate(k.turn(*v)):
+            k.raw(f'mov rax, [rsi+{at + 8 * i}]')
+            k.store(f'[rdi+rax]', row)
+    field = lambda i: Value(k, f'[rsi+{32 * i}]')
+    a, b = rows('rcx', 0, 3), rows('rcx', 32, 3)
+    n = [a[i] - b[i] for i in range(3)]
+    far = k.sqrt(k.dot(n, n))
+    each = one / far
+    n = [x * each for x in n]
+    p, q = rows('rdi', 0, 4), rows('rdi', 32, 4)
+    way = [(p[i] - a[i]) - (q[i] - b[i]) for i in range(3)]
+    light = p[3] + q[3]
+    near, rub = field(2), field(3)
+    gap = far - near
+    stiff = one / (hh * light)
+    f = [k.load(f'[rsi+{128 + 32 * i}]') for i in range(3)]
+    into, held = k.dot(way, n), k.dot(f, n)
+    push = held - stiff * (into + k.more(gap, zero))
+    side = [(f[i] - held * n[i]) - stiff * (way[i] - into * n[i]) for i in range(3)]
+    most = rub * push
+    long = k.dot(side, side)
+    part = k.pick(long > most * most, most / k.sqrt(long), one)
+    fine = (light > zero) & (far > zero)
+    does = push > zero
+    g = [k.pick(fine, (side[i] * part + push * n[i]) & does, f[i]) for i in range(3)]
+    for i in range(3): k.store(f'[rsi+{128 + 32 * i}]', g[i])
+    d = [hh * (g[i] - f[i]) for i in range(3)]
+    put(0, [p[i] + p[3] * d[i] for i in range(3)] + [p[3]])
+    put(32, [q[i] - q[3] * d[i] for i in range(3)] + [q[3]])
+    k.node('vmovmskpd eax, {1}', [(gap < sunk * near) & fine])
+    k.raw('test eax, eax')
+    k.raw('jz 8f')
+    k.raw(f'mov rax, {k.word("deep")}')
+    k.raw('mov [rax], rsi')
+    k.raw('add rax, 8')
+    k.raw(f'mov {k.word("deep")}, rax')
+    k.raw('8:')
+    k.raw('add rsi, 224')
+    k.raw('jmp 1b')
+    return k
+
+
+def grains_meet():
+    names = ('zero', 'tiny', 'early', 'time', 'slack')
+    k = Kernel('_tawami_grains_meet_fours', ('rsi', 'rdi', 'rcx', 'rdx'), names, ('to', 'found'))
+    k.names = ('from', 'ways', 'one', 'desk')
+    k.about = """
+_tawami_grain_meets for four grains at a time, whose places are the rows from `from` to `to`; their speeds are `ways`
+bytes further on. one: the row of the other's place. Of those it may meet it notes where their rows are, one after the
+other from where `found` says on the desk, which then says where that ended. desk: 0, a speed too small to matter,
+squared, from when, until when, and the slack."""
+    zero, tiny, early, time, slack = [k.number(n) for n in names]
+    k.raw(f'cmp rsi, {k.word("to")}')
+    k.raw('jae 9f')
+    q = k.turn(*[k.load(f'[rsi+{32 * i}]') for i in range(4)])
+    p = [k.broadcast(f'[rcx+{8 * i}]') for i in range(4)]
+    d = [q[i] - p[i] for i in range(3)]
+    u = k.turn(*[k.load(f'[rsi+rdi+{32 * i}]') for i in range(4)], want=3)
+    v = [k.broadcast(f'[rcx+rdi+{8 * i}]') for i in range(3)]
+    c = [u[i] - v[i] for i in range(3)]
+    when = k.less(k.more((zero - k.dot(d, c)) / (k.dot(c, c) + tiny), early), time)
+    d = [d[i] + when * c[i] for i in range(3)]
+    far = p[3] + q[3] + slack
+    k.node('vmovmskpd eax, {1}', [k.dot(d, d) < far * far])
+    k.raw('test eax, eax')
+    k.raw('jz 8f')
+    k.raw(f'mov r8, {k.word("found")}')
+    k.raw('7:')
+    k.raw('bsf r9d, eax')
+    k.raw('lea r10d, [rax-1]')
+    k.raw('shl r9, 5')
+    k.raw('add r9, rsi')
+    k.raw(f'cmp r9, {k.word("to")}')
+    k.raw('jae 6f')
+    k.raw('mov [r8], r9')
+    k.raw('add r8, 8')
+    k.raw('and eax, r10d')
+    k.raw('jnz 7b')
+    k.raw('6:')
+    k.raw(f'mov {k.word("found")}, r8')
+    k.raw('8:')
+    k.raw('sub rsi, -128')
+    k.raw('jmp 1b')
+    return k
+
+
+def grains_lean(after):
+    name = '_tawami_grains_learn_fours' if after else '_tawami_grains_lean_fours'
+    k = Rows(name, f"""
+_tawami_grains_lean {'after' if after else 'before'} the contacts for the rows of four grains at a time from `from` on; it stops
+before less than four.""", (), ('pushes',))
+    for i in range(4):
+        p, q = k.row(i), k.row(i, 'pushes')
+        if after: k.store(k.place(i, 'pushes'), p - q)
+        else:
+            k.store(k.place(i), p + q)
+            k.store(k.place(i, 'pushes'), p)
+    return k.finish()
+
+
+def grains_stray():
+    k = Rows('_tawami_grains_stray_fours', """
+_tawami_grains_stray for the rows of four grains at a time from `from` on: it stops before four of which one has
+strayed, or before less than four. desk: h, how far gravity brings one in a small step, how long ago the search will be
+at its end, and how far is too far, squared.""", ('h', 'fall', 'time', 'most'), ('speeds', 'bases', 'paces'))
+    d = k.turn(*[k.row(i) + k.h * k.row(i, 'speeds') + k.fall - (k.row(i, 'bases') + k.time * k.row(i, 'paces'))
+                 for i in range(4)], want=3)
+    k.unless_all(k.dot(d, d) <= k.most, '9f')
+    return k.finish()
+
+
 KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag, dip,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
@@ -2483,7 +2675,7 @@ KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_
     (lambda s=s: hold_again(s)) for s in ('disc', 'round', 'box')) + tuple(
     (lambda s=s: feel(s)) for s in ('floor', 'disc', 'round', 'box')) + (
     lambda: ease('none'), lambda: ease('floor'), lambda: ease('disc'), lambda: ease('round'), lambda: ease('box'),
-    fall, speed_up, start, stirred_all, rush, stirred_most, surprise, come, unmark, touch_again, touch_free, touch_learn)
+    fall, speed_up, start, stirred_all, rush, stirred_most, surprise, come, unmark, touch_again, touch_free, touch, touch_learn)
 
 HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine code for processors with AVX2 (ADR 0026).
 #
@@ -2499,9 +2691,11 @@ HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine c
 
 
 SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carry, ride_turn, lambda: cube_hold(False, True),
-          lambda: cube_hold(True, True), lambda: cube_remember(True), dent_calm)
+          lambda: cube_hold(True, True), lambda: cube_remember(True), dent_calm, grains_rub, grains_meet,
+          lambda: grains_lean(False), lambda: grains_lean(True), grains_stray)
 
-MORE = """# more.cyr — the kernels of soft solids: four cubes at a time, as machine code for processors with AVX2 (ADR 0026).
+MORE = """# more.cyr — the kernels of soft solids and of sand: four cubes or contacts at a time, as machine code for processors
+# with AVX2 (ADR 0026).
 #
 # Written by scripts/fours.py, like src/fours.cyr, and a file of its own only because that one is full: cyrius distlib
 # takes no more than a megabyte. Don't change it here.

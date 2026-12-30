@@ -30,3 +30,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [020](020-a-force-that-is-cut-off.md) | A force that is cut off lets things through | solids that yield, and whatever else is stopped by a force with a limit |
 | [021](021-forces-are-right-before-lengths-are.md) | Forces are right before lengths are | whatever judges by the state after a small step, and whatever changes rules in the middle of a frame |
 | [022](022-what-has-just-parted-isnt-apart.md) | What has just parted isn't apart | whatever comes into the world while things touch, and whatever moves things without a speed |
+| [023](023-what-makes-a-heap-stand.md) | What makes a heap stand | sand, and whatever lies in many layers |

@@ -18,6 +18,43 @@ struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64;
 # (src/ride.cyr).
 struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; riding: TawamiBuf; }
 
+# All grains of a world (src/grain.cyr).
+# - sorts, spans: these; many: how many grains; known: how many of them the last search of all knew, or those since;
+#   largest: the largest radius.
+# - rubs: the contacts, in fours, and olds: those from before the last search. gangs: who works on them, and hues:
+#   where each colour begins among these, and where the last one ends. early: how many fours belong to gangs. Those
+#   behind them came later.
+# - pushes: for each point how far the contacts have moved it in the last small step.
+# - bases, paces: for each point where it was at the last search of all, with its radius, and how fast, with how it
+#   rubs; for one that has strayed since: where it would have been if it had always gone as it does now. starts,
+#   gaits: the same as they were at that search. slack: twice how far somebody may be from there without being a
+#   stray. roam: how far they may go from where they were, seen from (mean_x, mean_y, mean_z), which is how fast most
+#   of them are.
+# - since: how many small steps ago it was; lasts: how many it is good for; small: for which length of a small step
+#   the pushes hold. searches, strays: how many there were in all; strayed: how many since the last search of all.
+# - table, cells: which cells there are. who, ats, ways: the grains by cells, and where these are and how fast, as
+#   bases and paces have it; behind them and four empty rows, from `homes` on, come those that have gone too far for
+#   their cell, the rovers. paths: for each grain between which corners its way lies, as TawamiCell has it. seats: for
+#   each point where it is among these.
+# - counts, blocks, meetings: what was found: for each cell and each of 14 others (itself, and 13 beyond it) how many
+#   contacts. order, heads, nexts: for putting them into fours.
+# - lates: the contacts that came later, and hooks: for each point the first of them, and 1 more, or 0. lost: who has
+#   strayed in this small step. untils: for each point up to which small step it has looked ahead, and alarms: the
+#   same as a list, for those that have to look again before the next search of all.
+# - borders: where the contacts are of which one sleeps and the other doesn't, among the first `looked` fours; -1 when
+#   somebody has fallen asleep or woken up since (src/nap.cyr).
+struct TawamiGrains {
+    sorts: TawamiBuf; spans: TawamiBuf; many; known; largest: f64;
+    rubs: TawamiBuf; olds: TawamiBuf; gangs: TawamiBuf; hues: i64[9]; early;
+    pushes: TawamiBuf; bases: TawamiBuf; paces: TawamiBuf; starts: TawamiBuf; gaits: TawamiBuf; slack: f64; roam: f64;
+    mean_x: f64; mean_y: f64; mean_z: f64; since; lasts; small: f64; searches; strays; strayed;
+    table: TawamiBuf; cells: TawamiBuf; who: TawamiBuf; ats: TawamiBuf; ways: TawamiBuf; paths: TawamiBuf;
+    seats: TawamiBuf; homes;
+    counts: TawamiBuf; blocks: TawamiBuf; meetings: TawamiBuf; order: TawamiBuf; heads: TawamiBuf; nexts: TawamiBuf;
+    lates: TawamiBuf; hooks: TawamiBuf; lost: TawamiBuf; untils: TawamiBuf; alarms: TawamiBuf; edge: f64;
+    borders: TawamiBuf; looked;
+}
+
 # What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
 # - place: x, y, z, and one over its mass, or 0 while it is held fast;
 # - was: where it was before the small step that is going on, and how far it keeps away from bodies. That is far below
@@ -126,6 +163,7 @@ struct TawamiWorld {
     # slept_holds, slept_closes: what sleepers touch, out of everybody's way.
     nap: f64; naps: TawamiBuf; isle: TawamiBuf; isles: TawamiBuf; ups: TawamiBuf;
     nap_points; nap_rules; nappers; lively; woken; slept_holds: TawamiBuf; slept_closes: TawamiBuf;
+    grains: TawamiGrains;                            # src/grain.cyr
     error;
 }
 
@@ -257,6 +295,7 @@ fn tawami_init(w: *TawamiWorld): i64 {
 fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
+    _tawami_grains_drop(w);
     _tawami_buf_drop(_tawami_tiles(w));
     _tawami_buf_drop(_tawami_tiled(w));
     _tawami_buf_drop(_tawami_tile_lists(w));
@@ -473,6 +512,7 @@ fn tawami_hold(w: *TawamiWorld, id): i64 {
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 0.0;
     w.nap_points = -1;
+    _tawami_grains_anew(w);
     v.x = 0.0;
     v.y = 0.0;
     v.z = 0.0;
@@ -486,6 +526,7 @@ fn tawami_let_go(w: *TawamiWorld, id): i64 {
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 1.0 / v.w;
     w.nap_points = -1;
+    _tawami_grains_anew(w);
     return TAWAMI_ERR_NONE;
 }
 

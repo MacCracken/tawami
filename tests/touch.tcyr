@@ -461,6 +461,31 @@ fn test_hard() {
     return 0;
 }
 
+# The kernels take the force of a contact with the word behind it, so there has to be one behind the last contact, too.
+# Without it a world died now and then, when its last contact ended where the memory did.
+fn test_word_behind() {
+    test_group("a word behind the last contact");
+    var right = 0;
+    for (var n = 1; n < 40; n = n + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var a: f64[3];
+        var b: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.0;
+            b[k] = f64_from(k == 1);
+        }
+        tawami_floor(&w, &a, &b, 0.5);
+        for (var i = 0; i < n; i = i + 1) { tawami_point(&w, 0.1 * f64_from(i), 0.0, 0.0, 1.0); }
+        tawami_frame(&w);
+        var t: *TawamiBuf = _tawami_touches(&w);
+        right = right + (t.len == n && t.cap >= n * sizeof(TawamiTouch) + 8);
+        tawami_drop(&w);
+    }
+    assert_eq(right, 39, "for each number of points");
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
@@ -472,6 +497,7 @@ fn main() {
     test_edge();
     test_fall();
     test_hard();
+    test_word_behind();
     return verdict();
 }
 

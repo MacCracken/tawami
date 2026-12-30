@@ -1198,8 +1198,8 @@ fn _tawami_mix(w: *TawamiWorld, work: *f64, turn): i64 {
 # and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
 # takes longer: seconds for a few hundred points, and a minute or two for two thousand.
 #
-# Soft solids stay where they are meanwhile, as if they were held. tawami_settle brings them to rest as exactly as this
-# would.
+# Soft solids and grains of sand stay where they are meanwhile, as if they were held. tawami_settle brings them to rest
+# as exactly as this would.
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
@@ -1215,10 +1215,26 @@ fn tawami_rest(w: *TawamiWorld): f64 {
     return left;
 }
 
+# Holds `many` points from `first` on, and notes in the bytes at `held` who was held already; or lets the others go
+# again (back = 1).
+fn _tawami_rest_hold(w: *TawamiWorld, held, first, many, back): i64 {
+    for (var k = first; k < first + many; k = k + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
+        if (back == 0) {
+            store8(held + k, p.w == 0.0);
+            p.w = 0.0;
+        } elif (load8(held + k) == 0) {
+            p.w = 1.0 / v.w;
+        }
+    }
+    return 0;
+}
+
 # The same, with every thread as stiff as it is. -1.0 when the world has an error.
 fn _tawami_rest_solids_held(w: *TawamiWorld): f64 {
     var solids: *TawamiBuf = _tawami_solids(w);
-    if (solids.len == 0) { return _tawami_rest_now(w); }
+    if (solids.len == 0 && tawami_grains(w) == 0) { return _tawami_rest_now(w); }
     var held = fl_alloc(tawami_points(w));           # which of their points were held before
     if (held == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1.0; }
     for (var back = 0; back < 2; back = back + 1) {
@@ -1227,18 +1243,14 @@ fn _tawami_rest_solids_held(w: *TawamiWorld): f64 {
             var walk = 0;
             var g: TawamiStretch;
             while (_tawami_next_stretch(w, s, &walk, &g) == 1) {
-                for (var k = g.first; k < g.first + g.many && g.rider < 0; k = k + 1) {
-                    var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
-                    var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
-                    if (back == 0) {
-                        store8(held + k, p.w == 0.0);
-                        p.w = 0.0;
-                    } elif (load8(held + k) == 0) {
-                        p.w = 1.0 / v.w;
-                    }
-                }
+                if (g.rider < 0) { _tawami_rest_hold(w, held, g.first, g.many, back); }
             }
             s = s + 1;
+        }
+        var spans: *TawamiBuf = _tawami_g_spans(_tawami_grains(w));
+        for (var i = 0; i < spans.len; i = i + 1) {
+            var sand: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+            _tawami_rest_hold(w, held, sand.first, sand.many, back);
         }
         _tawami_riders_ready(w);                     # they have what is left of the others
         if (back == 0) { _tawami_rest_now(w); }

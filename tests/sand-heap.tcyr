@@ -1,0 +1,49 @@
+# sand-heap.tcyr — how steep a heap of sand stands, and that it comes to rest.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/grains.cyr"
+
+# Heaps of two sands: each stands as steeply as was said, in the mean of three, and then nothing in it moves any more.
+fn test_heaps() {
+    test_group("heaps");
+    var steep: f64[2];
+    var moving: f64 = 0.0;
+    var deep: f64 = 0.0;
+    var left: f64 = 0.0;
+    for (var k = 0; k < 6; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 10);
+        ground(&w, 0.0);
+        var slope: f64 = 0.4 + 0.4 * f64_from(k % 2);
+        if (k < 2) { steep[k] = 0.0; }
+        pour(&w, sand(&w, 0.005, slope), 500, 0.005, 70);
+        steep[k % 2] = steep[k % 2] + slope_of(&w, 0.005) / 3.0;
+        moving = worse(moving, motion(&w));
+        deep = worse(deep, sunk(&w) / 0.005);
+        left = worse(left, tawami_unrest(&w));
+        tawami_drop(&w);
+    }
+    told("tangent of the slope, of 0.4", steep[0]);
+    told("  and of 0.8", steep[1]);
+    told("energy of motion, J", moving);
+    told("deepest in each other, in radii", deep);
+    told("force that is left, N", left);
+    assert(f64_abs(steep[0] - 0.4) < 0.08 && f64_abs(steep[1] - 0.8) < 0.16, "each stands as steeply as was said");
+    assert(moving < 0.000000000000001, "nothing moves any more");
+    assert(deep < 0.05, "nobody is deeper in another than a fiftieth of how far apart they are");
+    assert(left < 0.000001, "and all that pulls at a grain is held");
+    return 0;
+}
+
+# That one.
+fn main(): i64 {
+    alloc_init();
+    test_heaps();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -141,6 +141,7 @@ fn _tawami_add_up(w: *TawamiWorld): i64 {
     _tawami_add_within(w);
     _tawami_skin_forces(w, rows);
     if (w.each == 1) { _tawami_close_forces(w, rows); }
+    if (tawami_grains(w) > 0) { _tawami_grain_forces(w, rows); }
     return _tawami_ride_forces(w, rows);
 }
 

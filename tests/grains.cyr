@@ -1,0 +1,185 @@
+# grains.cyr — worlds of sand for the suites and fuzzers of src/grain.cyr, and what can be said about them without it.
+
+# Sand with grains of `radius` metres, some up to a tenth larger or smaller, that stands with the tangent `slope`.
+fn sand(w: *TawamiWorld, radius: f64, slope: f64): i64 {
+    var s: TawamiSand;
+    s.radius = radius;
+    s.uneven = 0.1;
+    s.density = 2650.0;
+    s.slope = slope;
+    return tawami_sand(w, &s);
+}
+
+# A floor at the height `y`, rough.
+fn ground(w: *TawamiWorld, y: f64): i64 {
+    var at: f64[3];
+    var up: f64[3];
+    at[0] = 0.0;
+    at[1] = y;
+    at[2] = 0.0;
+    up[0] = 0.0;
+    up[1] = 1.0;
+    up[2] = 0.0;
+    return tawami_floor(w, &at, &up, 0.8);
+}
+
+# How far the surfaces of grains a and b are from each other, in metres; less than 0 when they are in each other.
+fn gap_of(w: *TawamiWorld, a, b): f64 {
+    var p: f64[3];
+    var q: f64[3];
+    tawami_where(w, a, &p);
+    tawami_where(w, b, &q);
+    var x: f64 = p[0] - q[0];
+    var y: f64 = p[1] - q[1];
+    var z: f64 = p[2] - q[2];
+    return f64_sqrt(x * x + y * y + z * z) - tawami_grain_radius(w, a) - tawami_grain_radius(w, b);
+}
+
+# How deep two of the grains are in each other at most, in metres, by looking at all pairs.
+fn sunk(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    var n = tawami_points(w);
+    for (var a = 0; a < n; a = a + 1) {
+        for (var b = a + 1; b < n; b = b + 1) {
+            var gap: f64 = gap_of(w, a, b);
+            if (-gap > most) { most = -gap; }
+        }
+    }
+    return most;
+}
+
+# How many pairs of grains touch and aren't among the contacts of the last small step, or are there twice. All pairs are
+# looked at, where they were at the beginning of it.
+fn missed(w: *TawamiWorld): i64 {
+    var rubs: *TawamiBuf = _tawami_g_rubs(_tawami_grains(w));
+    var n = tawami_points(w);
+    var bad = 0;
+    for (var a = 0; a < n; a = a + 1) {
+        for (var b = a + 1; b < n; b = b + 1) {
+            var p: *TawamiFour = _tawami_row(_tawami_was(w), a);
+            var q: *TawamiFour = _tawami_row(_tawami_was(w), b);
+            var x: f64 = p.x - q.x;
+            var y: f64 = p.y - q.y;
+            var z: f64 = p.z - q.z;
+            var near: f64 = p.w + q.w;
+            if (x * x + y * y + z * z > 1.21 * near * near) { continue; }
+            if (tawami_grain_radius(w, a) == 0.0 || tawami_grain_radius(w, b) == 0.0) { continue; }
+            var many = 0;
+            for (var i = 0; i < 4 * rubs.len; i = i + 1) {
+                var at = rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+                var c = load64(at) / _TAWAMI_ROW;
+                var d = load64(at + 32) / _TAWAMI_ROW;
+                many = many + ((c == a && d == b) || (c == b && d == a));
+            }
+            if (many > 1 || (many == 0 && x * x + y * y + z * z < near * near)) { bad = bad + 1; }
+        }
+    }
+    return bad;
+}
+
+# The energy of motion of all points, in joules.
+fn motion(w: *TawamiWorld): f64 {
+    var e: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+        e = e + 0.5 * v.w * (v.x * v.x + v.y * v.y + v.z * v.z);
+    }
+    return e;
+}
+
+# How high the highest grain is, in metres, that is no further than `wide` from the line above the origin and hardly
+# moves.
+fn top_of(w: *TawamiWorld, wide: f64): f64 {
+    var top: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: f64[3];
+        var v: f64[3];
+        tawami_where(w, i, &p);
+        tawami_how_fast(w, i, &v);
+        if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 4.0 * tawami_grain_radius(w, i)) { continue; }
+        if (p[0] * p[0] + p[2] * p[2] < wide * wide && p[1] > top) { top = p[1]; }
+    }
+    return top;
+}
+
+# Pours `many` grains of `radius` metres onto the ground, nine in a frame from a little above the heap, and waits for
+# `wait` frames.
+fn pour(w: *TawamiWorld, kind, many, radius: f64, wait): i64 {
+    var left = many;
+    while (left > 0 || wait > 0) {
+        var top: f64 = 0.0;
+        if (left > 0) { top = top_of(w, 4.0 * radius) + 8.0 * radius; }
+        for (var i = 0; i < 9 && left > 0; i = i + 1) {
+            var x: f64 = radius * (3.0 * f64_from(i % 3 - 1) + 0.2 * part());
+            var z: f64 = radius * (3.0 * f64_from(i / 3 - 1) + 0.2 * part());
+            var id = tawami_grain(w, kind, x, top, z);
+            tawami_push(w, id, 0.0, -11.0 * f64_sqrt(radius), 0.0);
+            left = left - 1;
+        }
+        if (left == 0) { wait = wait - 1; }
+        tawami_frame(w);
+    }
+    return 0;
+}
+
+# The tangent of a heap's slope: how much its height falls for each metre outwards, between a quarter and four fifths of
+# how high it is. The height is that of the highest grain in each square of a grid that is as wide as a grain, in the
+# mean over rings around the middle of all grains.
+fn slope_of(w: *TawamiWorld, radius: f64): f64 {
+    var n = tawami_points(w);
+    var high: *f64 = _tawami_f64s(fl_alloc(80000));
+    memset(high, 0, 80000);
+    var mx: f64 = 0.0;
+    var mz: f64 = 0.0;
+    for (var i = 0; i < n; i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        mx = mx + p[0] / f64_from(n);
+        mz = mz + p[2] / f64_from(n);
+    }
+    for (var i = 0; i < n; i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, i, &p);
+        var a = _tawami_floor_of((p[0] - mx) / (2.0 * radius)) + 50;
+        var b = _tawami_floor_of((p[2] - mz) / (2.0 * radius)) + 50;
+        if (a < 0 || b < 0 || a > 99 || b > 99) { continue; }
+        var y: f64 = p[1] + tawami_grain_radius(w, i);
+        if (y > high[100 * a + b]) { high[100 * a + b] = y; }
+    }
+    var ring: f64[50];
+    var count: f64[50];
+    for (var i = 0; i < 50; i = i + 1) {
+        ring[i] = 0.0;
+        count[i] = 0.0;
+    }
+    for (var i = 0; i < 10000; i = i + 1) {
+        var a: f64 = f64_from(i / 100) - 49.5;
+        var b: f64 = f64_from(i % 100) - 49.5;
+        var k = f64_to(f64_sqrt(a * a + b * b));
+        if (k > 49) { continue; }
+        ring[k] = ring[k] + high[i];
+        count[k] = count[k] + 1.0;
+    }
+    fl_free(high);
+    var top: f64 = 0.0;
+    for (var i = 0; i < 50; i = i + 1) {
+        ring[i] = ring[i] / count[i];
+        if (ring[i] > top) { top = ring[i]; }
+    }
+    var m: f64 = 0.0;
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var xx: f64 = 0.0;
+    var xy: f64 = 0.0;
+    for (var i = 0; i < 50; i = i + 1) {
+        if (ring[i] > 0.8 * top || ring[i] < 0.25 * top) { continue; }
+        var r: f64 = 2.0 * radius * (f64_from(i) + 0.5);
+        m = m + 1.0;
+        x = x + r;
+        y = y + ring[i];
+        xx = xx + r * r;
+        xy = xy + r * ring[i];
+    }
+    var fall: f64 = -(m * xy - x * y) / (m * xx - x * x);
+    return fall;
+}

@@ -1,0 +1,243 @@
+# grain.tcyr — single grains: how large and heavy they are, how two of them meet, what one does on others and between
+# them, against the formulas for balls that don't turn; and what can't be.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/grains.cyr"
+
+# Sizes lie within what was said, a grain weighs what its ball does, and the same calls make the same sand.
+fn test_sizes() {
+    test_group("how large they are");
+    var w: TawamiWorld;
+    var o: TawamiWorld;
+    tawami_init(&w);
+    tawami_init(&o);
+    var kind = sand(&w, 0.001, 0.6);
+    sand(&o, 0.001, 0.6);
+    var least: f64 = 1.0;
+    var most: f64 = 0.0;
+    var mean: f64 = 0.0;
+    var kilos: f64 = 0.0;
+    var wrong = 0;
+    for (var i = 0; i < 1000; i = i + 1) {
+        var id = tawami_grain(&w, kind, 0.01 * f64_from(i), 0.0, 0.0);
+        tawami_grain(&o, kind, 0.01 * f64_from(i), 0.0, 0.0);
+        var r: f64 = tawami_grain_radius(&w, id);
+        wrong = wrong + (id != i) + (r != tawami_grain_radius(&o, id));
+        least = _tawami_less(least, r);
+        most = _tawami_more(most, r);
+        mean = mean + r / 1000.0;
+        kilos = kilos + 4.0 / 3.0 * 3.141592653589793 * r * r * r * 2650.0;
+        tawami_push(&w, id, 1.0, 0.0, 0.0);
+    }
+    # At 1 m/s, and as high as the origin, half of what they weigh is their energy.
+    var off: f64 = tawami_energy(&w) / (0.5 * kilos) - 1.0;
+    assert(f64_abs(off) < 0.000000000001, "together they weigh what their balls do");
+    assert_eq(tawami_grains(&w), 1000, "as many as were added");
+    assert_eq(wrong, 0, "each is a point, and the same the next time");
+    assert(least >= 0.0009 && most <= 0.0011, "no more than a tenth larger or smaller");
+    assert(least < 0.000902 && most > 0.001098, "and some as much as that");
+    assert(f64_abs(mean - 0.001) < 0.00001, "and in the middle as large as was said");
+    var none: f64 = tawami_grain_radius(&w, 1000) + tawami_grain_radius(&w, -1);
+    assert(none == 0.0, "what isn't a grain has no radius");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    tawami_drop(&o);
+    return 0;
+}
+
+# Two grains that hit each other in empty space, off the middle. Neither turns, and they don't bounce: along the line
+# between them both are equally fast afterwards, and across it rubbing takes away as much as `rub` times that push can
+# (Coulomb). What they have of speed and mass together stays.
+fn test_two_meet() {
+    test_group("two meet");
+    var worst: f64 = 0.0;
+    var kept: f64 = 0.0;
+    var slid = 0;
+    var stuck = 0;
+    for (var turn = 0; turn < 200; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_rate(&w, 1000, 20);                   # so that they don't get far along each other while they push
+        var slope: f64 = 0.3 + 0.3 * (1.0 + part());
+        var kind = sand(&w, 0.01, slope);
+        var rub: f64 = _tawami_grain_rub(slope);
+        # They meet at an angle between nothing and 60 degrees from the middle.
+        var off: f64 = 0.43 * (1.0 + part());
+        var a = tawami_grain(&w, kind, 0.0, 0.0, 0.0);
+        var b = tawami_grain(&w, kind, 0.0212, 0.0, 0.0);
+        var near: f64 = tawami_grain_radius(&w, a) + tawami_grain_radius(&w, b);
+        var x: f64 = near * f64_sqrt(1.0 - off * off) + 0.000001;
+        tawami_move(&w, b, x, near * off, 0.0);
+        var ma: f64 = tawami_grain_radius(&w, a) * tawami_grain_radius(&w, a) * tawami_grain_radius(&w, a);
+        var mb: f64 = tawami_grain_radius(&w, b) * tawami_grain_radius(&w, b) * tawami_grain_radius(&w, b);
+        tawami_push(&w, a, 0.3, 0.0, 0.0);
+        var aside: f64 = 0.03 * (1.0 + part());
+        tawami_push(&w, b, 0.0, 0.0, aside);
+        for (var i = 0; i < 3; i = i + 1) { tawami_frame(&w); }
+        var u: f64[3];
+        var v: f64[3];
+        tawami_how_fast(&w, a, &u);
+        tawami_how_fast(&w, b, &v);
+        # Before: a goes along x with 0.3 m/s, b along z with `aside`. n: from b to a.
+        var nx: f64 = -f64_sqrt(1.0 - off * off);
+        var ny: f64 = -off;
+        var into: f64 = -0.3 * nx;                   # how fast they come together
+        var sx: f64 = 0.3 + into * nx;               # and slide
+        var sy: f64 = into * ny;
+        var sz: f64 = -aside;
+        var slide: f64 = f64_sqrt(sx * sx + sy * sy + sz * sz);
+        var left: f64 = _tawami_more(slide - rub * into, 0.0) / slide;
+        slid = slid + (left > 0.0);
+        stuck = stuck + (left == 0.0);
+        worst = worse(worst, f64_abs(u[0] - v[0] - left * sx));
+        worst = worse(worst, f64_abs(u[1] - v[1] - left * sy));
+        worst = worse(worst, f64_abs(u[2] - v[2] - left * sz));
+        kept = worse(kept, f64_abs(ma * u[0] + mb * v[0] - ma * 0.3) / ma);
+        kept = worse(kept, f64_abs(ma * u[1] + mb * v[1]) / ma);
+        kept = worse(kept, f64_abs(ma * u[2] + mb * v[2] - mb * aside) / ma);
+        tawami_drop(&w);
+    }
+    told("speed after it, wrong by at most, m/s", worst);
+    told("of what they had together, lost, m/s", kept);
+    told("slid on, of 200", f64_from(slid));
+    assert(slid > 20 && stuck > 20, "some slide on and some don't");
+    assert(worst < 0.001, "both go on as Coulomb's law has it");
+    assert(kept < 0.00000000001, "and nothing is lost of what they had together");
+    return 0;
+}
+
+# A grain lies on three others that are held, in the hollow between them, without rubbing. Each carries a third of its
+# weight, over the cosine of the angle at which it stands to it.
+fn test_on_three() {
+    test_group("one on three");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var s: TawamiSand;
+    s.radius = 0.01;
+    s.uneven = 0.0;
+    s.density = 1000.0;
+    s.slope = 0.0;
+    var kind = tawami_sand(&w, &s);
+    var wide: f64 = 0.014;                           # how far the three are from the middle
+    for (var i = 0; i < 3; i = i + 1) {
+        var a: f64 = 2.0943951023931953 * f64_from(i);
+        tawami_hold(&w, tawami_grain(&w, kind, wide * ganita_f64_cos_cr(a), 0.0, wide * ganita_f64_sin_cr(a)));
+    }
+    var high: f64 = f64_sqrt(0.0004 - wide * wide);
+    var id = tawami_grain(&w, kind, 0.001, high + 0.002, -0.0005);
+    tawami_drag(&w, 5.0);
+    for (var i = 0; i < 300; i = i + 1) { tawami_frame(&w); }
+    var p: f64[3];
+    tawami_where(&w, id, &p);
+    told("height, m", p[1]);
+    told("  and by the formula", high);
+    assert(f64_abs(p[0]) + f64_abs(p[2]) < 0.000001, "it comes to lie in the middle");
+    assert(f64_abs(p[1] - high) < 0.000001, "as high as three balls hold a fourth");
+    var weight: f64 = 4.0 / 3.0 * 3.141592653589793 * 0.000001 * 1000.0 * 9.81;
+    var worst: f64 = 0.0;
+    var rubs: *TawamiBuf = _tawami_g_rubs(_tawami_grains(&w));
+    var pushing = 0;
+    for (var i = 0; i < 4 * rubs.len; i = i + 1) {
+        var x: *f64 = _tawami_f64s(rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3));
+        var f: f64 = f64_sqrt(x[16] * x[16] + x[20] * x[20] + x[24] * x[24]);
+        if (f == 0.0) { continue; }
+        pushing = pushing + 1;
+        worst = worse(worst, f64_abs(f / (weight / 3.0 * 0.02 / high) - 1.0));
+    }
+    told("force of each, wrong by a part of", worst);
+    assert_eq(pushing, 3, "three push it");
+    assert(worst < 0.001, "each with a third of its weight over the cosine");
+    assert(tawami_unrest(&w) < 0.000001 * weight, "and nothing is left over");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A grain on another that is held, a little beside its top: it stays when the slope there is less than the rubbing, and
+# slides when it is more.
+fn test_slides_or_stays() {
+    test_group("on the side of another");
+    var right = 0;
+    for (var k = 0; k < 20; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var s: TawamiSand;
+        s.radius = 0.01;
+        s.uneven = 0.0;
+        s.density = 1000.0;
+        s.slope = 0.8;
+        var kind = tawami_sand(&w, &s);
+        var rub: f64 = _tawami_grain_rub(0.8);
+        var tan: f64 = rub * (0.8 + 0.02 * f64_from(k) + 0.01);              # from 0.81 to 1.19 of what holds
+        var up: f64 = 0.02 / f64_sqrt(1.0 + tan * tan);
+        tawami_hold(&w, tawami_grain(&w, kind, 0.0, 0.0, 0.0));
+        var id = tawami_grain(&w, kind, up * tan, up, 0.0);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        var p: f64[3];
+        tawami_where(&w, id, &p);
+        var gone = f64_abs(p[0] - up * tan) + f64_abs(p[1] - up) > 0.0001;
+        right = right + (gone == (k >= 10));
+        tawami_drop(&w);
+    }
+    assert_eq(right, 20, "it stays below the angle of its rubbing, and slides above it");
+    return 0;
+}
+
+# What can't be: numbers out of range, sands that there aren't, and a grain that is nowhere.
+fn test_errors() {
+    test_group("what can't be");
+    var right = 0;
+    for (var k = 0; k < 14; k = k + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var s: TawamiSand;
+        s.radius = 0.001;
+        s.uneven = 0.1;
+        s.density = 2650.0;
+        s.slope = 0.6;
+        var want = TAWAMI_ERR_STUFF;
+        var bad: f64 = 0.0;
+        store64(&bad, 0x7FF8000000000000);
+        if (k == 0) { s.radius = 0.0; }
+        if (k == 1) { s.radius = 11.0; }
+        if (k == 2) { s.radius = bad; }
+        if (k == 3) { s.uneven = -0.1; }
+        if (k == 4) { s.uneven = 0.6; }
+        if (k == 5) { s.density = 0.0; }
+        if (k == 6) { s.density = bad; }
+        if (k == 7) { s.slope = -0.1; }
+        if (k == 8) { s.slope = 1.7; }
+        if (k == 9) { s.slope = bad; }
+        var kind = tawami_sand(&w, &s);
+        if (k < 10) {
+            right = right + (kind == -1 && tawami_error(&w) == want);
+            tawami_drop(&w);
+            continue;
+        }
+        if (k == 10) { kind = tawami_grain(&w, 1, 0.0, 0.0, 0.0); }
+        if (k == 11) { kind = tawami_grain(&w, -1, 0.0, 0.0, 0.0); }
+        if (k >= 12) { want = TAWAMI_ERR_PLACE; }
+        if (k == 12) { kind = tawami_grain(&w, 0, bad, 0.0, 0.0); }
+        if (k == 13) { kind = tawami_grain(&w, 0, 0.0, 1000000000000.0, 0.0); }
+        right = right + (kind == -1 && tawami_error(&w) == want && tawami_grains(&w) == 0 && tawami_points(&w) == 0);
+        tawami_drop(&w);
+    }
+    assert_eq(right, 14, "each is refused, and says why");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    test_sizes();
+    test_two_meet();
+    test_on_three();
+    test_slides_or_stays();
+    test_errors();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

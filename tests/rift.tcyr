@@ -257,7 +257,7 @@ fn test_shapes() {
         if (kind == 1) { add_ball(s, 12, 6, &far); }
         if (kind == 2) { add_ring(s, 0.09, 0.03, 16, 8); }
         turn(s, 0.3, 0.5, 0.7, 0.01, 0.02, 0.03);
-        var sums: f64[10];
+        var sums: f64[11];
         inside_of(s, &sums);
         var id = tawami_solid(&w, s, 0.03, stuff());
         tawami_solid_tears(&w, id, s, 1000000.0, 1000.0);

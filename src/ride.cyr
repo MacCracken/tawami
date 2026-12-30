@@ -595,6 +595,7 @@ fn _tawami_ride_ready(w: *TawamiWorld): i64 {
     if (b.len == need && w.ride_wide == riders.len) { return 1; }
     var fresh: TawamiBuf;
     _tawami_buf_init(&fresh);
+    if (_tawami_buf_room(&fresh, need + 1, sizeof(TawamiTouch)) == 0) { return 0; }                # as in src/touch.cyr
     if (_tawami_buf_add(&fresh, need, sizeof(TawamiTouch)) == 0) { return 0; }
     var row = w.ride_wide * sizeof(TawamiTouch);
     for (var i = 0; row > 0 && i < b.len / w.ride_wide; i = i + 1) {

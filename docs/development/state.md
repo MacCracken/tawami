@@ -43,12 +43,11 @@
   Solids tear along their cubes, so a slanting tear has steps. What bends with one cube across it tears too late, by up to 1.4 times the pull, and so does everything with too few small steps. A block of 125 cubes that breaks takes 57 ms for a frame in the mean while its pieces lie on each other, and one of 1,000 cubes in hundreds of pieces takes seconds ([ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)).
   A solid that yields flows too much with fewer small steps than `tawami_steps_wanted` asks for, no cube of it is ever pressed to less than half its height, and of lumps that hit something with 8 to 16 m/s single points get up to 3.5 times as fast for a moment, with 1,200 small steps in a second (120 trials; 12 times before a mistake was found, [note 022](../architecture/022-what-has-just-parted-isnt-apart.md)) ([ADR 0032](../adr/0032-a-cube-takes-on-a-form.md)).
   In a sheet bending and pull don't know of each other, a wide one is as soft as a strip, and a pull along metal that is held at both ends builds up slowly ([ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md)). Cloth and sheets that spin freely with fewer small steps than `tawami_steps_wanted` asks for, and without drag, build up waves and win energy; with that many they don't.
+  Sand is of balls that don't turn: single ones don't roll. Fine grains need more small steps than coarse ones, and a deep bed of them gets a little too dense with too few ([note 023](../architecture/023-what-makes-a-heap-stand.md)). Grains touch bodies and each other. What they do to cloth and solids is not tested yet.
 - **Phase 5.1 is done**: sheets of metal, paper and plastic stay bent, drawn out or twisted when it was too much for them (`tawami_sheet`, [ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)), and solids keep a dent (`tawami_solid_yields`, [ADR 0032](../adr/0032-a-cube-takes-on-a-form.md), [guide](../guides/soft-solids.md#what-keeps-a-dent)).
 - **Phase 5.2 is done**: cloth tears along its threads (`tawami_tears`, [ADR 0033](../adr/0033-a-tear-goes-by-energy.md)), by the numbers of a strip test and a trouser test, and solids break between their cubes (`tawami_solid_tears`, [ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)), by their strength and what tearing takes ([guide](../guides/tearing.md)). With it M5 is done.
-- **Next is 0.5.0**, grains and snow. Before phase 6.2 the maintainer decides whether grains for games become points of this library.
-- **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
-- **Open, for the maintainer**: whether grains for games become points of this library
-  (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
+- **Phase 6.2 is done**: sand, as grains that are points of this library (`tawami_sand`, `tawami_grain`, [ADR 0035](../adr/0035-grains-are-points-of-this-library.md), [guide](../guides/sand.md)). Next is 6.3: grains meet cloth and solids.
+- **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
 ## Toolchain
@@ -80,8 +79,9 @@
 - what parts: every rule of a cloth that is cut at random against what its meshes say (`tests/tear.tcyr`); and the laboratory's tests, trousers in both directions, slits against another calculation, a strip that breaks, a heavy one at rest, and two pieces of which one falls (`tests/rip.tcyr`)
 - what breaks: cuts through boxes, a ball and a ring, how many pieces there are, and whether their surface is closed and has the shape's volume in it (`tests/rift.tcyr`); a strip, a bar and a sheet with a slit against their formulas (`tests/rend.tcyr`, `tests/slit.tcyr`); and what the pieces do: they fall, slide on each other as Coulomb says, and sleep (`tests/shards.tcyr`)
 - nothing dips in (`tests/dips.tcyr`): 1,772 threads and faces that are flung at a box, a ball, a disc and a gap, how deep they are by plain formulas in every small step, and the same without kernels
-- the kernels (`tests/fours.tcyr`): contacts, looks, searches, cubes with and without forms of their own, and riders with random numbers, with them and without, to the last bit
-- fifteen fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
+- the kernels (`tests/fours.tcyr`): contacts, looks, searches, cubes with and without forms of their own, riders, points on bodies and grains with random numbers, with them and without, to the last bit
+- sand: how large and heavy grains are, two that hit each other against Coulomb's law, one on three others and one on the side of another against statics (`tests/grain.tcyr`); how steep heaps stand, and that they come to rest (`tests/sand-heap.tcyr`); what the floor of a bin carries, that in each small step nobody is overlooked, by looking at all pairs, sleep, and threads (`tests/sand.tcyr`)
+- sixteen fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, of which 1 is not reached, and more than 2 would be an error
 - the eighth: 30 random rooms in which cloths and ropes fall asleep, are touched and pushed, and wake (`tests/nap.fcyr`): who hangs together sleeps together, a sleeper doesn't move by a bit, nothing passes through anything, and several threads give the same bits
@@ -92,8 +92,10 @@
 - the thirteenth: 40 random worlds with lumps that yield (`tests/clay.fcyr`), in 36 of which one keeps a dent: no energy is won, motion stays, and all ways of working end alike
 - the fourteenth: 48 random worlds with cloth that tears (`tests/tear.fcyr`), in 16 of which it does so by itself: nothing passes through anything, no energy is won, motion stays, and all ways of working end alike
 - the fifteenth: 30 random worlds with solids that break (`tests/rift.fcyr`): nothing passes through anything, no piece gets into a body, no energy is won, motion stays, and all ways of working end alike. 1,000 more were run at home
-- fourteen examples with the output they must print
-- a small room with everything in it (`tests/room.cyr`), which takes each of the 86 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
+- the sixteenth: 60 random worlds of sand, some with ropes beside it (`tests/sand.fcyr`), thrown, held, moved and let go: in every frame all that touch are among the contacts, once, nothing gains energy by itself, a sleeper doesn't move by a bit, and all ways of working end alike. 540 more were run at home
+- all suites and that fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
+- fifteen examples with the output they must print
+- a small room with everything in it (`tests/room.cyr`), which takes each of the 92 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
 - `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
 ## Speed

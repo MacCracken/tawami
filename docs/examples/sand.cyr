@@ -1,0 +1,88 @@
+# sand.cyr — three sands are poured onto a floor, a small cup of each: how high the heaps are, and when they sleep.
+#
+#     cyrius build docs/examples/sand.cyr build/sand && build/sand
+#
+# In a program of your own, `include "lib/tawami.cyr"` takes the place of the line below.
+
+include "dist/tawami.cyr"
+
+# Prints a name, a number with `digits` decimals, and its unit.
+fn line(what: cstring, x: f64, digits, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, digits);
+    println(unit);
+    return 0;
+}
+
+# How high above the floor the highest grain is that lies still and is within 2 cm of the middle.
+fn top_of(w: *TawamiWorld): f64 {
+    var top: f64 = 0.0;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: f64[3];
+        var v: f64[3];
+        tawami_where(w, i, &p);
+        tawami_how_fast(w, i, &v);
+        if (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] > 0.01) { continue; }
+        if (p[0] * p[0] + p[2] * p[2] < 0.0004 && p[1] > top) { top = p[1]; }
+    }
+    return top;
+}
+
+# Pours 1,200 grains of 4 mm of a sand that stands with this slope. An error code.
+fn pour(slope: f64): i64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_sleep(&w, 0.0005);
+    var at: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        at[k] = 0.0;
+        up[k] = f64_from(k == 1);
+    }
+    tawami_floor(&w, &at, &up, 0.8);
+    var s: TawamiSand;
+    s.radius = 0.002;
+    s.uneven = 0.1;
+    s.density = 2650.0;
+    s.slope = slope;
+    var kind = tawami_sand(&w, &s);
+    var frames = 0;
+    while (tawami_grains(&w) < 1200) {               # nine in a frame, from 2 cm above the heap
+        var top: f64 = top_of(&w) + 0.02;
+        for (var i = 0; i < 9; i = i + 1) {
+            var n = tawami_grains(&w);
+            var x: f64 = 0.006 * f64_from(i % 3 - 1) + 0.0001 * f64_from(n % 7);
+            var z: f64 = 0.006 * f64_from(i / 3 - 1) + 0.0001 * f64_from(n % 5);
+            tawami_push(&w, tawami_grain(&w, kind, x, top, z), 0.0, -0.5, 0.0);
+        }
+        tawami_frame(&w);
+        frames = frames + 1;
+    }
+    var asleep = 0;
+    while (asleep < tawami_grains(&w) && frames < 1500) {
+        tawami_frame(&w);
+        frames = frames + 1;
+        asleep = 0;
+        for (var i = 0; i < tawami_points(&w); i = i + 1) { asleep = asleep + tawami_asleep(&w, i); }
+    }
+    line("a sand that stands at ", ganita_f64_atan2_cr(slope, 1.0) * 57.29577951308232, 1, " degrees");
+    line("  its heap is ", 100.0 * (top_of(&w) + 0.002), 1, " cm high");
+    line("  and all of it sleeps after ", f64_from(frames) / 60.0, 1, " s");
+    var bad = tawami_error(&w);
+    tawami_drop(&w);
+    return bad;
+}
+
+# One like lead shot, a dry one, and one with sharp edges.
+fn main(): i64 {
+    alloc_init();
+    var bad = pour(0.35) | pour(0.65) | pour(1.0);
+    if (bad != TAWAMI_ERR_NONE) {
+        println(tawami_error_text(bad));
+        return 1;
+    }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

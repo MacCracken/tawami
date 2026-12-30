@@ -473,7 +473,7 @@ fn test_riders() {
         for (var way = 0; way < 2; way = way + 1) {  # as many as there are, or some of them
             w.fours = way * has;
             memcpy(_tawami_row(_tawami_place(&w), 0), before, row);
-            _tawami_carry_row(&w, _tawami_place(&w), turn % 3, riders.len - turn % 7);
+            _tawami_carry_row(&w, _tawami_place(&w), turn % 3, riders.len - turn % 3 - turn % 7);
             if (way == 0) { memcpy(before + row, _tawami_row(_tawami_place(&w), 0), row); }
         }
         if (differ(_tawami_row(_tawami_place(&w), 0), before + row, row) >= 0) { wrong = wrong + 1; }
@@ -529,6 +529,238 @@ fn test_riders() {
     return 0;
 }
 
+# Points that touch two bodies, or don't, or know of them, or are held, or have no mass: _tawami_touch.
+fn test_points() {
+    test_group("points and bodies");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var at: f64[3];
+    var up: f64[3];
+    set(&at, 0.0, 0.0, 0.0);
+    set(&up, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &at, &up, 0.6);
+    set(&up, 1.0, 0.0, 0.0);
+    tawami_floor(&w, &at, &up, 0.2);
+    var many = 23;
+    for (var i = 0; i < many; i = i + 1) { tawami_point(&w, 0.0, 0.0, 0.0, 1.0); }
+    tawami_frame(&w);                                # for the room that it needs
+    var has = w.fours;
+    var row = many * _TAWAMI_ROW;
+    var kept = 2 * many * sizeof(TawamiTouch);
+    var before = fl_alloc(3 * row + kept);
+    var after = fl_alloc(3 * row + kept);
+    var touches: *TawamiTouch = _tawami_touches_of(&w, 0);
+    var wrong = 0;
+    var pressed = 0;
+    for (var turn = 0; turn < 5000; turn = turn + 1) {
+        w.small = 0.001;
+        w.teach = 0.01 * f64_from(luck(3));
+        for (var i = 0; i < many; i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            var q: *f64 = _tawami_row(_tawami_was(&w), i);
+            var v: *f64 = _tawami_row(_tawami_speed(&w), i);
+            for (var k = 0; k < 3; k = k + 1) {
+                q[k] = any(-1.0, 1.0);
+                p[k] = q[k] + any(-0.001, 0.001);
+            }
+            v[3] = any(0.001, 10.0);
+            p[3] = 1.0 / v[3];
+            q[3] = 0.001 * f64_from(luck(3));
+            if (luck(8) == 0) { p[3] = 0.0; }
+            if (luck(8) == 0) { v[3] = 0.0; }
+            if (luck(20) == 0) { p[0] = -0.0; }
+            for (var b = 0; b < 2; b = b + 1) {
+                var f: *f64 = _tawami_felt(&w, b, i);
+                three(f, 1.0);
+                if (_tawami_unit(f) == 0.0) { f[b] = 1.0; }
+                f[3] = any(-0.0005, 0.02 * f64_from(turn % 4));
+            }
+        }
+        for (var i = 0; i < 2 * many; i = i + 1) {
+            var t: *f64 = _tawami_f64s(touches + i);
+            for (var k = 0; k < 6; k = k + 1) { t[k] = 0.0; }
+            if (luck(3 + 5 * (turn % 3)) == 0) { for (var k = 0; k < 3; k = k + 1) { t[k] = any(-1000.0, 1000.0); } }
+        }
+        memcpy(before, _tawami_row(_tawami_place(&w), 0), row);
+        memcpy(before + row, _tawami_row(_tawami_was(&w), 0), row);
+        memcpy(before + 2 * row, touches, kept);
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            memcpy(_tawami_row(_tawami_place(&w), 0), before, row);
+            memcpy(_tawami_row(_tawami_was(&w), 0), before + row, row);
+            memcpy(touches, before + 2 * row, kept);
+            memset(_tawami_row(_tawami_load(&w), 0), 0x11, row);
+            for (var k = 0; k < _tawami_tasks(many, _TAWAMI_FEW); k = k + 1) { _tawami_touch(&w, 0, k); }
+            if (way == 1) { continue; }
+            memcpy(after, _tawami_row(_tawami_place(&w), 0), row);
+            memcpy(after + row, _tawami_row(_tawami_was(&w), 0), row);
+            memcpy(after + 2 * row, _tawami_row(_tawami_load(&w), 0), row);
+            memcpy(after + 3 * row, touches, kept);
+        }
+        wrong = wrong + (differ(_tawami_row(_tawami_place(&w), 0), after, row) >= 0);
+        wrong = wrong + (differ(_tawami_row(_tawami_was(&w), 0), after + row, row) >= 0);
+        wrong = wrong + (differ(_tawami_row(_tawami_load(&w), 0), after + 2 * row, row) >= 0);
+        wrong = wrong + (differ(touches, after + 3 * row, kept) >= 0);
+        for (var i = 0; i < 2 * many; i = i + 1) {
+            var t: *f64 = _tawami_f64s(touches + i);
+            pressed = pressed + (t[3] != 0.0);
+        }
+    }
+    w.fours = has;
+    var part: f64 = f64_from(pressed) / f64_from(5000 * 2 * many);
+    told("contacts that press, as a part", part);
+    assert_eq(wrong, 0, "every word is the same");
+    assert(part > 0.1 && part < 0.9, "some of them press, and some don't");
+    fl_free(before);
+    fl_free(after);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Grains that rub on each other, and that may meet: _tawami_grain_rub_one and _tawami_grain_may.
+fn test_grains() {
+    test_group("grains");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var s: TawamiSand;
+    s.radius = 0.005;
+    s.uneven = 0.2;
+    s.density = 2650.0;
+    s.slope = 0.6;
+    var kind = tawami_sand(&w, &s);
+    for (var i = 0; i < 24; i = i + 1) { tawami_grain(&w, kind, 0.02 * f64_from(i), 0.0, 0.0); }
+    tawami_frame(&w);
+    var g: *TawamiGrains = _tawami_grains(&w);
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    assert(_tawami_buf_room(rubs, 3, sizeof(TawamiRubs)) == 1 && _tawami_notes_ready(&w) == 1, "there is room");
+    rubs.len = 3;
+    var has = w.fours;
+    var row = 24 * _TAWAMI_ROW;
+    var three_of = 3 * sizeof(TawamiRubs);
+    var before = fl_alloc(row + three_of);
+    var after = fl_alloc(row + three_of);
+    var note: *TawamiNote = _tawami_note(&w, 0);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var wrong = 0;
+    var pressed = 0;
+    var deep = 0;
+    for (var turn = 0; turn < 10000; turn = turn + 1) {
+        w.small = 0.001;
+        for (var i = 0; i < 12; i = i + 1) {         # contact i is between grains i and 12 + i
+            var a: *f64 = _tawami_row(_tawami_was(&w), i);
+            var b: *f64 = _tawami_row(_tawami_was(&w), 12 + i);
+            var p: *f64 = _tawami_row(_tawami_place(&w), i);
+            var q: *f64 = _tawami_row(_tawami_place(&w), 12 + i);
+            var n: f64[3];
+            three(&n, 1.0);
+            if (_tawami_unit(&n) == 0.0) { n[1] = 1.0; }
+            var c = rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+            var x: *f64 = _tawami_f64s(c);
+            store64(c, i * _TAWAMI_ROW);
+            store64(c + 32, (12 + i) * _TAWAMI_ROW);
+            x[8] = 0.01;
+            x[12] = 0.1 * f64_from(luck(4));
+            var far: f64 = 0.01 + any(-0.0004, 0.0004);
+            if (luck(40) == 0) { far = 0.0; }        # in one place
+            for (var k = 0; k < 3; k = k + 1) {
+                a[k] = any(-1.0, 1.0);
+                b[k] = a[k] - far * n[k];
+                p[k] = a[k] + any(-0.0005, 0.0005);
+                q[k] = b[k] + any(-0.0005, 0.0005);
+                x[16 + 4 * k] = 0.0;
+                if (luck(2) == 0) { x[16 + 4 * k] = n[k] * any(0.0, 5.0) + any(-1.0, 1.0); }
+            }
+            p[3] = any(100.0, 1000.0);
+            q[3] = any(100.0, 1000.0);
+            if (luck(6) == 0) { p[3] = 0.0; }
+            if (luck(6) == 0) { q[3] = 0.0; }
+        }
+        memcpy(before, _tawami_row(_tawami_place(&w), 0), row);
+        memcpy(before + row, rubs.ptr, three_of);
+        var found = 0;
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            memcpy(_tawami_row(_tawami_place(&w), 0), before, row);
+            memcpy(rubs.ptr, before + row, three_of);
+            list.len = 0;
+            _tawami_grains_rub_some(&w, note, 0, 3);
+            var sum = list.len;
+            for (var i = 0; i < list.len; i = i + 1) { sum = 31 * sum + load64(list.ptr + 8 * i) - rubs.ptr; }
+            if (way == 1) {
+                wrong = wrong + (sum != found);
+                continue;
+            }
+            found = sum;
+            deep = deep + list.len;
+            memcpy(after, _tawami_row(_tawami_place(&w), 0), row);
+            memcpy(after + row, rubs.ptr, three_of);
+        }
+        wrong = wrong + (differ(_tawami_row(_tawami_place(&w), 0), after, row) >= 0);
+        wrong = wrong + (differ(rubs.ptr, after + row, three_of) >= 0);
+        for (var i = 0; i < 12; i = i + 1) {
+            var x: *f64 = _tawami_f64s(rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3));
+            pressed = pressed + (x[16] != 0.0);
+        }
+    }
+    told("contacts that press, as a part", f64_from(pressed) / 120000.0);
+    assert_eq(wrong, 0, "every word is the same");
+    assert(pressed > 20000 && pressed < 100000, "some of them press");
+    assert(deep > 1000 && deep < 29000, "and some fours have one that is too deep");
+    # Who may meet whom.
+    var met = 0;
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    var ways: *TawamiBuf = _tawami_g_ways(g);
+    g.lasts = 100;
+    g.since = 0;
+    g.slack = 0.0015;
+    for (var turn = 0; turn < 10000; turn = turn + 1) {
+        for (var i = 0; i < 24; i = i + 1) {
+            var p: *f64 = _tawami_row(ats, i);
+            var v: *f64 = _tawami_row(ways, i);
+            for (var k = 0; k < 3; k = k + 1) {
+                p[k] = any(-0.02, 0.02);
+                v[k] = 0.1 * f64_from(turn % 4) * any(-1.0, 1.0);
+            }
+            if (luck(12) == 0) { p[0] = _tawami_nowhere_of(i); }
+        }
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_grain_desk(&w, g, desk, luck(50), 50 + luck(50));
+        var from = luck(12);
+        var to = from + luck(12);
+        var sum = 0;
+        for (var way = 0; way < 2; way = way + 1) {
+            w.fours = way * has;
+            list.len = 0;
+            var d: *i64 = desk;
+            if (_tawami_grain_meets(&w, g, list, d, 23, from, to) == 0) { wrong = wrong + 1; }
+            var bits = list.len;
+            for (var i = 0; i < 4 * list.len; i = i + 1) { bits = 31 * bits + load64(list.ptr + 8 * i); }
+            if (way == 1) { wrong = wrong + (bits != sum); }
+            else {
+                sum = bits;
+                met = met + list.len;
+            }
+        }
+    }
+    w.fours = has;
+    told("grains that may meet another, a turn", f64_from(met) / 10000.0);
+    assert_eq(wrong, 0, "the same ones are found, in the same order");
+    assert(met > 2000 && met < 50000, "some of them, and not all");
+    fl_free(before);
+    fl_free(after);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Sets three f64s.
+fn set(v: *f64, x: f64, y: f64, z: f64): i64 {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
@@ -538,6 +770,8 @@ fn main() {
     test_cubes(0);
     test_cubes(1);
     test_riders();
+    test_points();
+    test_grains();
     return verdict();
 }
 

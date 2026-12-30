@@ -174,6 +174,43 @@ struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64;
 # (src/ride.cyr).
 struct TawamiRounds { list: TawamiBuf; cuts: TawamiBuf; many; count; riding: TawamiBuf; }
 
+# All grains of a world (src/grain.cyr).
+# - sorts, spans: these; many: how many grains; known: how many of them the last search of all knew, or those since;
+#   largest: the largest radius.
+# - rubs: the contacts, in fours, and olds: those from before the last search. gangs: who works on them, and hues:
+#   where each colour begins among these, and where the last one ends. early: how many fours belong to gangs. Those
+#   behind them came later.
+# - pushes: for each point how far the contacts have moved it in the last small step.
+# - bases, paces: for each point where it was at the last search of all, with its radius, and how fast, with how it
+#   rubs; for one that has strayed since: where it would have been if it had always gone as it does now. starts,
+#   gaits: the same as they were at that search. slack: twice how far somebody may be from there without being a
+#   stray. roam: how far they may go from where they were, seen from (mean_x, mean_y, mean_z), which is how fast most
+#   of them are.
+# - since: how many small steps ago it was; lasts: how many it is good for; small: for which length of a small step
+#   the pushes hold. searches, strays: how many there were in all; strayed: how many since the last search of all.
+# - table, cells: which cells there are. who, ats, ways: the grains by cells, and where these are and how fast, as
+#   bases and paces have it; behind them and four empty rows, from `homes` on, come those that have gone too far for
+#   their cell, the rovers. paths: for each grain between which corners its way lies, as TawamiCell has it. seats: for
+#   each point where it is among these.
+# - counts, blocks, meetings: what was found: for each cell and each of 14 others (itself, and 13 beyond it) how many
+#   contacts. order, heads, nexts: for putting them into fours.
+# - lates: the contacts that came later, and hooks: for each point the first of them, and 1 more, or 0. lost: who has
+#   strayed in this small step. untils: for each point up to which small step it has looked ahead, and alarms: the
+#   same as a list, for those that have to look again before the next search of all.
+# - borders: where the contacts are of which one sleeps and the other doesn't, among the first `looked` fours; -1 when
+#   somebody has fallen asleep or woken up since (src/nap.cyr).
+struct TawamiGrains {
+    sorts: TawamiBuf; spans: TawamiBuf; many; known; largest: f64;
+    rubs: TawamiBuf; olds: TawamiBuf; gangs: TawamiBuf; hues: i64[9]; early;
+    pushes: TawamiBuf; bases: TawamiBuf; paces: TawamiBuf; starts: TawamiBuf; gaits: TawamiBuf; slack: f64; roam: f64;
+    mean_x: f64; mean_y: f64; mean_z: f64; since; lasts; small: f64; searches; strays; strayed;
+    table: TawamiBuf; cells: TawamiBuf; who: TawamiBuf; ats: TawamiBuf; ways: TawamiBuf; paths: TawamiBuf;
+    seats: TawamiBuf; homes;
+    counts: TawamiBuf; blocks: TawamiBuf; meetings: TawamiBuf; order: TawamiBuf; heads: TawamiBuf; nexts: TawamiBuf;
+    lates: TawamiBuf; hooks: TawamiBuf; lost: TawamiBuf; untils: TawamiBuf; alarms: TawamiBuf; edge: f64;
+    borders: TawamiBuf; looked;
+}
+
 # What a point is, in four rows of f64s that lie apart, because a pass over the springs needs only the first:
 # - place: x, y, z, and one over its mass, or 0 while it is held fast;
 # - was: where it was before the small step that is going on, and how far it keeps away from bodies. That is far below
@@ -282,6 +319,7 @@ struct TawamiWorld {
     # slept_holds, slept_closes: what sleepers touch, out of everybody's way.
     nap: f64; naps: TawamiBuf; isle: TawamiBuf; isles: TawamiBuf; ups: TawamiBuf;
     nap_points; nap_rules; nappers; lively; woken; slept_holds: TawamiBuf; slept_closes: TawamiBuf;
+    grains: TawamiGrains;                            # src/grain.cyr
     error;
 }
 
@@ -413,6 +451,7 @@ fn tawami_init(w: *TawamiWorld): i64 {
 fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_crew_drop(w);
     _tawami_notes_drop(w);
+    _tawami_grains_drop(w);
     _tawami_buf_drop(_tawami_tiles(w));
     _tawami_buf_drop(_tawami_tiled(w));
     _tawami_buf_drop(_tawami_tile_lists(w));
@@ -629,6 +668,7 @@ fn tawami_hold(w: *TawamiWorld, id): i64 {
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 0.0;
     w.nap_points = -1;
+    _tawami_grains_anew(w);
     v.x = 0.0;
     v.y = 0.0;
     v.z = 0.0;
@@ -642,6 +682,7 @@ fn tawami_let_go(w: *TawamiWorld, id): i64 {
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
     p.w = 1.0 / v.w;
     w.nap_points = -1;
+    _tawami_grains_anew(w);
     return TAWAMI_ERR_NONE;
 }
 
@@ -10975,6 +11016,108 @@ fn _tawami_touch_free_fours(from, desk): i64 {
     return left;
 }
 
+# _tawami_touch for one body and four points at a time, as long as one of them touches it or knows of it: else
+# _tawami_touch_free_fours has less to do. desk: 0, -0, a point's mass to newtons, how the body rubs, 1, how far a
+# point comes out of a body in a small step, and all bits set, or none for the first body; then `to`, the rows of
+# `was`, of the speeds and of what the points feel, the contacts, of 48 bytes each, which are gone through with it, and
+# the row `load`.
+fn _tawami_touch_fours(from, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;0x48;0x8B;0x55;0xF0;0xC5;0xF8;0x11;0xB2;0x20;0x03;0x00;0x00;0xC5;0xF8;0x11;0xBA;0x30;0x03;0x00;0x00;
+        0xC5;0x78;0x11;0x82;0x40;0x03;0x00;0x00;0xC5;0x78;0x11;0x8A;0x50;0x03;0x00;0x00;0xC5;0x78;0x11;0x92;0x60;0x03;
+        0x00;0x00;0xC5;0x78;0x11;0x9A;0x70;0x03;0x00;0x00;0xC5;0x78;0x11;0xA2;0x80;0x03;0x00;0x00;0xC5;0x78;0x11;0xAA;
+        0x90;0x03;0x00;0x00;0xC5;0x78;0x11;0xB2;0xA0;0x03;0x00;0x00;0xC5;0x78;0x11;0xBA;0xB0;0x03;0x00;0x00;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x82;0xE0;0x00;0x00;0x00;
+        0x0F;0x87;0x04;0x06;0x00;0x00;0x4C;0x8B;0x82;0xE8;0x00;0x00;0x00;0x4C;0x8B;0x8A;0xF0;0x00;0x00;0x00;0x4C;0x8B;
+        0x92;0xF8;0x00;0x00;0x00;0x48;0x8B;0x8A;0x00;0x01;0x00;0x00;0xC5;0xFD;0x10;0x01;0xC5;0xFD;0x10;0x49;0x30;0xC5;
+        0xFD;0x10;0x51;0x60;0xC5;0xFD;0x10;0x99;0x90;0x00;0x00;0x00;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;
+        0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;
+        0xCD;0x31;0xC5;0xFD;0x10;0x1E;0xC5;0xFD;0x10;0x66;0x20;0xC5;0xFD;0x10;0x6E;0x40;0xC5;0xFD;0x10;0x76;0x60;0xC5;
+        0xE5;0x14;0xFC;0xC5;0x55;0x14;0xC6;0xC5;0xE5;0x15;0xDC;0xC5;0xD5;0x15;0xE6;0xC4;0xC3;0x45;0x06;0xE8;0x20;0xC4;
+        0xE3;0x65;0x06;0xF4;0x20;0xC4;0xC3;0x45;0x06;0xF8;0x31;0xC4;0xE3;0x65;0x06;0xDC;0x31;0xC4;0xA1;0x7D;0x10;0x24;
+        0x06;0xC4;0x21;0x7D;0x10;0x44;0x06;0x20;0xC4;0x21;0x7D;0x10;0x4C;0x06;0x40;0xC4;0x21;0x7D;0x10;0x54;0x06;0x60;
+        0xC4;0x41;0x5D;0x14;0xD8;0xC4;0x41;0x35;0x14;0xE2;0xC4;0xC1;0x5D;0x15;0xE0;0xC4;0x41;0x35;0x15;0xC2;0xC4;0x43;
+        0x25;0x06;0xCC;0x20;0xC4;0x43;0x5D;0x06;0xD0;0x20;0xC4;0x43;0x25;0x06;0xDC;0x31;0xC4;0xC3;0x5D;0x06;0xE0;0x31;
+        0xC4;0x21;0x7D;0x10;0x04;0x16;0xC4;0x21;0x7D;0x10;0x64;0x16;0x20;0xC4;0x21;0x7D;0x10;0x6C;0x16;0x40;0xC4;0x21;
+        0x7D;0x10;0x74;0x16;0x60;0xC4;0x41;0x3D;0x14;0xFC;0xC5;0xFD;0x11;0x9A;0x20;0x01;0x00;0x00;0xC4;0xC1;0x15;0x14;
+        0xDE;0xC4;0x41;0x3D;0x15;0xC4;0xC4;0x41;0x15;0x15;0xE6;0xC4;0x63;0x05;0x06;0xEB;0x20;0xC4;0x43;0x3D;0x06;0xF4;
+        0x20;0xC4;0xE3;0x05;0x06;0xDB;0x31;0xC4;0x43;0x3D;0x06;0xC4;0x31;0xC4;0x21;0x7D;0x10;0x24;0x0E;0xC4;0x21;0x7D;
+        0x10;0x7C;0x0E;0x20;0xC5;0xFD;0x11;0x8A;0x40;0x01;0x00;0x00;0xC4;0xA1;0x7D;0x10;0x4C;0x0E;0x40;0xC5;0xFD;0x11;
+        0x82;0x60;0x01;0x00;0x00;0xC4;0xA1;0x7D;0x10;0x44;0x0E;0x60;0xC4;0x41;0x1D;0x15;0xE7;0xC5;0xF5;0x15;0xC0;0xC4;
+        0xE3;0x1D;0x06;0xC0;0x31;0xC5;0xBD;0x5C;0xCC;0xC5;0x75;0x5F;0x02;0xC5;0x3D;0x57;0x42;0x20;0xC4;0x41;0x55;0x5C;
+        0xE1;0xC4;0x41;0x4D;0x5C;0xFA;0xC5;0xFD;0x11;0xA2;0x80;0x01;0x00;0x00;0xC4;0xC1;0x45;0x5C;0xE3;0xC5;0x7D;0x11;
+        0x9A;0xA0;0x01;0x00;0x00;0xC4;0x41;0x1D;0x59;0xDD;0xC5;0x7D;0x11;0x92;0xC0;0x01;0x00;0x00;0xC4;0x41;0x05;0x59;
+        0xD6;0xC4;0x41;0x25;0x58;0xD2;0xC5;0x5D;0x59;0xDB;0xC4;0x41;0x2D;0x58;0xD3;0xC4;0x41;0x6D;0x59;0xDD;0xC5;0x7D;
+        0x11;0x8A;0xE0;0x01;0x00;0x00;0xC5;0x0D;0x59;0x8A;0x60;0x01;0x00;0x00;0xC4;0x41;0x25;0x58;0xC9;0xC5;0x65;0x59;
+        0x9A;0x40;0x01;0x00;0x00;0xC4;0x41;0x35;0x58;0xCB;0xC5;0x7D;0x59;0x5A;0x40;0xC4;0x41;0x3D;0x5C;0xC2;0xC4;0x41;
+        0x25;0x59;0xC0;0xC4;0x41;0x35;0x58;0xC0;0xC5;0xFD;0x11;0xBA;0x00;0x02;0x00;0x00;0xC5;0xFD;0x10;0xBA;0x20;0x01;
+        0x00;0x00;0xC5;0xFD;0x11;0xB2;0x20;0x02;0x00;0x00;0xC5;0xC5;0xC2;0x32;0x1E;0xC5;0xFD;0xC2;0x02;0x1E;0xC5;0xCD;
+        0x54;0xC0;0xC5;0xBD;0xC2;0x3A;0x1E;0xC5;0xFD;0x11;0xAA;0x40;0x02;0x00;0x00;0xC5;0xFD;0x54;0xEF;0xC5;0xFD;0x11;
+        0xAA;0x60;0x02;0x00;0x00;0xC5;0xF5;0xC2;0x2A;0x11;0xC5;0xFD;0x11;0x8A;0x80;0x02;0x00;0x00;0xC5;0xFD;0x54;0xCD;
+        0xC5;0xFD;0x11;0x8A;0xA0;0x02;0x00;0x00;0xC5;0xED;0xC2;0x0A;0x04;0xC5;0xFD;0x11;0x82;0xC0;0x02;0x00;0x00;0xC5;
+        0xFD;0x10;0x82;0x60;0x01;0x00;0x00;0xC5;0x7D;0x11;0x82;0xE0;0x02;0x00;0x00;0xC5;0x7D;0xC2;0x02;0x04;0xC4;0xC1;
+        0x75;0x56;0xC8;0xC5;0x7D;0x10;0x82;0x40;0x01;0x00;0x00;0xC5;0xFD;0x11;0xA2;0x00;0x03;0x00;0x00;0xC5;0xBD;0xC2;
+        0x22;0x04;0xC5;0xF5;0x56;0xCC;0xC5;0xD5;0x56;0xE7;0xC5;0xCD;0x54;0xE4;0xC5;0xF5;0x56;0xCC;0xC5;0xFD;0x50;0xC1;
+        0x85;0xC0;0x0F;0x84;0x6E;0x03;0x00;0x00;0xC4;0xC1;0x35;0x59;0xCD;0xC5;0xED;0x5C;0xC9;0xC4;0xC1;0x2D;0x59;0xE5;
+        0xC5;0x9D;0x5C;0xE4;0xC5;0xA5;0x59;0xE4;0xC5;0xF5;0x5C;0xCC;0xC4;0xC1;0x35;0x59;0xE6;0xC5;0xFD;0x5C;0xE4;0xC4;
+        0xC1;0x2D;0x59;0xEE;0xC5;0x85;0x5C;0xED;0xC5;0xA5;0x59;0xED;0xC5;0xDD;0x5C;0xE5;0xC5;0xB5;0x59;0xEB;0xC5;0xBD;
+        0x5C;0xED;0xC5;0xAD;0x59;0xFB;0xC5;0x7D;0x10;0x8A;0x00;0x03;0x00;0x00;0xC5;0xB5;0x5C;0xFF;0xC5;0xA5;0x59;0xFF;
+        0xC5;0xD5;0x5C;0xEF;0xC5;0xFD;0x10;0x7A;0x60;0xC5;0xC5;0x59;0xBA;0xE0;0x02;0x00;0x00;0xC5;0x75;0x59;0xC9;0xC5;
+        0x5D;0x59;0xD4;0xC4;0x41;0x35;0x58;0xCA;0xC5;0x55;0x59;0xD5;0xC4;0x41;0x35;0x58;0xCA;0xC5;0x45;0x59;0xD7;0xC4;
+        0x41;0x35;0xC2;0xD2;0x1E;0xC4;0x41;0x7D;0x51;0xC9;0xC4;0xC1;0x45;0x5E;0xF9;0xC5;0x7D;0x10;0x8A;0x80;0x00;0x00;
+        0x00;0xC4;0xE3;0x35;0x4B;0xFF;0xA0;0xC5;0xF5;0x59;0xCF;0xC5;0x7D;0x10;0x92;0xE0;0x02;0x00;0x00;0xC4;0x41;0x15;
+        0x59;0xE2;0xC4;0xC1;0x75;0x58;0xCC;0xC5;0x7D;0x10;0xA2;0x60;0x02;0x00;0x00;0xC4;0xC1;0x75;0x54;0xCC;0xC5;0xDD;
+        0x59;0xE7;0xC4;0x41;0x2D;0x59;0xFE;0xC4;0xC1;0x5D;0x58;0xE7;0xC4;0xC1;0x5D;0x54;0xE4;0xC5;0xD5;0x59;0xEF;0xC5;
+        0xAD;0x59;0xFB;0xC5;0xD5;0x58;0xEF;0xC4;0xC1;0x55;0x54;0xEC;0xC5;0xF5;0x5C;0xFA;0xC4;0xC1;0x45;0x5E;0xFB;0xC5;
+        0x7D;0x10;0x92;0x40;0x02;0x00;0x00;0xC4;0xC1;0x45;0x58;0xFA;0xC5;0x2D;0x58;0x3A;0xC4;0x43;0x2D;0x4B;0xD7;0x60;
+        0xC5;0x7D;0x10;0xBA;0xC0;0x02;0x00;0x00;0xC4;0xE3;0x2D;0x4B;0xFF;0xF0;0xC5;0x5D;0x5C;0xD0;0xC4;0x41;0x2D;0x5E;
+        0xD3;0xC5;0x7D;0x10;0x8A;0x20;0x02;0x00;0x00;0xC4;0x41;0x2D;0x58;0xD1;0xC5;0x35;0x58;0x22;0xC4;0x43;0x35;0x4B;
+        0xCC;0x60;0xC4;0x43;0x35;0x4B;0xCA;0xF0;0xC4;0x41;0x55;0x5C;0xD0;0xC4;0x41;0x2D;0x5E;0xD3;0xC5;0x7D;0x10;0x9A;
+        0x00;0x02;0x00;0x00;0xC4;0x41;0x2D;0x58;0xD3;0xC5;0x25;0x58;0x22;0xC4;0xC3;0x25;0x4B;0xF4;0x60;0xC4;0xC3;0x4D;
+        0x4B;0xF2;0xF0;0xC4;0xE3;0x6D;0x4B;0xC9;0xF0;0xC4;0xE3;0x7D;0x4B;0xC4;0xF0;0xC4;0xE3;0x3D;0x4B;0xD5;0xF0;0xC5;
+        0xF5;0x14;0xE0;0xC5;0xED;0x14;0xEA;0xC5;0xF5;0x15;0xC0;0xC5;0xED;0x15;0xCA;0xC4;0xE3;0x5D;0x06;0xD5;0x20;0xC4;
+        0x63;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xE5;0x31;0xC4;0xE3;0x7D;0x06;0xC1;0x31;0xC5;0xF9;0x11;0x51;0x18;
+        0xC4;0xE3;0x7D;0x19;0xD1;0x01;0xC5;0xF9;0x13;0x49;0x28;0xC5;0x79;0x11;0x41;0x48;0xC4;0x63;0x7D;0x19;0xC1;0x01;
+        0xC5;0xF9;0x13;0x49;0x58;0xC5;0xF9;0x11;0x61;0x78;0xC4;0xE3;0x7D;0x19;0xE1;0x01;0xC5;0xF9;0x13;0x89;0x88;0x00;
+        0x00;0x00;0xC5;0xF9;0x11;0x81;0xA8;0x00;0x00;0x00;0xC4;0xE3;0x7D;0x19;0xC0;0x01;0xC5;0xF9;0x13;0x81;0xB8;0x00;
+        0x00;0x00;0xC5;0xFD;0x10;0x82;0x80;0x02;0x00;0x00;0xC5;0xFD;0x57;0x42;0x20;0xC5;0xFD;0x10;0x8A;0xA0;0x00;0x00;
+        0x00;0xC5;0xF5;0xC2;0xD0;0x1E;0xC4;0xE3;0x75;0x4B;0xC0;0x20;0xC4;0xC1;0x7D;0x59;0xCD;0xC5;0xC5;0x58;0xD1;0xC5;
+        0xFD;0x10;0xA2;0xA0;0x02;0x00;0x00;0xC4;0xE3;0x45;0x4B;0xD2;0x40;0xC4;0xC1;0x7D;0x59;0xEE;0xC5;0xB5;0x58;0xFD;
+        0xC4;0xE3;0x35;0x4B;0xFF;0x40;0xC5;0xFD;0x59;0xC3;0xC5;0xCD;0x58;0xD8;0xC4;0xE3;0x4D;0x4B;0xDB;0x40;0xC5;0xFD;
+        0x10;0xB2;0xE0;0x01;0x00;0x00;0xC5;0xF5;0x58;0xCE;0xC4;0xE3;0x4D;0x4B;0xC9;0x40;0xC5;0xFD;0x10;0xB2;0xC0;0x01;
+        0x00;0x00;0xC5;0xD5;0x58;0xEE;0xC4;0xE3;0x4D;0x4B;0xED;0x40;0xC5;0xFD;0x10;0xB2;0xA0;0x01;0x00;0x00;0xC5;0xFD;
+        0x58;0xC6;0xC4;0xE3;0x4D;0x4B;0xC0;0x40;0xC5;0xED;0x14;0xE7;0xC5;0xFD;0x10;0xB2;0x20;0x01;0x00;0x00;0xC5;0x65;
+        0x14;0xC6;0xC5;0xED;0x15;0xD7;0xC5;0xE5;0x15;0xDE;0xC4;0xC3;0x5D;0x06;0xF0;0x20;0xC4;0xE3;0x6D;0x06;0xFB;0x20;
+        0xC4;0xC3;0x5D;0x06;0xE0;0x31;0xC4;0xE3;0x6D;0x06;0xD3;0x31;0xC5;0xFD;0x11;0x36;0xC5;0xFD;0x11;0x7E;0x20;0xC5;
+        0xFD;0x11;0x66;0x40;0xC5;0xFD;0x11;0x56;0x60;0xC5;0xF5;0x14;0xD5;0xC5;0xFD;0x10;0x9A;0x80;0x01;0x00;0x00;0xC5;
+        0xFD;0x14;0xE3;0xC5;0xF5;0x15;0xCD;0xC5;0xFD;0x15;0xC3;0xC4;0xE3;0x6D;0x06;0xDC;0x20;0xC4;0xE3;0x75;0x06;0xE8;
+        0x20;0xC4;0xE3;0x6D;0x06;0xD4;0x31;0xC4;0xE3;0x75;0x06;0xC0;0x31;0xC4;0xA1;0x7D;0x11;0x1C;0x06;0xC4;0xA1;0x7D;
+        0x11;0x6C;0x06;0x20;0xC4;0xA1;0x7D;0x11;0x54;0x06;0x40;0xC4;0xA1;0x7D;0x11;0x44;0x06;0x60;0x48;0x8B;0x82;0x08;
+        0x01;0x00;0x00;0xC5;0xFB;0x10;0x44;0x06;0x18;0xC5;0xF9;0x16;0x44;0x06;0x38;0xC5;0xFB;0x10;0x4C;0x06;0x58;0xC5;
+        0xF1;0x16;0x4C;0x06;0x78;0xC4;0xE3;0x7D;0x18;0xC1;0x01;0xC5;0xFD;0x54;0x82;0xC0;0x00;0x00;0x00;0xC5;0xFD;0x10;
+        0x8A;0x80;0x00;0x00;0x00;0xC5;0xFD;0x10;0x92;0x60;0x02;0x00;0x00;0xC4;0xE3;0x7D;0x4B;0xC1;0x20;0xC5;0xF9;0x13;
+        0x44;0x06;0x18;0xC5;0xF9;0x17;0x44;0x06;0x38;0xC4;0xE3;0x7D;0x19;0xC0;0x01;0xC5;0xF9;0x13;0x44;0x06;0x58;0xC5;
+        0xF9;0x17;0x44;0x06;0x78;0x48;0x81;0x82;0x00;0x01;0x00;0x00;0xC0;0x00;0x00;0x00;0x48;0x81;0xC6;0x80;0x00;0x00;
+        0x00;0xE9;0xE8;0xF9;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0xC5;0xF8;0x10;0xB2;0x20;0x03;0x00;0x00;0xC5;0xF8;0x10;0xBA;0x30;0x03;0x00;0x00;0xC5;0x78;0x10;0x82;0x40;0x03;
+        0x00;0x00;0xC5;0x78;0x10;0x8A;0x50;0x03;0x00;0x00;0xC5;0x78;0x10;0x92;0x60;0x03;0x00;0x00;0xC5;0x78;0x10;0x9A;
+        0x70;0x03;0x00;0x00;0xC5;0x78;0x10;0xA2;0x80;0x03;0x00;0x00;0xC5;0x78;0x10;0xAA;0x90;0x03;0x00;0x00;0xC5;0x78;
+        0x10;0xB2;0xA0;0x03;0x00;0x00;0xC5;0x78;0x10;0xBA;0xB0;0x03;0x00;0x00;0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
 # What contacts of points with a body learn at the end of _tawami_touch, for records of 48 bytes. desk: 0, and the part
 # that they learn; then `to`.
 fn _tawami_touch_learn_fours(from, desk): i64 {
@@ -11016,7 +11159,8 @@ fn _tawami_touch_learn_fours(from, desk): i64 {
 
 # --- more.cyr ---
 
-# more.cyr — the kernels of soft solids: four cubes at a time, as machine code for processors with AVX2 (ADR 0026).
+# more.cyr — the kernels of soft solids and of sand: four cubes or contacts at a time, as machine code for processors
+# with AVX2 (ADR 0026).
 #
 # Written by scripts/fours.py, like src/fours.cyr, and a file of its own only because that one is full: cyrius distlib
 # takes no more than a megabyte. Don't change it here.
@@ -13322,15 +13466,14 @@ fn _tawami_ride_turn_fours(from, places, was, desk): i64 {
     #ifdef CYRIUS_TARGET_WIN
     asm {
         0x56;0x57;0x48;0x8B;0x55;0xE0;0xC5;0xF8;0x11;0xB2;0xC0;0x00;0x00;0x00;0xC5;0xF8;0x11;0xBA;0xD0;0x00;0x00;0x00;
-        0xC5;0x78;0x11;0x82;0xE0;0x00;0x00;0x00;0xC5;0x78;0x11;0x8A;0xF0;0x00;0x00;0x00;0xC5;0x78;0x11;0x92;0x00;0x01;
-        0x00;0x00;
+        0xC5;0x78;0x11;0x82;0xE0;0x00;0x00;0x00;0xC5;0x78;0x11;0x8A;0xF0;0x00;0x00;0x00;
     }
     #endif
     asm {
         0x48;0x8B;0x75;0xF8;0x48;0x8B;0x7D;0xF0;0x48;0x8B;0x4D;0xE8;0x48;0x8B;0x55;0xE0;0x48;0x3B;0xB2;0xA0;0x00;0x00;
-        0x00;0x0F;0x83;0x29;0x04;0x00;0x00;0x4C;0x8B;0x06;0x4C;0x8B;0x4E;0x08;0x4C;0x8B;0x56;0x10;0x4D;0x8B;0x18;0x49;
+        0x00;0x0F;0x83;0x2A;0x04;0x00;0x00;0x4C;0x8B;0x06;0x4C;0x8B;0x4E;0x08;0x4C;0x8B;0x56;0x10;0x4D;0x8B;0x18;0x49;
         0xC1;0xE3;0x05;0xC4;0xA2;0x7D;0x19;0x44;0x1F;0x18;0xC5;0xFD;0xC2;0x0A;0x1E;0xC5;0xFD;0x50;0xC1;0x85;0xC0;0x0F;
-        0x84;0xF6;0x03;0x00;0x00;0x49;0x8B;0x40;0x20;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;
+        0x84;0xF7;0x03;0x00;0x00;0x49;0x8B;0x40;0x20;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;
         0x50;0x60;0xC5;0xED;0x59;0xC9;0xC5;0xF5;0x58;0x0A;0x49;0x8B;0x40;0x28;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;
         0x07;0xC4;0xC2;0x7D;0x19;0x58;0x68;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;0x40;0x30;0x48;0xC1;0xE0;
         0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x70;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;
@@ -13341,48 +13484,48 @@ fn _tawami_ride_turn_fours(from, places, was, desk): i64 {
         0x50;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x90;0x00;0x00;0x00;0xC5;0xE5;0x59;
         0xD2;0xC5;0xF5;0x58;0xCA;0x49;0x8B;0x40;0x58;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x14;0x07;0xC4;0xC2;0x7D;0x19;
         0x98;0x98;0x00;0x00;0x00;0xC5;0xE5;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0xC4;0xA1;0x7D;0x10;0x14;0x19;0xC4;0xC1;0x7D;
-        0x10;0x1A;0xC4;0xC1;0x7D;0x10;0x61;0x18;0xC5;0xFD;0x10;0x2A;0xC4;0xE3;0x5D;0x0D;0xF5;0x08;0xC4;0xE3;0xFD;0x01;
-        0xFB;0xFF;0xC4;0x63;0xFD;0x01;0xC2;0xFF;0xC4;0xC1;0x45;0x5C;0xF8;0xC5;0xC5;0x5F;0xFD;0xC5;0xC5;0x57;0x7A;0x20;
-        0xC5;0xF5;0x5C;0xCA;0xC5;0xF5;0x59;0xD3;0xC4;0x63;0xFD;0x01;0xC2;0x55;0xC4;0x41;0x6D;0x58;0xC0;0xC4;0xE3;0xFD;
-        0x01;0xD2;0xAA;0xC5;0xBD;0x58;0xD2;0xC4;0xE3;0xFD;0x01;0xD2;0x00;0xC5;0x4D;0x59;0xC3;0xC4;0x43;0xFD;0x01;0xC8;
-        0x55;0xC4;0x41;0x3D;0x58;0xC9;0xC4;0x43;0xFD;0x01;0xC0;0xAA;0xC4;0x41;0x35;0x58;0xC0;0xC4;0x43;0xFD;0x01;0xC0;
-        0x00;0xC5;0x7D;0x10;0x4A;0x40;0xC5;0x35;0x5E;0xC8;0xC5;0xC5;0x5C;0xFA;0xC5;0xB5;0x59;0xFF;0xC5;0xBD;0x58;0xFF;
-        0xC5;0x45;0xC2;0xD5;0x1E;0xC5;0xCD;0xC2;0xED;0x04;0xC5;0xAD;0x56;0xED;0xC5;0xFD;0x50;0xC5;0x85;0xC0;0x0F;0x84;
-        0x6B;0x02;0x00;0x00;0xC5;0xBD;0x59;0xEB;0xC5;0xCD;0x5C;0xED;0xC5;0xED;0x59;0xD3;0xC5;0xF5;0x5C;0xCA;0xC5;0xB5;
-        0x59;0xC9;0xC5;0xD5;0x5C;0xC9;0xC4;0xE2;0x7D;0x19;0x56;0x18;0xC5;0xED;0x59;0xD7;0xC5;0xF5;0x59;0xE9;0xC4;0x63;
-        0xFD;0x01;0xC5;0x55;0xC4;0x41;0x55;0x58;0xC0;0xC4;0xE3;0xFD;0x01;0xED;0xAA;0xC5;0xBD;0x58;0xED;0xC4;0xE3;0xFD;
-        0x01;0xED;0x00;0xC5;0x6D;0x59;0xC2;0xC4;0x41;0x55;0xC2;0xC0;0x1E;0xC5;0xFD;0x51;0xED;0xC5;0xED;0x5E;0xD5;0xC5;
-        0xFD;0x10;0x6A;0x60;0xC4;0xE3;0x55;0x4B;0xD2;0x80;0xC5;0xF5;0x59;0xCA;0xC5;0xC5;0x59;0xD3;0xC5;0xF5;0x58;0xCA;
-        0xC4;0xC1;0x75;0x54;0xCA;0xC5;0xF5;0x5C;0xD6;0xC4;0xC1;0x6D;0x5E;0xD1;0xC4;0xE3;0x75;0x0D;0xCC;0x08;0xC4;0xC1;
-        0x7D;0x11;0x49;0x18;0xC5;0xFD;0x10;0x8A;0x80;0x00;0x00;0x00;0xC5;0xFD;0x10;0x5A;0x20;0xC5;0xE5;0x55;0xDA;0xC4;
-        0xE3;0xFD;0x01;0xE3;0x55;0xC5;0xE5;0x58;0xE4;0xC4;0xE3;0xFD;0x01;0xDB;0xAA;0xC5;0xDD;0x58;0xDB;0xC4;0xE3;0xFD;
-        0x01;0xDB;0x00;0xC5;0xF5;0x5F;0xCB;0xC5;0xFD;0x11;0x8A;0x80;0x00;0x00;0x00;0xC5;0xD5;0x5E;0xC0;0x49;0x8B;0x40;
-        0x20;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x60;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;
-        0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;
-        0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x28;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;
-        0x58;0x68;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;
-        0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x30;0x48;0xC1;0xE0;0x05;0xC5;
-        0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x70;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;
-        0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;
-        0x8B;0x40;0x38;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x78;0xC5;0xFD;0x59;0xDB;
-        0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;
-        0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x40;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;
-        0x7D;0x19;0x98;0x80;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;
-        0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x48;
-        0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x88;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;
-        0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;
-        0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x50;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;
-        0x7D;0x19;0x98;0x90;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;
-        0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x58;
-        0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x98;0x00;0x00;0x00;0xC5;0xFD;0x59;0xC3;
-        0xC4;0xE3;0xFD;0x01;0xD9;0xFF;0xC5;0xFD;0x59;0xC3;0xC5;0xFD;0x59;0xC2;0xC5;0xF5;0x58;0xC0;0xC4;0xE3;0x7D;0x0D;
-        0xC1;0x08;0xC5;0xFD;0x11;0x04;0x07;0x48;0x83;0xC6;0x20;0xE9;0xCA;0xFB;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;
-        0xD8;
+        0x10;0x1A;0xC4;0xC1;0x7D;0x10;0x61;0x18;0xC5;0xFD;0x10;0x2A;0xC4;0xE3;0x5D;0x0D;0xE5;0x08;0xC4;0xE3;0xFD;0x01;
+        0xF3;0xFF;0xC4;0xE3;0xFD;0x01;0xFA;0xFF;0xC5;0xCD;0x5C;0xF7;0xC5;0xCD;0x5F;0xF5;0xC5;0xCD;0x57;0x72;0x20;0xC5;
+        0xF5;0x5C;0xCA;0xC5;0xF5;0x59;0xD3;0xC4;0xE3;0xFD;0x01;0xFA;0x55;0xC5;0xED;0x58;0xFF;0xC4;0xE3;0xFD;0x01;0xD2;
+        0xAA;0xC5;0xC5;0x58;0xD2;0xC4;0xE3;0xFD;0x01;0xD2;0x00;0xC5;0xDD;0x59;0xFB;0xC4;0x63;0xFD;0x01;0xC7;0x55;0xC4;
+        0x41;0x45;0x58;0xC0;0xC4;0xE3;0xFD;0x01;0xFF;0xAA;0xC5;0xBD;0x58;0xFF;0xC4;0xE3;0xFD;0x01;0xFF;0x00;0xC5;0x7D;
+        0x10;0x42;0x40;0xC5;0x3D;0x5E;0xC0;0xC5;0xCD;0x5C;0xF2;0xC5;0xBD;0x59;0xF6;0xC5;0xC5;0x58;0xF6;0xC5;0x4D;0xC2;
+        0xCD;0x1E;0xC5;0xDD;0xC2;0xED;0x04;0xC5;0xB5;0x56;0xED;0xC5;0xFD;0x50;0xC5;0x85;0xC0;0x0F;0x84;0x6F;0x02;0x00;
+        0x00;0xC5;0xC5;0x59;0xEB;0xC5;0xDD;0x5C;0xED;0xC5;0xED;0x59;0xD3;0xC5;0xF5;0x5C;0xCA;0xC5;0xBD;0x59;0xC9;0xC5;
+        0xD5;0x5C;0xC9;0xC4;0xE2;0x7D;0x19;0x56;0x18;0xC5;0xED;0x59;0xD6;0xC5;0xF5;0x59;0xE9;0xC4;0xE3;0xFD;0x01;0xFD;
+        0x55;0xC5;0xD5;0x58;0xFF;0xC4;0xE3;0xFD;0x01;0xED;0xAA;0xC5;0xC5;0x58;0xED;0xC4;0xE3;0xFD;0x01;0xED;0x00;0xC5;
+        0xED;0x59;0xFA;0xC5;0xD5;0xC2;0xFF;0x1E;0xC5;0xFD;0x51;0xED;0xC5;0xED;0x5E;0xD5;0xC5;0xFD;0x10;0x6A;0x60;0xC4;
+        0xE3;0x55;0x4B;0xD2;0x70;0xC5;0xF5;0x59;0xCA;0xC5;0xCD;0x59;0xD3;0xC5;0xF5;0x58;0xCA;0xC4;0xC1;0x75;0x54;0xC9;
+        0xC5;0xF5;0x5C;0xD4;0xC4;0xC1;0x6D;0x5E;0xD0;0xC4;0xC1;0x79;0x11;0x49;0x18;0xC4;0xE3;0x7D;0x19;0xC9;0x01;0xC4;
+        0xC1;0x79;0x13;0x49;0x28;0xC5;0xFD;0x10;0x8A;0x80;0x00;0x00;0x00;0xC5;0xFD;0x10;0x5A;0x20;0xC5;0xE5;0x55;0xDA;
+        0xC4;0xE3;0xFD;0x01;0xE3;0x55;0xC5;0xE5;0x58;0xE4;0xC4;0xE3;0xFD;0x01;0xDB;0xAA;0xC5;0xDD;0x58;0xDB;0xC4;0xE3;
+        0xFD;0x01;0xDB;0x00;0xC5;0xF5;0x5F;0xCB;0xC5;0xFD;0x11;0x8A;0x80;0x00;0x00;0x00;0xC5;0xD5;0x5E;0xC0;0x49;0x8B;
+        0x40;0x20;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x60;0xC5;0xFD;0x59;0xDB;0xC4;
+        0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;
+        0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x28;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;
+        0x19;0x58;0x68;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;
+        0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x30;0x48;0xC1;0xE0;0x05;
+        0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x70;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;
+        0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;
+        0x49;0x8B;0x40;0x38;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x58;0x78;0xC5;0xFD;0x59;
+        0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;
+        0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x40;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;
+        0xC2;0x7D;0x19;0x98;0x80;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;
+        0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;
+        0x48;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x88;0x00;0x00;0x00;0xC5;0xFD;0x59;
+        0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;
+        0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;0x50;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;
+        0xC2;0x7D;0x19;0x98;0x90;0x00;0x00;0x00;0xC5;0xFD;0x59;0xDB;0xC4;0xE3;0xFD;0x01;0xE1;0xFF;0xC5;0xE5;0x59;0xDC;
+        0xC5;0xE5;0x59;0xDA;0xC5;0xF5;0x58;0xDB;0xC4;0xE3;0x65;0x0D;0xC9;0x08;0xC5;0xFD;0x11;0x0C;0x07;0x49;0x8B;0x40;
+        0x58;0x48;0xC1;0xE0;0x05;0xC5;0xFD;0x10;0x0C;0x07;0xC4;0xC2;0x7D;0x19;0x98;0x98;0x00;0x00;0x00;0xC5;0xFD;0x59;
+        0xC3;0xC4;0xE3;0xFD;0x01;0xD9;0xFF;0xC5;0xFD;0x59;0xC3;0xC5;0xFD;0x59;0xC2;0xC5;0xF5;0x58;0xC0;0xC4;0xE3;0x7D;
+        0x0D;0xC1;0x08;0xC5;0xFD;0x11;0x04;0x07;0x48;0x83;0xC6;0x20;0xE9;0xC9;0xFB;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;
+        0x75;0xD8;
     }
     #ifdef CYRIUS_TARGET_WIN
     asm {
         0xC5;0xF8;0x10;0xB2;0xC0;0x00;0x00;0x00;0xC5;0xF8;0x10;0xBA;0xD0;0x00;0x00;0x00;0xC5;0x78;0x10;0x82;0xE0;0x00;
-        0x00;0x00;0xC5;0x78;0x10;0x8A;0xF0;0x00;0x00;0x00;0xC5;0x78;0x10;0x92;0x00;0x01;0x00;0x00;0x5F;0x5E;
+        0x00;0x00;0xC5;0x78;0x10;0x8A;0xF0;0x00;0x00;0x00;0x5F;0x5E;
     }
     #endif
     #endif
@@ -16192,6 +16335,232 @@ fn _tawami_dent_calm_fours(from, places, desk): i64 {
         0x00;0x00;0xC5;0x78;0x10;0x8A;0x30;0x0D;0x00;0x00;0xC5;0x78;0x10;0x92;0x40;0x0D;0x00;0x00;0xC5;0x78;0x10;0x9A;
         0x50;0x0D;0x00;0x00;0xC5;0x78;0x10;0xA2;0x60;0x0D;0x00;0x00;0xC5;0x78;0x10;0xAA;0x70;0x0D;0x00;0x00;0xC5;0x78;
         0x10;0xB2;0x80;0x0D;0x00;0x00;0xC5;0x78;0x10;0xBA;0x90;0x0D;0x00;0x00;0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
+# _tawami_grain_rub_one for four contacts at a time, which lie together from `from` to `to`. desk: h², 0, 1, and below
+# which part of how far apart two are when they touch they are too deep in each other. The fours with such a pair are
+# listed from where `deep` says, which then says where that ended.
+fn _tawami_grains_rub_fours(from, places, were, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;0x48;0x8B;0x55;0xE0;0xC5;0xF8;0x11;0xB2;0x60;0x02;0x00;0x00;0xC5;0xF8;0x11;0xBA;0x70;0x02;0x00;0x00;
+        0xC5;0x78;0x11;0x82;0x80;0x02;0x00;0x00;0xC5;0x78;0x11;0x8A;0x90;0x02;0x00;0x00;0xC5;0x78;0x11;0x92;0xA0;0x02;
+        0x00;0x00;0xC5;0x78;0x11;0x9A;0xB0;0x02;0x00;0x00;0xC5;0x78;0x11;0xA2;0xC0;0x02;0x00;0x00;0xC5;0x78;0x11;0xAA;
+        0xD0;0x02;0x00;0x00;0xC5;0x78;0x11;0xB2;0xE0;0x02;0x00;0x00;0xC5;0x78;0x11;0xBA;0xF0;0x02;0x00;0x00;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x7D;0xF0;0x48;0x8B;0x4D;0xE8;0x48;0x8B;0x55;0xE0;0x48;0x3B;0xB2;0x80;0x00;0x00;
+        0x00;0x0F;0x83;0xEB;0x04;0x00;0x00;0x48;0x8B;0x06;0xC5;0xFD;0x10;0x04;0x01;0x48;0x8B;0x46;0x08;0xC5;0xFD;0x10;
+        0x0C;0x01;0x48;0x8B;0x46;0x10;0xC5;0xFD;0x10;0x14;0x01;0x48;0x8B;0x46;0x18;0xC5;0xFD;0x10;0x1C;0x01;0xC5;0xFD;
+        0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x5D;0x06;0xD5;0x20;0xC4;0xE3;
+        0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;0x31;0x48;0x8B;0x46;0x20;0xC5;0xFD;0x10;0x1C;0x01;0x48;0x8B;0x46;
+        0x28;0xC5;0xFD;0x10;0x24;0x01;0x48;0x8B;0x46;0x30;0xC5;0xFD;0x10;0x2C;0x01;0x48;0x8B;0x46;0x38;0xC5;0xFD;0x10;
+        0x34;0x01;0xC5;0xE5;0x14;0xFC;0xC5;0x55;0x14;0xC6;0xC5;0xE5;0x15;0xDC;0xC5;0xD5;0x15;0xE6;0xC4;0xC3;0x45;0x06;
+        0xE8;0x20;0xC4;0xE3;0x65;0x06;0xDC;0x20;0xC4;0xC3;0x45;0x06;0xE0;0x31;0xC5;0xED;0x5C;0xF5;0xC5;0xFD;0x5C;0xFB;
+        0xC5;0x75;0x5C;0xC4;0xC5;0x4D;0x59;0xCE;0xC5;0x45;0x59;0xD7;0xC4;0x41;0x35;0x58;0xCA;0xC4;0x41;0x3D;0x59;0xD0;
+        0xC4;0x41;0x35;0x58;0xCA;0xC4;0x41;0x7D;0x51;0xC9;0xC5;0x7D;0x10;0x52;0x40;0xC4;0x41;0x2D;0x5E;0xD9;0xC4;0xC1;
+        0x4D;0x59;0xF3;0xC4;0xC1;0x45;0x59;0xFB;0xC4;0x41;0x3D;0x59;0xC3;0x48;0x8B;0x06;0xC5;0x7D;0x10;0x1C;0x07;0x48;
+        0x8B;0x46;0x08;0xC5;0x7D;0x10;0x24;0x07;0x48;0x8B;0x46;0x10;0xC5;0x7D;0x10;0x2C;0x07;0x48;0x8B;0x46;0x18;0xC5;
+        0x7D;0x10;0x34;0x07;0xC4;0x41;0x25;0x14;0xFC;0xC5;0x7D;0x11;0x82;0xA0;0x00;0x00;0x00;0xC4;0x41;0x15;0x14;0xC6;
+        0xC4;0x41;0x25;0x15;0xDC;0xC4;0x41;0x15;0x15;0xE6;0xC4;0x43;0x05;0x06;0xE8;0x20;0xC4;0x43;0x25;0x06;0xF4;0x20;
+        0xC4;0x43;0x05;0x06;0xC0;0x31;0xC4;0x43;0x25;0x06;0xDC;0x31;0x48;0x8B;0x46;0x20;0xC5;0x7D;0x10;0x24;0x07;0x48;
+        0x8B;0x46;0x28;0xC5;0x7D;0x10;0x3C;0x07;0x48;0x8B;0x46;0x30;0xC5;0xFD;0x11;0xBA;0xC0;0x00;0x00;0x00;0xC5;0xFD;
+        0x10;0x3C;0x07;0x48;0x8B;0x46;0x38;0xC5;0xFD;0x11;0xB2;0xE0;0x00;0x00;0x00;0xC5;0xFD;0x10;0x34;0x07;0xC4;0x41;
+        0x1D;0x14;0xD7;0xC5;0x7D;0x11;0x8A;0x00;0x01;0x00;0x00;0xC5;0x45;0x14;0xCE;0xC4;0x41;0x1D;0x15;0xE7;0xC5;0xC5;
+        0x15;0xF6;0xC4;0xC3;0x2D;0x06;0xF9;0x20;0xC4;0x63;0x1D;0x06;0xFE;0x20;0xC4;0x43;0x2D;0x06;0xC9;0x31;0xC4;0xE3;
+        0x1D;0x06;0xF6;0x31;0xC5;0x95;0x5C;0xD2;0xC5;0xC5;0x5C;0xED;0xC5;0xED;0x5C;0xD5;0xC5;0x8D;0x5C;0xC0;0xC5;0x85;
+        0x5C;0xDB;0xC5;0xFD;0x5C;0xC3;0xC5;0xBD;0x5C;0xC9;0xC5;0xB5;0x5C;0xDC;0xC5;0xF5;0x5C;0xCB;0xC5;0xA5;0x58;0xDE;
+        0xC5;0xFD;0x10;0xA2;0x00;0x01;0x00;0x00;0xC5;0xDD;0x5C;0x6E;0x40;0xC5;0x65;0x59;0x12;0xC5;0x7D;0x10;0x62;0x40;
+        0xC4;0x41;0x1D;0x5E;0xD2;0xC5;0x7D;0x11;0x8A;0x20;0x01;0x00;0x00;0xC5;0x7D;0x10;0x8E;0x80;0x00;0x00;0x00;0xC5;
+        0x7D;0x11;0xBA;0x40;0x01;0x00;0x00;0xC5;0x7D;0x10;0xBE;0xA0;0x00;0x00;0x00;0xC5;0xFD;0x11;0xBA;0x60;0x01;0x00;
+        0x00;0xC5;0xFD;0x10;0xBE;0xC0;0x00;0x00;0x00;0xC5;0xFD;0x11;0xB2;0x80;0x01;0x00;0x00;0xC5;0xFD;0x10;0xB2;0xE0;
+        0x00;0x00;0x00;0xC5;0x7D;0x11;0x82;0xA0;0x01;0x00;0x00;0xC5;0x6D;0x59;0xC6;0xC5;0x7D;0x11;0xB2;0xC0;0x01;0x00;
+        0x00;0xC5;0x7D;0x10;0xB2;0xC0;0x00;0x00;0x00;0xC5;0x7D;0x11;0xAA;0xE0;0x01;0x00;0x00;0xC4;0x41;0x7D;0x59;0xEE;
+        0xC4;0x41;0x3D;0x58;0xC5;0xC5;0x7D;0x10;0xAA;0xA0;0x00;0x00;0x00;0xC5;0x7D;0x11;0x9A;0x00;0x02;0x00;0x00;0xC4;
+        0x41;0x75;0x59;0xDD;0xC4;0x41;0x3D;0x58;0xC3;0xC5;0x35;0x59;0xDE;0xC4;0xC1;0x05;0x59;0xE6;0xC5;0xA5;0x58;0xE4;
+        0xC4;0x41;0x45;0x59;0xDD;0xC4;0xC1;0x5D;0x58;0xE3;0xC5;0x55;0x5F;0x5A;0x20;0xC4;0x41;0x3D;0x58;0xDB;0xC4;0x41;
+        0x2D;0x59;0xDB;0xC4;0x41;0x5D;0x5C;0xDB;0xC5;0xFD;0x11;0xAA;0x20;0x02;0x00;0x00;0xC5;0xDD;0x59;0xEE;0xC5;0xB5;
+        0x5C;0xED;0xC5;0x7D;0x11;0x8A;0x40;0x02;0x00;0x00;0xC5;0x3D;0x59;0xCE;0xC4;0xC1;0x6D;0x5C;0xD1;0xC5;0xAD;0x59;
+        0xD2;0xC5;0xD5;0x5C;0xD2;0xC4;0xC1;0x5D;0x59;0xEE;0xC5;0x85;0x5C;0xED;0xC4;0x41;0x3D;0x59;0xCE;0xC4;0xC1;0x7D;
+        0x5C;0xC1;0xC5;0xAD;0x59;0xC0;0xC5;0xD5;0x5C;0xC0;0xC4;0xC1;0x5D;0x59;0xE5;0xC5;0xC5;0x5C;0xE4;0xC4;0xC1;0x3D;
+        0x59;0xED;0xC5;0xF5;0x5C;0xCD;0xC5;0xAD;0x59;0xC9;0xC5;0xDD;0x5C;0xC9;0xC5;0xA5;0x59;0x66;0x60;0xC5;0xED;0x59;
+        0xEA;0xC5;0x7D;0x59;0xC0;0xC4;0xC1;0x55;0x58;0xE8;0xC5;0x75;0x59;0xC1;0xC4;0xC1;0x55;0x58;0xE8;0xC5;0x5D;0x59;
+        0xC4;0xC4;0x41;0x55;0xC2;0xC0;0x1E;0xC5;0xFD;0x51;0xED;0xC5;0xDD;0x5E;0xE5;0xC4;0xE3;0x1D;0x4B;0xE4;0x80;0xC5;
+        0xE5;0xC2;0x5A;0x20;0x1E;0xC5;0xFD;0x10;0xAA;0x00;0x01;0x00;0x00;0xC5;0xD5;0xC2;0x6A;0x20;0x1E;0xC5;0xE5;0x54;
+        0xDD;0xC5;0xA5;0xC2;0x6A;0x20;0x1E;0xC5;0xED;0x59;0xD4;0xC5;0xA5;0x59;0xF6;0xC5;0xED;0x58;0xD6;0xC5;0xED;0x54;
+        0xD5;0xC5;0xFD;0x10;0xB2;0x40;0x02;0x00;0x00;0xC4;0xE3;0x4D;0x4B;0xD2;0x30;0xC5;0xFD;0x59;0xC4;0xC4;0x41;0x25;
+        0x59;0xC6;0xC4;0xC1;0x7D;0x58;0xC0;0xC5;0xFD;0x54;0xC5;0xC4;0xE3;0x05;0x4B;0xC0;0x30;0xC5;0xF5;0x59;0xCC;0xC4;
+        0xC1;0x25;0x59;0xE5;0xC5;0xF5;0x58;0xCC;0xC5;0xF5;0x54;0xCD;0xC4;0xE3;0x45;0x4B;0xC9;0x30;0xC5;0xFD;0x11;0x96;
+        0x80;0x00;0x00;0x00;0xC5;0xFD;0x11;0x86;0xA0;0x00;0x00;0x00;0xC5;0xFD;0x11;0x8E;0xC0;0x00;0x00;0x00;0xC5;0xED;
+        0x5C;0xD6;0xC5;0xED;0x59;0x12;0xC4;0xC1;0x7D;0x5C;0xC7;0xC5;0xFD;0x59;0x02;0xC5;0xF5;0x5C;0xCF;0xC5;0xF5;0x59;
+        0x0A;0xC5;0xFD;0x10;0xA2;0x00;0x02;0x00;0x00;0xC5;0xED;0x59;0xEC;0xC5;0xD5;0x58;0xAA;0xE0;0x01;0x00;0x00;0xC5;
+        0xDD;0x59;0xF0;0xC5;0xCD;0x58;0xB2;0xC0;0x01;0x00;0x00;0xC5;0xDD;0x59;0xF9;0xC5;0xC5;0x58;0xBA;0xA0;0x01;0x00;
+        0x00;0xC5;0x55;0x14;0xC6;0xC5;0x45;0x14;0xCC;0xC5;0xD5;0x15;0xEE;0xC5;0xC5;0x15;0xE4;0xC4;0xC3;0x3D;0x06;0xF1;
+        0x20;0xC4;0xE3;0x55;0x06;0xFC;0x20;0xC4;0x43;0x3D;0x06;0xC1;0x31;0xC4;0xE3;0x55;0x06;0xE4;0x31;0x48;0x8B;0x06;
+        0xC5;0xFD;0x11;0x34;0x07;0x48;0x8B;0x46;0x08;0xC5;0xFD;0x11;0x3C;0x07;0x48;0x8B;0x46;0x10;0xC5;0x7D;0x11;0x04;
+        0x07;0x48;0x8B;0x46;0x18;0xC5;0xFD;0x11;0x24;0x07;0xC5;0xFD;0x10;0xA2;0x80;0x01;0x00;0x00;0xC5;0xED;0x59;0xD4;
+        0xC5;0xFD;0x10;0xAA;0x60;0x01;0x00;0x00;0xC5;0xD5;0x5C;0xD2;0xC5;0xDD;0x59;0xC0;0xC5;0xFD;0x10;0xAA;0x40;0x01;
+        0x00;0x00;0xC5;0xD5;0x5C;0xC0;0xC5;0xDD;0x59;0xC9;0xC5;0xFD;0x10;0xAA;0x20;0x01;0x00;0x00;0xC5;0xD5;0x5C;0xC9;
+        0xC5;0xED;0x14;0xE8;0xC5;0xF5;0x14;0xF4;0xC5;0xED;0x15;0xC0;0xC5;0xF5;0x15;0xCC;0xC4;0xE3;0x55;0x06;0xD6;0x20;
+        0xC4;0xE3;0x7D;0x06;0xE1;0x20;0xC4;0xE3;0x55;0x06;0xEE;0x31;0xC4;0xE3;0x7D;0x06;0xC1;0x31;0x48;0x8B;0x46;0x20;
+        0xC5;0xFD;0x11;0x14;0x07;0x48;0x8B;0x46;0x28;0xC5;0xFD;0x11;0x24;0x07;0x48;0x8B;0x46;0x30;0xC5;0xFD;0x11;0x2C;
+        0x07;0x48;0x8B;0x46;0x38;0xC5;0xFD;0x11;0x04;0x07;0xC5;0xFD;0x10;0x42;0x60;0xC5;0xFD;0x59;0x46;0x40;0xC5;0xFD;
+        0x10;0x8A;0x20;0x02;0x00;0x00;0xC5;0xF5;0xC2;0xC0;0x11;0xC5;0xFD;0x54;0xC3;0xC5;0xFD;0x50;0xC0;0x85;0xC0;0x74;
+        0x15;0x48;0x8B;0x82;0x88;0x00;0x00;0x00;0x48;0x89;0x30;0x48;0x83;0xC0;0x08;0x48;0x89;0x82;0x88;0x00;0x00;0x00;
+        0x48;0x81;0xC6;0xE0;0x00;0x00;0x00;0xE9;0x08;0xFB;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xD8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0xC5;0xF8;0x10;0xB2;0x60;0x02;0x00;0x00;0xC5;0xF8;0x10;0xBA;0x70;0x02;0x00;0x00;0xC5;0x78;0x10;0x82;0x80;0x02;
+        0x00;0x00;0xC5;0x78;0x10;0x8A;0x90;0x02;0x00;0x00;0xC5;0x78;0x10;0x92;0xA0;0x02;0x00;0x00;0xC5;0x78;0x10;0x9A;
+        0xB0;0x02;0x00;0x00;0xC5;0x78;0x10;0xA2;0xC0;0x02;0x00;0x00;0xC5;0x78;0x10;0xAA;0xD0;0x02;0x00;0x00;0xC5;0x78;
+        0x10;0xB2;0xE0;0x02;0x00;0x00;0xC5;0x78;0x10;0xBA;0xF0;0x02;0x00;0x00;0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
+# _tawami_grain_meets for four grains at a time, whose places are the rows from `from` to `to`; their speeds are `ways`
+# bytes further on. one: the row of the other's place. Of those it may meet it notes where their rows are, one after
+# the other from where `found` says on the desk, which then says where that ended. desk: 0, a speed too small to
+# matter, squared, from when, until when, and the slack.
+fn _tawami_grains_meet_fours(from, ways, one, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;0x48;0x8B;0x55;0xE0;0xC5;0xF8;0x11;0xB2;0xC0;0x00;0x00;0x00;0xC5;0xF8;0x11;0xBA;0xD0;0x00;0x00;0x00;
+        0xC5;0x78;0x11;0x82;0xE0;0x00;0x00;0x00;0xC5;0x78;0x11;0x8A;0xF0;0x00;0x00;0x00;0xC5;0x78;0x11;0x92;0x00;0x01;
+        0x00;0x00;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x7D;0xF0;0x48;0x8B;0x4D;0xE8;0x48;0x8B;0x55;0xE0;0x48;0x3B;0xB2;0xA0;0x00;0x00;
+        0x00;0x0F;0x83;0x89;0x01;0x00;0x00;0xC5;0xFD;0x10;0x06;0xC5;0xFD;0x10;0x4E;0x20;0xC5;0xFD;0x10;0x56;0x40;0xC5;
+        0xFD;0x10;0x5E;0x60;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;
+        0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xD9;0x20;0xC4;0xE3;0x5D;0x06;0xE5;0x31;0xC4;0xE3;0x7D;0x06;0xC1;0x31;
+        0xC4;0xE2;0x7D;0x19;0x09;0xC4;0xE2;0x7D;0x19;0x69;0x08;0xC4;0xE2;0x7D;0x19;0x71;0x10;0xC4;0xE2;0x7D;0x19;0x79;
+        0x18;0xC5;0xED;0x5C;0xC9;0xC5;0xE5;0x5C;0xD5;0xC5;0xDD;0x5C;0xDE;0xC5;0xFD;0x10;0x24;0x3E;0xC5;0xFD;0x10;0x6C;
+        0x3E;0x20;0xC5;0xFD;0x10;0x74;0x3E;0x40;0xC5;0x7D;0x10;0x44;0x3E;0x60;0xC5;0x5D;0x14;0xCD;0xC4;0x41;0x4D;0x14;
+        0xD0;0xC5;0xDD;0x15;0xE5;0xC4;0xC1;0x4D;0x15;0xE8;0xC4;0xC3;0x35;0x06;0xF2;0x20;0xC4;0xE3;0x5D;0x06;0xE5;0x20;
+        0xC4;0xC3;0x35;0x06;0xEA;0x31;0xC4;0x62;0x7D;0x19;0x04;0x39;0xC4;0x62;0x7D;0x19;0x4C;0x39;0x08;0xC4;0x62;0x7D;
+        0x19;0x54;0x39;0x10;0xC4;0xC1;0x4D;0x5C;0xF0;0xC4;0xC1;0x5D;0x5C;0xE1;0xC4;0xC1;0x55;0x5C;0xEA;0xC5;0x75;0x59;
+        0xC6;0xC5;0x6D;0x59;0xCC;0xC4;0x41;0x3D;0x58;0xC1;0xC5;0x65;0x59;0xCD;0xC4;0x41;0x3D;0x58;0xC1;0xC5;0x7D;0x10;
+        0x0A;0xC4;0x41;0x35;0x5C;0xC0;0xC5;0x4D;0x59;0xCE;0xC5;0x5D;0x59;0xD4;0xC4;0x41;0x35;0x58;0xCA;0xC5;0x55;0x59;
+        0xD5;0xC4;0x41;0x35;0x58;0xCA;0xC5;0x35;0x58;0x4A;0x20;0xC4;0x41;0x3D;0x5E;0xC1;0xC5;0x3D;0x5F;0x42;0x40;0xC5;
+        0x3D;0x5D;0x42;0x60;0xC5;0xBD;0x59;0xF6;0xC5;0xF5;0x58;0xCE;0xC5;0xBD;0x59;0xE4;0xC5;0xED;0x58;0xD4;0xC5;0xBD;
+        0x59;0xE5;0xC5;0xE5;0x58;0xDC;0xC5;0xC5;0x58;0xC0;0xC5;0xFD;0x58;0x82;0x80;0x00;0x00;0x00;0xC5;0xF5;0x59;0xC9;
+        0xC5;0xED;0x59;0xD2;0xC5;0xF5;0x58;0xCA;0xC5;0xE5;0x59;0xD3;0xC5;0xF5;0x58;0xCA;0xC5;0xFD;0x59;0xC0;0xC5;0xF5;
+        0xC2;0xC0;0x11;0xC5;0xFD;0x50;0xC0;0x85;0xC0;0x74;0x32;0x4C;0x8B;0x82;0xA8;0x00;0x00;0x00;0x44;0x0F;0xBC;0xC8;
+        0x44;0x8D;0x50;0xFF;0x49;0xC1;0xE1;0x05;0x49;0x01;0xF1;0x4C;0x3B;0x8A;0xA0;0x00;0x00;0x00;0x73;0x0C;0x4D;0x89;
+        0x08;0x49;0x83;0xC0;0x08;0x44;0x21;0xD0;0x75;0xDC;0x4C;0x89;0x82;0xA8;0x00;0x00;0x00;0x48;0x83;0xEE;0x80;0xE9;
+        0x6A;0xFE;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xD8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0xC5;0xF8;0x10;0xB2;0xC0;0x00;0x00;0x00;0xC5;0xF8;0x10;0xBA;0xD0;0x00;0x00;0x00;0xC5;0x78;0x10;0x82;0xE0;0x00;
+        0x00;0x00;0xC5;0x78;0x10;0x8A;0xF0;0x00;0x00;0x00;0xC5;0x78;0x10;0x92;0x00;0x01;0x00;0x00;0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
+# _tawami_grains_lean before the contacts for the rows of four grains at a time from `from` on; it stops before less
+# than four.
+fn _tawami_grains_lean_fours(from, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x02;0x77;0x7C;0x4C;0x8B;
+        0x42;0x08;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;0x10;0x0C;0x06;0xC5;0xFD;0x58;0xC9;0xC5;0xFD;0x11;0x0E;0xC4;0xA1;
+        0x7D;0x11;0x04;0x06;0xC5;0xFD;0x10;0x46;0x20;0xC4;0xA1;0x7D;0x10;0x4C;0x06;0x20;0xC5;0xFD;0x58;0xC9;0xC5;0xFD;
+        0x11;0x4E;0x20;0xC4;0xA1;0x7D;0x11;0x44;0x06;0x20;0xC5;0xFD;0x10;0x46;0x40;0xC4;0xA1;0x7D;0x10;0x4C;0x06;0x40;
+        0xC5;0xFD;0x58;0xC9;0xC5;0xFD;0x11;0x4E;0x40;0xC4;0xA1;0x7D;0x11;0x44;0x06;0x40;0xC5;0xFD;0x10;0x46;0x60;0xC4;
+        0xA1;0x7D;0x10;0x4C;0x06;0x60;0xC5;0xFD;0x58;0xC9;0xC5;0xFD;0x11;0x4E;0x60;0xC4;0xA1;0x7D;0x11;0x44;0x06;0x60;
+        0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;0x78;0xFF;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
+# _tawami_grains_lean after the contacts for the rows of four grains at a time from `from` on; it stops before less
+# than four.
+fn _tawami_grains_learn_fours(from, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x02;0x77;0x66;0x4C;0x8B;
+        0x42;0x08;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;0x10;0x0C;0x06;0xC5;0xFD;0x5C;0xC1;0xC4;0xA1;0x7D;0x11;0x04;0x06;
+        0xC5;0xFD;0x10;0x46;0x20;0xC4;0xA1;0x7D;0x10;0x4C;0x06;0x20;0xC5;0xFD;0x5C;0xC1;0xC4;0xA1;0x7D;0x11;0x44;0x06;
+        0x20;0xC5;0xFD;0x10;0x46;0x40;0xC4;0xA1;0x7D;0x10;0x4C;0x06;0x40;0xC5;0xFD;0x5C;0xC1;0xC4;0xA1;0x7D;0x11;0x44;
+        0x06;0x40;0xC5;0xFD;0x10;0x46;0x60;0xC4;0xA1;0x7D;0x10;0x4C;0x06;0x60;0xC5;0xFD;0x5C;0xC1;0xC4;0xA1;0x7D;0x11;
+        0x44;0x06;0x60;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xEB;0x8E;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x5F;0x5E;
+    }
+    #endif
+    #endif
+    return left;
+}
+
+# _tawami_grains_stray for the rows of four grains at a time from `from` on: it stops before four of which one has
+# strayed, or before less than four. desk: h, how far gravity brings one in a small step, how long ago the search will
+# be at its end, and how far is too far, squared.
+fn _tawami_grains_stray_fours(from, desk): i64 {
+    var left = from;
+    #ifdef CYRIUS_ARCH_X86
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x56;0x57;
+    }
+    #endif
+    asm {
+        0x48;0x8B;0x75;0xF8;0x48;0x8B;0x55;0xF0;0x48;0x8D;0x86;0x80;0x00;0x00;0x00;0x48;0x3B;0x82;0x80;0x00;0x00;0x00;
+        0x0F;0x87;0x32;0x01;0x00;0x00;0x4C;0x8B;0x82;0x88;0x00;0x00;0x00;0x4C;0x8B;0x8A;0x90;0x00;0x00;0x00;0x4C;0x8B;
+        0x92;0x98;0x00;0x00;0x00;0xC5;0xFD;0x10;0x06;0xC4;0xA1;0x7D;0x10;0x0C;0x06;0xC5;0xF5;0x59;0x0A;0xC5;0xFD;0x58;
+        0xC1;0xC5;0xFD;0x58;0x42;0x20;0xC4;0xA1;0x7D;0x10;0x0C;0x0E;0xC4;0xA1;0x7D;0x10;0x14;0x16;0xC5;0xED;0x59;0x52;
+        0x40;0xC5;0xF5;0x58;0xCA;0xC5;0xFD;0x5C;0xC1;0xC5;0xFD;0x10;0x4E;0x20;0xC4;0xA1;0x7D;0x10;0x54;0x06;0x20;0xC5;
+        0xED;0x59;0x12;0xC5;0xF5;0x58;0xCA;0xC5;0xF5;0x58;0x4A;0x20;0xC4;0xA1;0x7D;0x10;0x54;0x0E;0x20;0xC4;0xA1;0x7D;
+        0x10;0x5C;0x16;0x20;0xC5;0xE5;0x59;0x5A;0x40;0xC5;0xED;0x58;0xD3;0xC5;0xF5;0x5C;0xCA;0xC5;0xFD;0x10;0x56;0x40;
+        0xC4;0xA1;0x7D;0x10;0x5C;0x06;0x40;0xC5;0xE5;0x59;0x1A;0xC5;0xED;0x58;0xD3;0xC5;0xED;0x58;0x52;0x20;0xC4;0xA1;
+        0x7D;0x10;0x5C;0x0E;0x40;0xC4;0xA1;0x7D;0x10;0x64;0x16;0x40;0xC5;0xDD;0x59;0x62;0x40;0xC5;0xE5;0x58;0xDC;0xC5;
+        0xED;0x5C;0xD3;0xC5;0xFD;0x10;0x5E;0x60;0xC4;0xA1;0x7D;0x10;0x64;0x06;0x60;0xC5;0xDD;0x59;0x22;0xC5;0xE5;0x58;
+        0xDC;0xC5;0xE5;0x58;0x5A;0x20;0xC4;0xA1;0x7D;0x10;0x64;0x0E;0x60;0xC4;0xA1;0x7D;0x10;0x6C;0x16;0x60;0xC5;0xD5;
+        0x59;0x6A;0x40;0xC5;0xDD;0x58;0xE5;0xC5;0xE5;0x5C;0xDC;0xC5;0xFD;0x14;0xE1;0xC5;0xED;0x14;0xEB;0xC5;0xFD;0x15;
+        0xC1;0xC5;0xED;0x15;0xCB;0xC4;0xE3;0x5D;0x06;0xD5;0x20;0xC4;0xE3;0x7D;0x06;0xC1;0x20;0xC4;0xE3;0x5D;0x06;0xCD;
+        0x31;0xC5;0xED;0x59;0xD2;0xC5;0xFD;0x59;0xC0;0xC5;0xED;0x58;0xC0;0xC5;0xF5;0x59;0xC9;0xC5;0xFD;0x58;0xC1;0xC5;
+        0xFD;0xC2;0x42;0x60;0x12;0xC5;0xFD;0x50;0xC0;0x83;0xF8;0x0F;0x75;0x0C;0x48;0x81;0xC6;0x80;0x00;0x00;0x00;0xE9;
+        0xBA;0xFE;0xFF;0xFF;0xC5;0xF8;0x77;0x48;0x89;0x75;0xE8;
+    }
+    #ifdef CYRIUS_TARGET_WIN
+    asm {
+        0x5F;0x5E;
     }
     #endif
     #endif
@@ -23287,6 +23656,7 @@ fn _tawami_ride_ready(w: *TawamiWorld): i64 {
     if (b.len == need && w.ride_wide == riders.len) { return 1; }
     var fresh: TawamiBuf;
     _tawami_buf_init(&fresh);
+    if (_tawami_buf_room(&fresh, need + 1, sizeof(TawamiTouch)) == 0) { return 0; }                # as in src/touch.cyr
     if (_tawami_buf_add(&fresh, need, sizeof(TawamiTouch)) == 0) { return 0; }
     var row = w.ride_wide * sizeof(TawamiTouch);
     for (var i = 0; row > 0 && i < b.len / w.ride_wide; i = i + 1) {
@@ -26729,6 +27099,8 @@ fn _tawami_touch_ready(w: *TawamiWorld): i64 {
     if (_tawami_buf_room(_tawami_nexts(w), need, _TAWAMI_ROW) == 0) { return 0; }
     var fresh: TawamiBuf;
     _tawami_buf_init(&fresh);
+    # One more than there are: a kernel takes the force of the last one with the word behind it.
+    if (_tawami_buf_room(&fresh, need + 1, sizeof(TawamiTouch)) == 0) { return 0; }
     if (_tawami_buf_add(&fresh, need, sizeof(TawamiTouch)) == 0) { return 0; }
     if (w.wide > 0) {
         for (var i = 0; i < b.len / w.wide; i = i + 1) {
@@ -26898,9 +27270,22 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
             _tawami_put_four(desk, 1, -0.0);
             _tawami_put_four(desk, 2, hh);
         }
+        var other: i64[_TAWAMI_DESK + 8];
+        var busy: *i64 = _tawami_desk_at(&other);
+        if (w.fours == 1) {
+            _tawami_put_four(busy, 0, 0.0);
+            _tawami_put_four(busy, 1, -0.0);
+            _tawami_put_four(busy, 2, hh);
+            _tawami_put_four(busy, 3, s.rub);
+            _tawami_put_four(busy, 4, 1.0);
+            _tawami_put_four(busy, 5, _tawami_creep() * h);
+            for (var j = 24; j < 28; j = j + 1) { busy[j] = 0 - (i > 0); }
+        }
         for (var left = many; left > 0; left = left - 1) {
-            if (w.fours == 1 && ((many - left) & 3) == 0) {                  # go past those that are free
-                var at: i64 = p;
+            # Past those that are free, and then past those that aren't, four at a time.
+            while (w.fours == 1 && left > 3) {
+                var begin: i64 = p;
+                var at = begin;
                 desk[12] = at + left * _TAWAMI_ROW;
                 desk[13] = q;
                 desk[13] = desk[13] - at;
@@ -26914,9 +27299,13 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
                     desk[17] = l;
                     desk[17] = desk[17] - at;
                 }
-                var did = (_tawami_touch_free_fours(at, desk) - at) / _TAWAMI_ROW;
+                at = _tawami_touch_free_fours(at, desk);
+                for (var j = 12; j < 17; j = j + 1) { busy[j + 16] = desk[j]; }
+                busy[33] = l;
+                busy[33] = busy[33] - begin;
+                if (at + 4 * _TAWAMI_ROW <= desk[12]) { at = _tawami_touch_fours(at, busy); }
+                var did = (at - begin) / _TAWAMI_ROW;
                 left = left - did;
-                if (left == 0) { break; }
                 p = p + did;
                 q = q + did;
                 v = v + did;
@@ -26924,6 +27313,7 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
                 n = n + did;
                 t = t + did;
             }
+            if (left == 0) { break; }
             # What the contact has learned is already in the place (_tawami_touch_remember).
             t.force = t.knows;
             t.force_y = t.knows_y;
@@ -26939,6 +27329,10 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
                     _tawami_add(p, n, out);
                     _tawami_add(q, n, out);
                 }
+            } elif (p.w > 0.0) {                     # -0 becomes 0, as in all others
+                p.x = p.x + 0.0;
+                p.y = p.y + 0.0;
+                p.z = p.z + 0.0;
             }
             p = p + 1;
             q = q + 1;
@@ -31932,6 +32326,1898 @@ fn _tawami_clump_all(w: *TawamiWorld): i64 {
     return 0;
 }
 
+# --- grain.cyr ---
+
+# grain.cyr — sand: grains as small balls that touch and rub, and don't turn (ADR 0035).
+#
+# Each grain is a point with a radius, which is how far it keeps from bodies and cloths, too. Two that touch push each
+# other apart and rub, up to `rub` times that push. What a contact pushes with is known in the next small step, and
+# that is all it takes for a heap to come to rest: after it has been poured nothing in it moves any more, to the last
+# bit. As the grains don't turn, they needn't be rough to stand steeply, and how steep a heap is follows from `rub`
+# alone. So whoever makes sand says how steep it stands.
+#
+# Who is near whom is found with cells of space. The contacts are worked on block by block: each belongs to the cell at
+# the lower corner of the two in which its grains are, so it reaches no further than the next cell in each direction,
+# and two cells of the same colour, out of eight, have nothing in common. Four of these go side by side, contact by
+# contact, which a kernel can do in one, and other fours on other threads. The order is always the same, for any number
+# of threads.
+
+# What a sand is made of.
+# - radius: of a grain, in metres. uneven: by how much single grains are larger or smaller, as a part of that, from 0 to
+#   0.5. Without it they lie in rows, as cannonballs do. 0.1 is enough.
+# - density: of the stuff, not of the heap, in kg/m³: 2650 for quartz. A heap of balls has 0.6 of it.
+# - slope: how steep a heap of it stands: the tangent of that angle, 0.6 for dry sand, which is 31 degrees.
+struct TawamiSand { radius: f64; uneven: f64; density: f64; slope: f64; }
+
+# The same as the world keeps it. rub: how one grain rubs on another.
+struct TawamiGrit { radius: f64; uneven: f64; density: f64; rub: f64; }
+
+# Points one after the other that are grains of one sort.
+struct TawamiSpan { first; many; sort; }
+
+# Four contacts that have no grain in common. a, b: how far their grains are from the first point, in bytes. near: how
+# far apart the middles of two are when they touch. rub: how they rub. x, y, z: with what force b pushes a, in newtons,
+# in the small step before. A lane that isn't needed has two points behind the last one that never touch.
+struct TawamiRubs { a: i64[4]; b: i64[4]; near: f64[4]; rub: f64[4]; x: f64[4]; y: f64[4]; z: f64[4]; }
+
+# A cell of space with something in it. x, y, z: which one. first, many: its grains, in the order of the cells.
+# blocks: the first of the lists of contacts that belong to it, and 1 more, or 0; total: how many contacts these have.
+# low, high: between which corners its grains are and go until the next search of all, seen from the mean speed.
+struct TawamiCell { x; y; z; first; many; blocks; total; low: TawamiFour; high: TawamiFour; }
+
+# Between which corners something is and goes.
+struct TawamiPath { low: TawamiFour; high: TawamiFour; }
+
+# A list of contacts between the grains of two cells. first, many: where among those that were found. next: the next
+# list of the same owner, and 1 more, or 0.
+struct TawamiBlock { first; many; next; }
+
+# A contact as it is found.
+struct TawamiMeeting { a; b; near: f64; rub: f64; }
+
+# A contact that came after the last search of all. on_a, on_b: the next one of the same grain, and 1 more, or 0.
+struct TawamiLate { a; b; on_a; on_b; }
+
+# Point `id` has to look again at small step `when`.
+struct TawamiAlarm { when; id; }
+
+# Four owners of one colour that are worked on side by side. first: their first four contacts among all; long: how many
+# fours. idle: 1 when all of their grains sleep or are held. owners: whose; -1 for none.
+struct TawamiGang { first; long; idle; owners: i64[4]; }
+
+#inline
+fn _tawami_grains(w: *TawamiWorld): *TawamiGrains { var p = w; return p + offsetof(TawamiWorld, grains); }
+#inline
+fn _tawami_as_grits(p): *TawamiGrit { return p; }
+#inline
+fn _tawami_as_spans(p): *TawamiSpan { return p; }
+#inline
+fn _tawami_as_cells(p): *TawamiCell { return p; }
+#inline
+fn _tawami_as_blocks(p): *TawamiBlock { return p; }
+#inline
+fn _tawami_as_lates(p): *TawamiLate { return p; }
+#inline
+fn _tawami_as_alarms(p): *TawamiAlarm { return p; }
+#inline
+fn _tawami_as_meetings(p): *TawamiMeeting { return p; }
+#inline
+fn _tawami_as_paths(p): *TawamiPath { return p; }
+#inline
+fn _tawami_as_gangs(p): *TawamiGang { return p; }
+
+# The buffer that begins `at` bytes into the grains.
+#inline
+fn _tawami_grain_buf(g: *TawamiGrains, at): *TawamiBuf { var p: i64 = g; return p + at; }
+#inline
+fn _tawami_g_sorts(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, sorts)); }
+#inline
+fn _tawami_g_spans(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, spans)); }
+#inline
+fn _tawami_g_rubs(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, rubs)); }
+#inline
+fn _tawami_g_olds(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, olds)); }
+#inline
+fn _tawami_g_gangs(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, gangs)); }
+#inline
+fn _tawami_g_pushes(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, pushes)); }
+#inline
+fn _tawami_g_bases(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, bases)); }
+#inline
+fn _tawami_g_paces(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, paces)); }
+#inline
+fn _tawami_g_starts(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, starts)); }
+#inline
+fn _tawami_g_gaits(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, gaits)); }
+#inline
+fn _tawami_g_table(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, table)); }
+#inline
+fn _tawami_g_cells(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, cells)); }
+#inline
+fn _tawami_g_who(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, who)); }
+#inline
+fn _tawami_g_ats(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, ats)); }
+#inline
+fn _tawami_g_ways(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, ways)); }
+#inline
+fn _tawami_g_paths(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, paths)); }
+#inline
+fn _tawami_g_seats(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, seats)); }
+#inline
+fn _tawami_g_counts(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, counts)); }
+#inline
+fn _tawami_g_blocks(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, blocks)); }
+#inline
+fn _tawami_g_meetings(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, meetings)); }
+#inline
+fn _tawami_g_order(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, order)); }
+#inline
+fn _tawami_g_heads(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, heads)); }
+#inline
+fn _tawami_g_nexts(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, nexts)); }
+#inline
+fn _tawami_g_lates(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, lates)); }
+#inline
+fn _tawami_g_hooks(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, hooks)); }
+#inline
+fn _tawami_g_lost(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, lost)); }
+#inline
+fn _tawami_g_untils(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, untils)); }
+#inline
+fn _tawami_g_borders(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, borders)); }
+#inline
+fn _tawami_g_alarms(g: *TawamiGrains): *TawamiBuf { return _tawami_grain_buf(g, offsetof(TawamiGrains, alarms)); }
+
+# Frees all of it.
+fn _tawami_grains_drop(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    _tawami_buf_drop(_tawami_g_sorts(g));
+    _tawami_buf_drop(_tawami_g_spans(g));
+    _tawami_buf_drop(_tawami_g_rubs(g));
+    _tawami_buf_drop(_tawami_g_olds(g));
+    _tawami_buf_drop(_tawami_g_gangs(g));
+    _tawami_buf_drop(_tawami_g_pushes(g));
+    _tawami_buf_drop(_tawami_g_bases(g));
+    _tawami_buf_drop(_tawami_g_paces(g));
+    _tawami_buf_drop(_tawami_g_starts(g));
+    _tawami_buf_drop(_tawami_g_gaits(g));
+    _tawami_buf_drop(_tawami_g_table(g));
+    _tawami_buf_drop(_tawami_g_cells(g));
+    _tawami_buf_drop(_tawami_g_who(g));
+    _tawami_buf_drop(_tawami_g_ats(g));
+    _tawami_buf_drop(_tawami_g_ways(g));
+    _tawami_buf_drop(_tawami_g_paths(g));
+    _tawami_buf_drop(_tawami_g_seats(g));
+    _tawami_buf_drop(_tawami_g_counts(g));
+    _tawami_buf_drop(_tawami_g_blocks(g));
+    _tawami_buf_drop(_tawami_g_meetings(g));
+    _tawami_buf_drop(_tawami_g_order(g));
+    _tawami_buf_drop(_tawami_g_heads(g));
+    _tawami_buf_drop(_tawami_g_nexts(g));
+    _tawami_buf_drop(_tawami_g_lates(g));
+    _tawami_buf_drop(_tawami_g_hooks(g));
+    _tawami_buf_drop(_tawami_g_lost(g));
+    _tawami_buf_drop(_tawami_g_untils(g));
+    _tawami_buf_drop(_tawami_g_alarms(g));
+    _tawami_buf_drop(_tawami_g_borders(g));
+    return 0;
+}
+
+# ── making sand ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How a grain rubs on another when a heap of them stands with the tangent `slope`. Grains that don't turn hold each
+# other better than round ones that roll, so that is less than one would think. The curve is through the slopes of 72
+# heaps that were poured with this library (note 023).
+fn _tawami_grain_rub(slope: f64): f64 {
+    if (slope <= 0.22) { return 0.0; }
+    return (f64_sqrt(1.88 * 1.88 + 4.0 * 1.83 * (slope - 0.22)) - 1.88) / (2.0 * 1.83);
+}
+
+# Tells the world of a sand: its number, for tawami_grain, or -1 with an error: TAWAMI_ERR_STUFF when a number is out
+# of range. A grain has 10 µm to 10 m. A slope is at most 1.6, which is 58 degrees, and no heap is flatter than 0.22:
+# that is how it stands without any rubbing.
+fn tawami_sand(w: *TawamiWorld, s: *TawamiSand): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    var fine = s.radius >= 0.00001 && s.radius <= 10.0 && s.uneven >= 0.0 && s.uneven <= 0.5;
+    fine = fine && s.density > 0.0 && s.density <= 1000000.0 && s.slope >= 0.0 && s.slope <= 1.6;
+    if (fine == 0) { _tawami_fail(w, TAWAMI_ERR_STUFF); return -1; }
+    var b: *TawamiBuf = _tawami_g_sorts(_tawami_grains(w));
+    var to: *TawamiGrit = _tawami_as_grits(_tawami_buf_add(b, 1, sizeof(TawamiGrit)));
+    if (to == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    to.radius = s.radius;
+    to.uneven = s.uneven;
+    to.density = s.density;
+    to.rub = _tawami_grain_rub(s.slope);
+    return b.len - 1;
+}
+
+# Adds a grain of sand number `sand` at (x, y, z), at rest: which point it is, or -1. How large it is follows from how
+# many there are already, so the same calls make the same sand. A grain is a point in everything else: tawami_push
+# throws it, tawami_move puts it somewhere else, and tawami_where says where it is.
+fn tawami_grain(w: *TawamiWorld, sand, x: f64, y: f64, z: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    var g: *TawamiGrains = _tawami_grains(w);
+    var b: *TawamiBuf = _tawami_g_sorts(g);
+    if (sand < 0 || sand >= b.len) { _tawami_fail(w, TAWAMI_ERR_STUFF); return -1; }
+    var s: *TawamiGrit = _tawami_as_grits(b.ptr) + sand;
+    var mix = _tawami_place_of(g.many, sand, 7, 1 << 40);
+    var r: f64 = s.radius * (1.0 + s.uneven * (f64_from(mix >> 8) / 2147483648.0 - 1.0));
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    if (_tawami_buf_room(spans, spans.len + 1, sizeof(TawamiSpan)) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_MEMORY);
+        return -1;
+    }
+    var id = tawami_point(w, x, y, z, 4.1887902047863905 * r * r * r * s.density);
+    if (id < 0) { return -1; }
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    keep.w = r;
+    var last: *TawamiSpan = _tawami_as_spans(spans.ptr) + spans.len - 1;
+    if (spans.len > 0 && last.sort == sand && last.first + last.many == id) {
+        last.many = last.many + 1;
+    } else {
+        last = _tawami_as_spans(_tawami_buf_add(spans, 1, sizeof(TawamiSpan)));
+        last.first = id;
+        last.many = 1;
+        last.sort = sand;
+    }
+    g.many = g.many + 1;
+    g.largest = _tawami_more(g.largest, r);
+    return id;
+}
+
+# How many grains there are in the world.
+#must_use
+fn tawami_grains(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    return g.many;
+}
+
+# How large point `id` is when it is a grain, as a radius in metres; or 0.0. For who draws it.
+#must_use
+fn tawami_grain_radius(w: *TawamiWorld, id): f64 {
+    var spans: *TawamiBuf = _tawami_g_spans(_tawami_grains(w));
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        if (id >= s.first && id < s.first + s.many) {
+            var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
+            return keep.w;
+        }
+    }
+    return 0.0;
+}
+
+# ── who is near whom ────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How much further apart than touching two may be and still be a pair, as a part of the largest radius. And how far
+# from where it was at the last search of all a grain may go without being a rover, in the same.
+#inline
+fn _tawami_grain_slack(): f64 { return 0.3; }
+#inline
+fn _tawami_grain_roam(): f64 { return 1.2; }
+
+# How far a grain that has strayed looks ahead, in largest radii.
+#inline
+fn _tawami_grain_sight(): f64 { return 3.0; }
+
+# For how many small steps a search of all is good at most, and at least, unless too many stray.
+const _TAWAMI_GRAIN_LASTS = 1000;
+const _TAWAMI_GRAIN_LEAST = 4;
+
+# Where grain `id` is put when it isn't to be found in its cell: nobody else is there.
+#inline
+fn _tawami_nowhere_of(id): f64 { return _tawami_nowhere() * f64_from(id + 1); }
+
+# Further away than anything is.
+#inline
+fn _tawami_nowhere(): f64 { return 1000000000000.0 * 1000000000000.0 * 1000000000000.0; }
+
+# The whole number below x.
+#inline
+fn _tawami_floor_of(x: f64): i64 {
+    var i = f64_to(x);
+    if (f64_from(i) > x) { i = i - 1; }
+    return i;
+}
+
+# Room for all that is kept for each point, and for the eight points behind the last one that lanes without a contact
+# have: two and two, a metre apart. Grains that are new look around at the next small step. 1, or 0 when memory is
+# refused.
+#must_use
+fn _tawami_grains_ready(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var points = tawami_points(w);
+    if (_tawami_buf_room(_tawami_place(w), points + 8, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_was(w), points + 8, _TAWAMI_ROW) == 0) { return 0; }
+    var push: *TawamiBuf = _tawami_g_pushes(g);
+    var had = push.len;
+    if (had < points) {
+        if (_tawami_buf_add(push, points - had, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_bases(g), points - had, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_paces(g), points - had, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_starts(g), points - had, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_gaits(g), points - had, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_seats(g), points - had, 8) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_untils(g), points - had, 8) == 0) { return 0; }
+        if (_tawami_buf_add(_tawami_g_hooks(g), points - had, 8) == 0) { return 0; }
+        # Lanes without a contact have other points now.
+        var rubs: *TawamiBuf = _tawami_g_rubs(g);
+        for (var i = 0; i < 8 * rubs.len; i = i + 1) {
+            var at = rubs.ptr + (i >> 3) * sizeof(TawamiRubs) + 8 * (i & 7);
+            var of = load64(at);
+            if (of >= had * _TAWAMI_ROW) { store64(at, of + (points - had) * _TAWAMI_ROW); }
+        }
+    }
+    for (var k = 0; k < 8; k = k + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), points + k);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), points + k);
+        p.x = f64_from(k >> 2);
+        p.y = 0.0;
+        p.z = 0.0;
+        p.w = 1.0;
+        *q = *p;
+    }
+    if (g.small != w.small) {                        # what the contacts know is for another length of a small step
+        memset(push.ptr, 0, push.len * _TAWAMI_ROW);
+        var rubs: *TawamiBuf = _tawami_g_rubs(g);
+        rubs.len = 0;
+        g.lasts = 0;
+        g.small = w.small;
+    }
+    if (g.lasts == 0) {
+        g.known = g.many;
+        return 1;
+    }
+    return _tawami_grains_greet(w, g);
+}
+
+# Those that are new since the last search of all go among the rovers. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_greet(w: *TawamiWorld, g: *TawamiGrains): i64 {
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    var sorts: *TawamiBuf = _tawami_g_sorts(g);
+    var new = g.many - g.known;
+    if (new == 0) { return 1; }
+    var i = spans.len;
+    while (new > 0) {
+        i = i - 1;
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var sort: *TawamiGrit = _tawami_as_grits(sorts.ptr) + s.sort;
+        var n = s.many;
+        if (n > new) { n = new; }
+        for (var id = s.first + s.many - n; id < s.first + s.many; id = id + 1) {
+            var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+            var a: *TawamiFour = _tawami_row(_tawami_g_starts(g), id);
+            a.x = _tawami_nowhere_of(id);
+            a.y = 0.0;
+            a.z = 0.0;
+            a.w = q.w;
+            var b: *TawamiFour = _tawami_row(_tawami_g_gaits(g), id);
+            b.x = 0.0;
+            b.y = 0.0;
+            b.z = 0.0;
+            b.w = sort.rub;
+            *_tawami_row(_tawami_g_bases(g), id) = *a;
+            *_tawami_row(_tawami_g_paces(g), id) = *b;
+            if (_tawami_grain_roves(g, id) == 0) { return 0; }
+            var u: *TawamiBuf = _tawami_g_untils(g);
+            store64(u.ptr + 8 * id, g.lasts);        # it is a stray by where it is
+        }
+        new = new - n;
+    }
+    g.known = g.many;
+    return 1;
+}
+
+# How many rovers there are.
+#inline
+fn _tawami_rovers(g: *TawamiGrains): i64 {
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    return ats.len - g.homes;
+}
+
+# Point `id` goes among the rovers, and isn't in its cell any more. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grain_roves(g: *TawamiGrains, id): i64 {
+    var who: *TawamiBuf = _tawami_g_who(g);
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    var ways: *TawamiBuf = _tawami_g_ways(g);
+    var seats: *TawamiBuf = _tawami_g_seats(g);
+    var at = ats.len;
+    if (_tawami_buf_room(who, at + 5, 8) == 0 || _tawami_buf_room(ats, at + 5, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(ways, at + 5, _TAWAMI_ROW) == 0) { return 0; }
+    who.len = at + 1;
+    ats.len = at + 1;
+    ways.len = at + 1;
+    store64(seats.ptr + 8 * id, at);
+    store64(who.ptr + 8 * at, id);
+    *_tawami_row(ats, at) = *_tawami_row(_tawami_g_bases(g), id);
+    *_tawami_row(ways, at) = *_tawami_row(_tawami_g_paces(g), id);
+    return 1;
+}
+
+# The cell at (x, y, z), or 0 when there is none; made when `make` is 1, and 0 then when memory is refused.
+fn _tawami_grain_cell(g: *TawamiGrains, x, y, z, make): *TawamiCell {
+    var t: *TawamiBuf = _tawami_g_table(g);
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var at = _tawami_place_of(x, y, z, t.len);
+    while (1 == 1) {
+        var i = load64(t.ptr + 8 * at);
+        if (i == 0) { break; }
+        var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i - 1;
+        if (c.x == x && c.y == y && c.z == z) { return c; }
+        at = (at + 1) & (t.len - 1);
+    }
+    if (make == 0) { return 0; }
+    var c: *TawamiCell = _tawami_as_cells(_tawami_buf_add(cells, 1, sizeof(TawamiCell)));
+    if (c == 0) { return 0; }
+    c.x = x;
+    c.y = y;
+    c.z = z;
+    store64(t.ptr + 8 * at, cells.len);
+    return c;
+}
+
+# The corners between which a cell has its grains.
+#inline
+fn _tawami_grain_box(c: *TawamiCell): *TawamiPath { var p = c; return p + offsetof(TawamiCell, low); }
+
+# The way from (x, y, z) to where that is after a move by (a, b, c), into `to`.
+fn _tawami_grain_path(to: *TawamiPath, x: f64, y: f64, z: f64, a: f64, b: f64, c: f64): i64 {
+    to.low.x = x + _tawami_less(a, 0.0);
+    to.low.y = y + _tawami_less(b, 0.0);
+    to.low.z = z + _tawami_less(c, 0.0);
+    to.high.x = x + _tawami_more(a, 0.0);
+    to.high.y = y + _tawami_more(b, 0.0);
+    to.high.z = z + _tawami_more(c, 0.0);
+    return 0;
+}
+
+# Makes box `to` so large that `path` is within.
+fn _tawami_grain_widen(to: *TawamiPath, path: *TawamiPath): i64 {
+    to.low.x = _tawami_less(to.low.x, path.low.x);
+    to.low.y = _tawami_less(to.low.y, path.low.y);
+    to.low.z = _tawami_less(to.low.z, path.low.z);
+    to.high.x = _tawami_more(to.high.x, path.high.x);
+    to.high.y = _tawami_more(to.high.y, path.high.y);
+    to.high.z = _tawami_more(to.high.z, path.high.z);
+    return 0;
+}
+
+# 1 when two boxes are nowhere nearer to each other than `reach` along one of the axes.
+#must_use
+fn _tawami_grain_far(a: *TawamiPath, b: *TawamiPath, reach: f64): i64 {
+    if (a.low.x > b.high.x + reach || b.low.x > a.high.x + reach) { return 1; }
+    if (a.low.y > b.high.y + reach || b.low.y > a.high.y + reach) { return 1; }
+    return a.low.z > b.high.z + reach || b.low.z > a.high.z + reach;
+}
+
+# How near the middles of two grains have to come for a pair, and a hair for rounding.
+#inline
+fn _tawami_grain_reach(g: *TawamiGrains): f64 { return 1.001 * (2.0 * g.largest + g.slack); }
+
+# The number of a cell.
+#inline
+fn _tawami_grain_cell_no(g: *TawamiGrains, c: *TawamiCell): i64 {
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var p: i64 = c;
+    return (p - cells.ptr) / sizeof(TawamiCell);
+}
+
+# The 14 cells in which a cell looks for partners of its grains: itself, and the 13 others that come after it along x,
+# or y, or z. Bits 0 and 1: how much further along x, plus 1; then y, and z.
+fn _tawami_grain_way(k): i64 {
+    if (k == 0) { return 0x15; }
+    var i = k + 13;                                  # 14 to 26 of 27, counted along z, y and x
+    return (i % 3) | ((i / 3 % 3) << 2) | ((i / 9) << 4);
+}
+
+# How fast all grains but a few are, seen from somebody who goes with (x, y, z), or a little faster: more than `few`
+# aren't above that.
+fn _tawami_grains_quick(w: *TawamiWorld, few, x: f64, y: f64, z: f64): f64 {
+    var spans: *TawamiBuf = _tawami_g_spans(_tawami_grains(w));
+    var many: i64[2048];                             # by the power of two of the square
+    for (var i = 0; i < 2048; i = i + 1) { many[i] = 0; }
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), s.first);
+        for (var n = s.many; n > 0; n = n - 1) {
+            var a: f64 = v.x - x;
+            var b: f64 = v.y - y;
+            var c: f64 = v.z - z;
+            var fast: f64 = a * a + b * b + c * c;
+            var k = load64(&fast) >> 52 & 2047;
+            many[k] = many[k] + 1;
+            v = v + 1;
+        }
+    }
+    var k = 2047;
+    var sum = many[k];
+    while (k > 0 && sum <= few) {
+        k = k - 1;
+        sum = sum + many[k];
+    }
+    if (k >= 2046) { return _tawami_nowhere(); }
+    var most: f64 = 0.0;
+    store64(&most, (k + 1) << 52);
+    return f64_sqrt(most);
+}
+
+# Finds all pairs of grains that may touch before the search has to be repeated. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_search(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var many = g.many;
+    g.searches = g.searches + 1;
+    g.since = 0;
+    g.strayed = 0;
+    # From where nearly all of them are the slowest: from the ground, or from amid them.
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    var z: f64 = 0.0;
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), s.first);
+        for (var n = s.many; n > 0; n = n - 1) {
+            x = x + v.x;
+            y = y + v.y;
+            z = z + v.z;
+            v = v + 1;
+        }
+    }
+    x = x / f64_from(many);
+    y = y / f64_from(many);
+    z = z / f64_from(many);
+    var few = many / 32 + 8;
+    var fast: f64 = _tawami_grains_quick(w, few, 0.0, 0.0, 0.0);
+    var there: f64 = _tawami_grains_quick(w, few, x, y, z);
+    if (there < fast) { fast = there; }
+    else {
+        x = 0.0;
+        y = 0.0;
+        z = 0.0;
+    }
+    g.mean_x = x;
+    g.mean_y = y;
+    g.mean_z = z;
+    var r: f64 = g.largest;
+    g.slack = _tawami_grain_slack() * r;
+    g.roam = _tawami_grain_roam() * r;
+    var step: f64 = fast * w.small;
+    var lasts = _TAWAMI_GRAIN_LASTS;
+    if (f64_from(lasts) * step > g.roam) {
+        lasts = f64_to(g.roam / step);
+        if (lasts < _TAWAMI_GRAIN_LEAST) {
+            lasts = _TAWAMI_GRAIN_LEAST;
+            g.roam = f64_from(lasts) * step;
+        }
+    }
+    g.lasts = lasts;
+    g.edge = 1.001 * (2.0 * r + g.slack + 2.0 * g.roam);
+    if (_tawami_grains_sort(w, g) == 0) { return 0; }
+    # What each cell finds, in the order of the cells.
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var counts: *TawamiBuf = _tawami_g_counts(g);
+    if (_tawami_buf_room(counts, 14 * cells.len, 8) == 0) { return 0; }
+    counts.len = 14 * cells.len;
+    var tasks = _tawami_tasks(cells.len, 32);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_grains_meet, tasks, tasks);
+    var meetings: *TawamiBuf = _tawami_g_meetings(g);
+    meetings.len = 0;
+    if (_tawami_gather_lists(w, tasks, meetings, sizeof(TawamiMeeting)) == 0) { return 0; }
+    if (_tawami_grains_own(g) == 0) { return 0; }
+    return _tawami_grains_gang_up(w, g);
+}
+
+# Puts all grains into cells, lists them by cells, and those that are too fast as rovers. 1, or 0 when memory is
+# refused.
+#must_use
+fn _tawami_grains_sort(w: *TawamiWorld, g: *TawamiGrains): i64 {
+    var many = g.many;
+    var points = tawami_points(w);
+    var t: *TawamiBuf = _tawami_g_table(g);
+    var size = 64;
+    while (size < 8 * many) { size = 2 * size; }     # each cell may need others at its corners
+    if (_tawami_buf_room(t, size, 8) == 0) { return 0; }
+    t.len = size;
+    memset(t.ptr, 0, 8 * size);
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    cells.len = 0;
+    var who: *TawamiBuf = _tawami_g_who(g);
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    var ways: *TawamiBuf = _tawami_g_ways(g);
+    var seats: *TawamiBuf = _tawami_g_seats(g);
+    var need = many + many / 8 + 16;
+    if (_tawami_buf_room(who, need, 8) == 0 || _tawami_buf_room(ats, need, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(ways, need, _TAWAMI_ROW) == 0) { return 0; }
+    var paths: *TawamiBuf = _tawami_g_paths(g);
+    if (_tawami_buf_room(paths, many, sizeof(TawamiPath)) == 0) { return 0; }
+    paths.len = many;
+    var inv: f64 = 1.0 / g.edge;
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), s.first);
+        var seat = seats.ptr + 8 * s.first;
+        for (var n = s.many; n > 0; n = n - 1) {
+            var c: *TawamiCell = _tawami_grain_cell(g, _tawami_floor_of(p.x * inv), _tawami_floor_of(p.y * inv),
+              _tawami_floor_of(p.z * inv), 1);
+            if (c == 0) { return 0; }
+            c.many = c.many + 1;
+            store64(seat, _tawami_grain_cell_no(g, c));
+            seat = seat + 8;
+            p = p + 1;
+        }
+    }
+    var sum = 0;
+    for (var i = 0; i < cells.len; i = i + 1) {
+        var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i;
+        c.first = sum;
+        sum = sum + c.many;
+        c.many = 0;
+        var box: *TawamiPath = _tawami_grain_box(c);
+        box.low.x = _tawami_nowhere();               # as nobody is there yet
+        box.high.x = -_tawami_nowhere();
+        box.low.y = _tawami_nowhere();
+        box.high.y = -_tawami_nowhere();
+        box.low.z = _tawami_nowhere();
+        box.high.z = -_tawami_nowhere();
+    }
+    g.homes = many + 4;
+    who.len = g.homes;
+    ats.len = g.homes;
+    ways.len = g.homes;
+    var lost: *TawamiBuf = _tawami_g_lost(g);
+    lost.len = 0;
+    var time: f64 = f64_from(g.lasts) * w.small;
+    var far: f64 = g.roam * g.roam;
+    var sorts: *TawamiBuf = _tawami_g_sorts(g);
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var sort: *TawamiGrit = _tawami_as_grits(sorts.ptr) + s.sort;
+        for (var id = s.first; id < s.first + s.many; id = id + 1) {
+            var c: *TawamiCell = _tawami_as_cells(cells.ptr) + load64(seats.ptr + 8 * id);
+            var at = c.first + c.many;
+            c.many = c.many + 1;
+            store64(seats.ptr + 8 * id, at);
+            store64(who.ptr + 8 * at, id);
+            var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+            var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+            var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
+            var a: *TawamiFour = _tawami_row(ats, at);
+            *a = *p;
+            a.w = q.w;
+            var b: *TawamiFour = _tawami_row(ways, at);
+            *b = *v;
+            b.w = sort.rub;
+            *_tawami_row(_tawami_g_bases(g), id) = *a;
+            *_tawami_row(_tawami_g_paces(g), id) = *b;
+            var x: f64 = time * (b.x - g.mean_x);
+            var y: f64 = time * (b.y - g.mean_y);
+            var z: f64 = time * (b.z - g.mean_z);
+            var path: *TawamiPath = _tawami_as_paths(paths.ptr) + at;
+            _tawami_grain_path(path, a.x, a.y, a.z, x, y, z);
+            if (x * x + y * y + z * z <= far) { _tawami_grain_widen(_tawami_grain_box(c), path); }
+            else {
+                a.x = _tawami_nowhere_of(id);
+                path.low.x = a.x;
+                if (_tawami_buf_add(lost, 1, 8) == 0) { return 0; }
+                store64(lost.ptr + 8 * lost.len - 8, id);
+            }
+            *_tawami_row(_tawami_g_starts(g), id) = *a;
+            *_tawami_row(_tawami_g_gaits(g), id) = *b;
+        }
+    }
+    var u: *TawamiBuf = _tawami_g_untils(g);
+    for (var id = 0; id < points; id = id + 1) { store64(u.ptr + 8 * id, g.lasts); }
+    for (var i = 0; i < lost.len; i = i + 1) {
+        if (_tawami_grain_roves(g, load64(lost.ptr + 8 * i)) == 0) { return 0; }
+    }
+    return 1;
+}
+
+# Finds the pairs of the grains in some cells with each other, and with those in the 13 cells after each. A job; about:
+# how many tasks it has.
+fn _tawami_grains_meet(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var counts: *TawamiBuf = _tawami_g_counts(g);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    _tawami_grain_desk(w, g, desk, 0, g.lasts);
+    var paths: *TawamiBuf = _tawami_g_paths(g);
+    var reach: f64 = _tawami_grain_reach(g);
+    for (var i = _tawami_part_of(cells.len, about, k); i < _tawami_part_of(cells.len, about, k + 1); i = i + 1) {
+        var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i;
+        for (var j = 0; j < 14; j = j + 1) {
+            var o: *TawamiCell = c;
+            if (j > 0) {
+                var way = _tawami_grain_way(j);
+                o = _tawami_grain_cell(g, c.x + (way & 3) - 1, c.y + ((way >> 2) & 3) - 1, c.z + (way >> 4) - 1, 0);
+            }
+            var had = list.len;
+            if (o != 0 && _tawami_grain_far(_tawami_grain_box(c), _tawami_grain_box(o), reach) == 0) {
+                for (var n = c.first; n < c.first + c.many; n = n + 1) {
+                    var path: *TawamiPath = _tawami_as_paths(paths.ptr) + n;
+                    if (_tawami_grain_far(path, _tawami_grain_box(o), reach) == 1) { continue; }
+                    var from = o.first;
+                    if (j == 0) { from = n + 1; }
+                    if (_tawami_grain_meets(w, g, list, desk, n, from, o.first + o.many) == 0) {
+                        note.bad = 1;
+                        return 0;
+                    }
+                }
+            }
+            store64(counts.ptr + 8 * (14 * i + j), list.len - had);
+        }
+    }
+    return 0;
+}
+
+# Prepares the desk for _tawami_grain_meets: for whom may come together from small step `from` after the last search of
+# all to small step `to`.
+fn _tawami_grain_desk(w: *TawamiWorld, g: *TawamiGrains, desk: *i64, from, to): i64 {
+    _tawami_put_four(desk, 0, 0.0);
+    _tawami_put_four(desk, 1, 0.000000000001);
+    _tawami_put_four(desk, 2, f64_from(from) * w.small);
+    _tawami_put_four(desk, 3, f64_from(to) * w.small);
+    return _tawami_put_four(desk, 4, g.slack);
+}
+
+# Adds those of the grains from place `from` to `to` in the order of the cells to `list` that may touch the one at
+# place n: they come nearer than touching and the slack at some time, when both go on as they do. 1, or 0 when memory is
+# refused.
+fn _tawami_grain_meets(w: *TawamiWorld, g: *TawamiGrains, list: *TawamiBuf, desk: *i64, n, from, to): i64 {
+    if (from >= to) { return 1; }
+    if (_tawami_buf_room(list, list.len + to - from, sizeof(TawamiMeeting)) == 0) { return 0; }
+    var who: *TawamiBuf = _tawami_g_who(g);
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    var ways: *TawamiBuf = _tawami_g_ways(g);
+    var p: *TawamiFour = _tawami_row(ats, n);
+    var v: *TawamiFour = _tawami_row(ways, n);
+    var m: *TawamiMeeting = _tawami_as_meetings(list.ptr) + list.len;
+    var one = load64(who.ptr + 8 * n);
+    var found: i64[128];
+    while (from < to) {
+        var end = to;
+        if (end > from + 128) { end = from + 128; }
+        var many = 0;
+        if (w.fours == 1) {
+            desk[20] = ats.ptr + end * _TAWAMI_ROW;
+            desk[21] = &found;
+            _tawami_grains_meet_fours(ats.ptr + from * _TAWAMI_ROW, ways.ptr - ats.ptr, p, desk);
+            many = (desk[21] - &found) / 8;
+        } else {
+            var d: *f64 = _tawami_f64s(desk);
+            for (var i = from; i < end; i = i + 1) {
+                if (_tawami_grain_may(p, v, _tawami_row(ats, i), _tawami_row(ways, i), d[8], d[12], d[16]) == 1) {
+                    found[many] = ats.ptr + i * _TAWAMI_ROW;
+                    many = many + 1;
+                }
+            }
+        }
+        for (var i = 0; i < many; i = i + 1) {
+            var q: *TawamiFour = _tawami_fours(found[i]);
+            var u: *TawamiFour = _tawami_fours(found[i] - ats.ptr + ways.ptr);
+            m.a = one;
+            m.b = load64(who.ptr + (found[i] - ats.ptr) / 4);
+            m.near = p.w + q.w;
+            m.rub = 0.5 * (v.w + u.w);
+            m = m + 1;
+        }
+        list.len = list.len + many;
+        from = end;
+    }
+    return 1;
+}
+
+# 1 when two grains that are at p and q at the last search of all, with their radii, and go with v and u, come nearer
+# than touching and the slack between `early` and `time`.
+#must_use
+fn _tawami_grain_may(p: *TawamiFour, v: *TawamiFour, q: *TawamiFour, u: *TawamiFour, early: f64, time: f64,
+  slack: f64): i64 {
+    var x: f64 = q.x - p.x;
+    var y: f64 = q.y - p.y;
+    var z: f64 = q.z - p.z;
+    var a: f64 = u.x - v.x;
+    var b: f64 = u.y - v.y;
+    var c: f64 = u.z - v.z;
+    var fast: f64 = a * a + b * b + c * c + 0.000000000001;
+    var when: f64 = _tawami_less(_tawami_more((0.0 - (x * a + y * b + z * c)) / fast, early), time);
+    x = x + when * a;
+    y = y + when * b;
+    z = z + when * c;
+    var far: f64 = p.w + q.w + slack;
+    return x * x + y * y + z * z < far * far;
+}
+
+# Gives each list of pairs to the cell at the lower corner of its two. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_own(g: *TawamiGrains): i64 {
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var counts: *TawamiBuf = _tawami_g_counts(g);
+    var blocks: *TawamiBuf = _tawami_g_blocks(g);
+    blocks.len = 0;
+    var sum = 0;
+    var had = counts.len / 14;
+    for (var i = 0; i < had; i = i + 1) {
+        for (var j = 0; j < 14; j = j + 1) {
+            var many = load64(counts.ptr + 8 * (14 * i + j));
+            if (many == 0) { continue; }
+            var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i;
+            var way = _tawami_grain_way(j);
+            var x = (way & 3) == 0;
+            var y = ((way >> 2) & 3) == 0;
+            var z = (way >> 4) == 0;
+            if ((x | y | z) == 1) {
+                c = _tawami_grain_cell(g, c.x - x, c.y - y, c.z - z, 1);
+                if (c == 0) { return 0; }
+            }
+            var b: *TawamiBlock = _tawami_as_blocks(_tawami_buf_add(blocks, 1, sizeof(TawamiBlock)));
+            if (b == 0) { return 0; }
+            b.first = sum;
+            b.many = many;
+            b.next = c.blocks;
+            c.blocks = blocks.len;
+            c.total = c.total + many;
+            sum = sum + many;
+        }
+    }
+    return 1;
+}
+
+# Puts the pairs into fours: for each colour the cells with the most of them first, four and four side by side. What a
+# pair pushed with before it goes on with. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_gang_up(w: *TawamiWorld, g: *TawamiGrains): i64 {
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var gangs: *TawamiBuf = _tawami_g_gangs(g);
+    var order: *TawamiBuf = _tawami_g_order(g);
+    if (_tawami_buf_room(order, cells.len + 8, 8) == 0) { return 0; }
+    if (_tawami_buf_room(gangs, cells.len + 8, sizeof(TawamiGang)) == 0) { return 0; }
+    gangs.len = 0;
+    var most = 0;
+    for (var i = 0; i < cells.len; i = i + 1) {
+        var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i;
+        if (c.total > most) { most = c.total; }
+    }
+    var heads: *TawamiBuf = _tawami_g_heads(g);
+    var points = tawami_points(w);
+    var need = points;
+    if (8 * (most + 2) > need) { need = 8 * (most + 2); }
+    if (_tawami_buf_room(heads, need, 8) == 0) { return 0; }
+    # Counted by colour and by how many they have, the most first.
+    var at: *i64 = _tawami_i64s(heads.ptr);
+    for (var i = 0; i < 8 * (most + 2); i = i + 1) { at[i] = 0; }
+    var wide = most + 1;
+    for (var i = 0; i < cells.len; i = i + 1) {
+        var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i;
+        if (c.total == 0) { continue; }
+        var hue = (c.x & 1) | ((c.y & 1) << 1) | ((c.z & 1) << 2);
+        at[hue * wide + most - c.total] = at[hue * wide + most - c.total] + 1;
+    }
+    var sum = 0;
+    var ends: i64[9];
+    for (var i = 0; i < 8 * wide; i = i + 1) {
+        if (i % wide == 0) { ends[i / wide] = sum; }
+        var n = at[i];
+        at[i] = sum;
+        sum = sum + n;
+    }
+    ends[8] = sum;
+    var list: *i64 = _tawami_i64s(order.ptr);
+    for (var i = 0; i < cells.len; i = i + 1) {
+        var c: *TawamiCell = _tawami_as_cells(cells.ptr) + i;
+        if (c.total == 0) { continue; }
+        var hue = (c.x & 1) | ((c.y & 1) << 1) | ((c.z & 1) << 2);
+        var to = hue * wide + most - c.total;
+        list[at[to]] = i;
+        at[to] = at[to] + 1;
+    }
+    var hues: *i64 = _tawami_i64s(_tawami_grain_buf(g, offsetof(TawamiGrains, hues)));
+    var fours = 0;
+    for (var hue = 0; hue < 8; hue = hue + 1) {
+        hues[hue] = gangs.len;
+        for (var i = ends[hue]; i < ends[hue + 1]; i = i + 4) {
+            var gang: *TawamiGang = _tawami_as_gangs(gangs.ptr) + gangs.len;
+            gangs.len = gangs.len + 1;
+            var c: *TawamiCell = _tawami_as_cells(cells.ptr) + list[i];
+            gang.first = fours;
+            gang.idle = 0;
+            gang.long = c.total;
+            for (var k = 0; k < 4; k = k + 1) {
+                gang.owners[k] = -1;
+                if (i + k < ends[hue + 1]) { gang.owners[k] = list[i + k]; }
+            }
+            fours = fours + gang.long;
+        }
+    }
+    hues[8] = gangs.len;
+    # What they pushed with before, as a chain for the first grain of each pair.
+    _tawami_buf_swap(_tawami_g_rubs(g), _tawami_g_olds(g));
+    var olds: *TawamiBuf = _tawami_g_olds(g);
+    var nexts: *TawamiBuf = _tawami_g_nexts(g);
+    if (_tawami_buf_room(nexts, 4 * olds.len, 8) == 0) { return 0; }
+    memset(heads.ptr, 0, 8 * points);
+    for (var i = 0; i < 4 * olds.len; i = i + 1) {
+        var o = olds.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+        if (load64(o + offsetof(TawamiRubs, x)) << 1 == 0 && load64(o + offsetof(TawamiRubs, y)) << 1 == 0
+          && load64(o + offsetof(TawamiRubs, z)) << 1 == 0) {
+            continue;
+        }
+        var head = heads.ptr + load64(o) / 4;        # 8 bytes for each point, and not 32
+        store64(nexts.ptr + 8 * i, load64(head));
+        store64(head, i + 1);
+    }
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    if (_tawami_buf_room(rubs, fours + fours / 8 + 32, sizeof(TawamiRubs)) == 0) { return 0; }
+    rubs.len = fours;
+    g.early = fours;
+    var lates: *TawamiBuf = _tawami_g_lates(g);
+    lates.len = 0;
+    var hooks: *TawamiBuf = _tawami_g_hooks(g);
+    memset(hooks.ptr, 0, 8 * points);
+    var alarms: *TawamiBuf = _tawami_g_alarms(g);
+    alarms.len = 0;
+    g.looked = 0 - (w.nappers > 0);
+    _tawami_do(w, &_tawami_grains_fill, g, _tawami_tasks(gangs.len, 4));
+    return 1;
+}
+
+# With what point b pushed a before this search, into the contact at `to`.
+fn _tawami_grain_recall(g: *TawamiGrains, a, b, to): i64 {
+    var olds: *TawamiBuf = _tawami_g_olds(g);
+    var heads: *TawamiBuf = _tawami_g_heads(g);
+    var nexts: *TawamiBuf = _tawami_g_nexts(g);
+    var into: *f64 = _tawami_f64s(to);
+    into[16] = 0.0;
+    into[20] = 0.0;
+    into[24] = 0.0;
+    var sign: f64 = 1.0;
+    for (var turn = 0; turn < 2; turn = turn + 1) {  # it may have stood the other way round
+        var old = load64(heads.ptr + 8 * a);
+        while (old > 0) {
+            var o: *f64 = _tawami_f64s(olds.ptr + ((old - 1) >> 2) * sizeof(TawamiRubs) + 8 * ((old - 1) & 3));
+            if (load64(o + 4) == b * _TAWAMI_ROW) {
+                into[16] = sign * o[16];
+                into[20] = sign * o[20];
+                into[24] = sign * o[24];
+                return 1;
+            }
+            old = load64(nexts.ptr + 8 * (old - 1));
+        }
+        old = a;
+        a = b;
+        b = old;
+        sign = -1.0;
+    }
+    return 0;
+}
+
+# What the contacts give each grain in a small step, from what they push with: after a search of all, which may have
+# dropped one.
+fn _tawami_grains_sum(w: *TawamiWorld, g: *TawamiGrains): i64 {
+    var pushes: *TawamiBuf = _tawami_g_pushes(g);
+    var place: *TawamiBuf = _tawami_place(w);
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    var hh: f64 = w.small * w.small;
+    var nobody = tawami_points(w) * _TAWAMI_ROW;
+    memset(pushes.ptr, 0, pushes.len * _TAWAMI_ROW);
+    for (var i = 0; i < 4 * rubs.len; i = i + 1) {
+        var at = rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+        if (load64(at) >= nobody) { continue; }
+        var x: *f64 = _tawami_f64s(at);
+        var p: *TawamiFour = _tawami_fours(place.ptr + load64(at));
+        var q: *TawamiFour = _tawami_fours(place.ptr + load64(at + 32));
+        var a: *TawamiFour = _tawami_fours(pushes.ptr + load64(at));
+        var b: *TawamiFour = _tawami_fours(pushes.ptr + load64(at + 32));
+        a.x = a.x + p.w * (hh * x[16]);
+        a.y = a.y + p.w * (hh * x[20]);
+        a.z = a.z + p.w * (hh * x[24]);
+        b.x = b.x - q.w * (hh * x[16]);
+        b.y = b.y - q.w * (hh * x[20]);
+        b.z = b.z - q.w * (hh * x[24]);
+    }
+    return 1;
+}
+
+# Fills in the fours of some gangs. A job; g: the grains.
+fn _tawami_grains_fill(w: *TawamiWorld, g: *TawamiGrains, k): i64 {
+    var gangs: *TawamiBuf = _tawami_g_gangs(g);
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var blocks: *TawamiBuf = _tawami_g_blocks(g);
+    var meetings: *TawamiBuf = _tawami_g_meetings(g);
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    var points = tawami_points(w);
+    var tasks = _tawami_tasks(gangs.len, 4);
+    for (var i = _tawami_part_of(gangs.len, tasks, k); i < _tawami_part_of(gangs.len, tasks, k + 1); i = i + 1) {
+        var gang: *TawamiGang = _tawami_as_gangs(gangs.ptr) + i;
+        for (var lane = 0; lane < 4; lane = lane + 1) {
+            var to = rubs.ptr + gang.first * sizeof(TawamiRubs) + 8 * lane;
+            var left = gang.long;
+            var block = 0;
+            if (gang.owners[lane] >= 0) {
+                var c: *TawamiCell = _tawami_as_cells(cells.ptr) + gang.owners[lane];
+                block = c.blocks;
+            }
+            while (block > 0) {
+                var b: *TawamiBlock = _tawami_as_blocks(blocks.ptr) + block - 1;
+                block = b.next;
+                var m: *TawamiMeeting = _tawami_as_meetings(meetings.ptr) + b.first;
+                for (var n = b.many; n > 0; n = n - 1) {
+                    store64(to, m.a * _TAWAMI_ROW);
+                    store64(to + 32, m.b * _TAWAMI_ROW);
+                    var into: *f64 = _tawami_f64s(to);
+                    into[8] = m.near;
+                    into[12] = m.rub;
+                    _tawami_grain_recall(g, m.a, m.b, to);
+                    to = to + sizeof(TawamiRubs);
+                    left = left - 1;
+                    m = m + 1;
+                }
+            }
+            while (left > 0) {
+                store64(to, (points + lane) * _TAWAMI_ROW);
+                store64(to + 32, (points + 4 + lane) * _TAWAMI_ROW);
+                memset(to + 64, 0, 8);
+                memset(to + 96, 0, 8);
+                memset(to + 128, 0, 8);
+                memset(to + 160, 0, 8);
+                memset(to + 192, 0, 8);
+                to = to + sizeof(TawamiRubs);
+                left = left - 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# ── contact ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# How deep two grains may be in each other and stay so, as a part of how far apart their middles are when they touch.
+# When every overlap is undone a heap never comes to rest: what is lifted a hair loses its hold, falls and slides on,
+# and in a few seconds the heap has melted.
+#inline
+fn _tawami_grain_sunk(): f64 { return 0.02; }
+
+# One small step of all grains among themselves, after they have fallen. 1, or 0 when memory is refused.
+#
+# One round is enough for a heap: what a contact pushes with is known from the small step before. When something falls
+# onto a deep bed, though, each contact stops only the grain next to it in a round, and not all those behind that. The
+# bed sinks into itself a little each time, faster than it can be brought apart again. So when many are too deep there
+# is another round.
+#must_use
+fn _tawami_grains_go(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    g.since = g.since + 1;
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    if (rubs.len == 0) { return 1; }
+    _tawami_for_awake(w, &_tawami_grains_lean, 0);
+    var hues: *i64 = _tawami_i64s(_tawami_grain_buf(g, offsetof(TawamiGrains, hues)));
+    var most = 1;                                    # how many tasks a colour has at most
+    for (var hue = 0; hue < 8; hue = hue + 1) {
+        var n = _tawami_tasks(hues[hue + 1] - hues[hue], _TAWAMI_GANGS);
+        if (n > most) { most = n; }
+    }
+    for (var round = 0; round < _TAWAMI_GRAIN_ROUNDS; round = round + 1) {
+        _tawami_notes_clear(w, most);
+        for (var hue = 0; hue < 8; hue = hue + 1) {
+            _tawami_do(w, &_tawami_grains_rub, hue, _tawami_tasks(hues[hue + 1] - hues[hue], _TAWAMI_GANGS));
+        }
+        _tawami_grains_rub_some(w, _tawami_note(w, 0), g.early, rubs.len);
+        var deep = 0;
+        for (var k = 0; k < most; k = k + 1) {
+            var note: *TawamiNote = _tawami_note(w, k);
+            if (note.bad == 1) { return 0; }
+            deep = deep + note.list.len;
+        }
+        if (deep <= rubs.len / _TAWAMI_GRAIN_DEEP) { break; }
+    }
+    _tawami_for_awake(w, &_tawami_grains_lean, 1);
+    for (var k = 0; k < most; k = k + 1) { _tawami_grains_apart(w, _tawami_note_list(_tawami_note(w, k))); }
+    return 1;
+}
+
+# How many rounds the contacts have at most in a small step, and one in how many fours has to have a pair that is too
+# deep for a second one.
+const _TAWAMI_GRAIN_ROUNDS = 2;
+const _TAWAMI_GRAIN_DEEP = 128;
+
+# How many gangs a task has at least.
+const _TAWAMI_GANGS = 2;
+
+# Before the contacts (about = 0) each grain goes as far as they have moved it in the small step before. After them it
+# is noted how far that was this time. A job.
+fn _tawami_grains_lean(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    var from = _tawami_first_of(w, k);
+    var to = _tawami_first_of(w, k + 1);
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var a = s.first;
+        var b = s.first + s.many;
+        if (a < from) { a = from; }
+        if (b > to) { b = to; }
+        if (a >= b) { continue; }
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), a);
+        var q: *TawamiFour = _tawami_row(_tawami_g_pushes(g), a);
+        var n = b - a;
+        if (w.fours == 1) {
+            var room: i64[_TAWAMI_DESK + 8];
+            var desk: *i64 = _tawami_desk_at(&room);
+            var at: i64 = p;
+            desk[0] = at + n * _TAWAMI_ROW;
+            desk[1] = q;
+            desk[1] = desk[1] - at;
+            var did = 0;
+            if (about == 0) { did = (_tawami_grains_lean_fours(at, desk) - at) / _TAWAMI_ROW; }
+            else { did = (_tawami_grains_learn_fours(at, desk) - at) / _TAWAMI_ROW; }
+            p = p + did;
+            q = q + did;
+            n = n - did;
+        }
+        while (n > 0) {
+            if (about == 0) {
+                var x: f64 = p.x;
+                var y: f64 = p.y;
+                var z: f64 = p.z;
+                p.x = x + q.x;
+                p.y = y + q.y;
+                p.z = z + q.z;
+                p.w = p.w + q.w;                     # 0, until the grain is held or let go
+                q.x = x;
+                q.y = y;
+                q.z = z;
+                q.w = p.w;
+            } else {
+                q.x = p.x - q.x;
+                q.y = p.y - q.y;
+                q.z = p.z - q.z;
+                q.w = p.w - q.w;
+            }
+            p = p + 1;
+            q = q + 1;
+            n = n - 1;
+        }
+    }
+    return 0;
+}
+
+# Some of the contacts of a colour. A job; hue: which.
+fn _tawami_grains_rub(w: *TawamiWorld, hue, k): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var hues: *i64 = _tawami_i64s(_tawami_grain_buf(g, offsetof(TawamiGrains, hues)));
+    var gangs: *TawamiBuf = _tawami_g_gangs(g);
+    var many = hues[hue + 1] - hues[hue];
+    var tasks = _tawami_tasks(many, _TAWAMI_GANGS);
+    var from = hues[hue] + _tawami_part_of(many, tasks, k);
+    var to = hues[hue] + _tawami_part_of(many, tasks, k + 1);
+    var gang: *TawamiGang = _tawami_as_gangs(gangs.ptr) + from;
+    while (from < to) {                              # as many as there are in a row that aren't idle
+        var first = gang.first;
+        var end = first;
+        while (from < to && gang.idle == 0) {
+            end = gang.first + gang.long;
+            gang = gang + 1;
+            from = from + 1;
+        }
+        if (end > first) { _tawami_grains_rub_some(w, _tawami_note(w, k), first, end); }
+        else {
+            gang = gang + 1;
+            from = from + 1;
+        }
+    }
+    return 0;
+}
+
+# The contacts of the fours from `from` to `to`. Those in which two are too deep in each other are noted.
+fn _tawami_grains_rub_some(w: *TawamiWorld, note: *TawamiNote, from, to): i64 {
+    var list: *TawamiBuf = _tawami_note_list(note);
+    if (_tawami_buf_room(list, list.len + to - from, 8) == 0) {
+        note.bad = 1;
+        return 0;
+    }
+    var rubs: *TawamiBuf = _tawami_g_rubs(_tawami_grains(w));
+    var at = rubs.ptr + from * sizeof(TawamiRubs);
+    var end = rubs.ptr + to * sizeof(TawamiRubs);
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, w.small * w.small);
+        _tawami_put_four(desk, 1, 0.0);
+        _tawami_put_four(desk, 2, 1.0);
+        _tawami_put_four(desk, 3, -1.01 * _tawami_grain_sunk());
+        desk[16] = end;
+        desk[17] = list.ptr + 8 * list.len;
+        var place: *TawamiBuf = _tawami_place(w);
+        var was: *TawamiBuf = _tawami_was(w);
+        _tawami_grains_rub_fours(at, place.ptr, was.ptr, desk);
+        list.len = (desk[17] - list.ptr) / 8;
+        return 0;
+    }
+    while (at < end) {
+        var deep = 0;
+        for (var lane = 0; lane < 4; lane = lane + 1) { deep = deep | _tawami_grain_rub_one(w, at + 8 * lane); }
+        if (deep == 1) {
+            store64(list.ptr + 8 * list.len, at);
+            list.len = list.len + 1;
+        }
+        at = at + sizeof(TawamiRubs);
+    }
+    return 0;
+}
+
+# One contact, whose numbers are 32 bytes apart from `at` on. Its plane is that between the two grains at the beginning
+# of the small step. They may go as far towards each other as there was room, and sideways as far as rubbing lets them.
+# 1 when they are too deep in each other.
+fn _tawami_grain_rub_one(w: *TawamiWorld, at): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var p: *TawamiFour = _tawami_fours(place.ptr + load64(at));
+    var q: *TawamiFour = _tawami_fours(place.ptr + load64(at + 32));
+    var a: *TawamiFour = _tawami_fours(was.ptr + load64(at));
+    var b: *TawamiFour = _tawami_fours(was.ptr + load64(at + 32));
+    var i: *f64 = _tawami_f64s(at);
+    var near: f64 = i[8];
+    var rub: f64 = i[12];
+    var hh: f64 = w.small * w.small;
+    var nx: f64 = a.x - b.x;
+    var ny: f64 = a.y - b.y;
+    var nz: f64 = a.z - b.z;
+    var far: f64 = f64_sqrt(nx * nx + ny * ny + nz * nz);
+    var light: f64 = p.w + q.w;
+    if (!(light > 0.0) || !(far > 0.0)) { return 0; }
+    var each: f64 = 1.0 / far;
+    nx = nx * each;
+    ny = ny * each;
+    nz = nz * each;
+    var gap: f64 = far - near;
+    var stiff: f64 = 1.0 / (hh * light);
+    var x: f64 = (p.x - a.x) - (q.x - b.x);
+    var y: f64 = (p.y - a.y) - (q.y - b.y);
+    var z: f64 = (p.z - a.z) - (q.z - b.z);
+    var fx: f64 = i[16];
+    var fy: f64 = i[20];
+    var fz: f64 = i[24];
+    var into: f64 = x * nx + y * ny + z * nz;
+    var held: f64 = fx * nx + fy * ny + fz * nz;
+    var push: f64 = held - stiff * (into + _tawami_more(gap, 0.0));
+    var gx: f64 = 0.0;
+    var gy: f64 = 0.0;
+    var gz: f64 = 0.0;
+    if (push > 0.0) {
+        gx = (fx - held * nx) - stiff * (x - into * nx);
+        gy = (fy - held * ny) - stiff * (y - into * ny);
+        gz = (fz - held * nz) - stiff * (z - into * nz);
+        var most: f64 = rub * push;
+        var side: f64 = gx * gx + gy * gy + gz * gz;
+        var part: f64 = 1.0;
+        if (side > most * most) { part = most / f64_sqrt(side); }
+        gx = gx * part + push * nx;
+        gy = gy * part + push * ny;
+        gz = gz * part + push * nz;
+    }
+    i[16] = gx;
+    i[20] = gy;
+    i[24] = gz;
+    gx = hh * (gx - fx);
+    gy = hh * (gy - fy);
+    gz = hh * (gz - fz);
+    p.x = p.x + p.w * gx;
+    p.y = p.y + p.w * gy;
+    p.z = p.z + p.w * gz;
+    q.x = q.x - q.w * gx;
+    q.y = q.y - q.w * gy;
+    q.z = q.z - q.w * gz;
+    return gap < -1.01 * _tawami_grain_sunk() * near;
+}
+
+# Brings the grains of the fours on `list` slowly apart that are too deep in each other, without a speed, one pair after
+# the other.
+fn _tawami_grains_apart(w: *TawamiWorld, list: *TawamiBuf): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    var most: f64 = _tawami_creep() * w.small;
+    for (var i = 0; i < 4 * list.len; i = i + 1) {
+        var at = load64(list.ptr + 8 * (i >> 2)) + 8 * (i & 3);
+        var a: *TawamiFour = _tawami_fours(was.ptr + load64(at));
+        var b: *TawamiFour = _tawami_fours(was.ptr + load64(at + 32));
+        var i8: *f64 = _tawami_f64s(at);
+        var near: f64 = i8[8];
+        var n: TawamiFour;
+        n.x = a.x - b.x;
+        n.y = a.y - b.y;
+        n.z = a.z - b.z;
+        var far: f64 = f64_sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+        var gap: f64 = far - near + _tawami_grain_sunk() * near;
+        var p: *TawamiFour = _tawami_fours(place.ptr + load64(at));
+        var q: *TawamiFour = _tawami_fours(place.ptr + load64(at + 32));
+        var light: f64 = p.w + q.w;
+        if (!(gap < -0.01 * _tawami_grain_sunk() * near) || !(light > 0.0) || !(far > 0.0)) { continue; }
+        var out: f64 = _tawami_less(-gap, most) / (far * light);
+        _tawami_add(p, &n, out * p.w);
+        _tawami_add(a, &n, out * p.w);
+        _tawami_add(q, &n, -out * q.w);
+        _tawami_add(b, &n, -out * q.w);
+        _tawami_grain_feels(w, load64(at) / _TAWAMI_ROW, a);
+        _tawami_grain_feels(w, load64(at + 32) / _TAWAMI_ROW, b);
+    }
+    return 0;
+}
+
+# A grain has been put somewhere else: it feels the bodies from there. q: where it was, and its radius.
+fn _tawami_grain_feels(w: *TawamiWorld, id, q: *TawamiFour): i64 {
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        var f: *TawamiFour = _tawami_felt(w, i, id);
+        f.w = _tawami_gap(_tawami_body_at(w, i), q, f);
+    }
+    return 0;
+}
+
+# ── those that stray ────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Before a small step: who isn't going where the last search took it to go looks around again, and all do when that is
+# too old, or when too many had to. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_look(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var lost: *TawamiBuf = _tawami_g_lost(g);
+    if (g.since < g.lasts) {
+        var tasks = _tawami_tasks(tawami_points(w), _TAWAMI_FEW);
+        _tawami_notes_clear(w, tasks);
+        _tawami_for_awake(w, &_tawami_grains_stray, 0);
+        lost.len = 0;
+        if (_tawami_gather_lists(w, tasks, lost, 8) == 0) { return 0; }
+        if (_tawami_grains_wake(g) == 0) { return 0; }
+        if (lost.len == 0) { return 1; }
+        var rubs: *TawamiBuf = _tawami_g_rubs(g);
+        var fine = g.strayed + lost.len <= g.many / 2 + 16 && _tawami_rovers(g) <= g.many / 16 + 24;
+        if (fine == 1 && rubs.len - g.early <= g.early / 8 + 32) { return _tawami_grains_seek(w, g); }
+    }
+    if (_tawami_grains_search(w) == 0) { return 0; }
+    if (lost.len > 0 && _tawami_grains_seek(w, g) == 0) { return 0; }
+    return _tawami_grains_sum(w, g);
+}
+
+# Lists those of some grains that stray: who in the next small step comes further from its path than half of the slack.
+# A job.
+fn _tawami_grains_stray(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    var note: *TawamiNote = _tawami_note(w, k);
+    var list: *TawamiBuf = _tawami_note_list(note);
+    var from = _tawami_first_of(w, k);
+    var to = _tawami_first_of(w, k + 1);
+    var h: f64 = w.small;
+    var t: f64 = f64_from(g.since + 1) * h;
+    var far: f64 = 0.25 * g.slack * g.slack;
+    var gx: f64 = w.gx * h * h;
+    var gy: f64 = w.gy * h * h;
+    var gz: f64 = w.gz * h * h;
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    _tawami_put_four(desk, 0, h);
+    _tawami_put_three(desk, 1, gx, gy, gz);
+    _tawami_put_four(desk, 2, t);
+    _tawami_put_four(desk, 3, far);
+    var place: *TawamiBuf = _tawami_place(w);
+    var speed: *TawamiBuf = _tawami_speed(w);
+    var bases: *TawamiBuf = _tawami_g_bases(g);
+    var paces: *TawamiBuf = _tawami_g_paces(g);
+    desk[17] = speed.ptr - place.ptr;
+    desk[18] = bases.ptr - place.ptr;
+    desk[19] = paces.ptr - place.ptr;
+    for (var i = 0; i < spans.len; i = i + 1) {
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+        var a = s.first;
+        var b = s.first + s.many;
+        if (a < from) { a = from; }
+        if (b > to) { b = to; }
+        desk[16] = place.ptr + b * _TAWAMI_ROW;
+        while (a < b) {
+            if (w.fours == 1) {
+                a = (_tawami_grains_stray_fours(place.ptr + a * _TAWAMI_ROW, desk) - place.ptr) / _TAWAMI_ROW;
+            }
+            for (var n = 0; n < 4 && a < b; n = n + 1) {
+                var p: *TawamiFour = _tawami_row(place, a);
+                var u: *TawamiFour = _tawami_row(speed, a);
+                var q: *TawamiFour = _tawami_row(bases, a);
+                var v: *TawamiFour = _tawami_row(paces, a);
+                var x: f64 = p.x + h * u.x + gx - (q.x + t * v.x);
+                var y: f64 = p.y + h * u.y + gy - (q.y + t * v.y);
+                var z: f64 = p.z + h * u.z + gz - (q.z + t * v.z);
+                if (!(x * x + y * y + z * z <= far)) {
+                    if (_tawami_buf_add(list, 1, 8) == 0) {
+                        note.bad = 1;
+                        return 0;
+                    }
+                    store64(list.ptr + 8 * list.len - 8, a);
+                }
+                a = a + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# Adds those to the strays that have looked ahead only up to now. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_wake(g: *TawamiGrains): i64 {
+    var alarms: *TawamiBuf = _tawami_g_alarms(g);
+    var untils: *TawamiBuf = _tawami_g_untils(g);
+    var lost: *TawamiBuf = _tawami_g_lost(g);
+    if (alarms.len == 0) { return 1; }
+    for (var i = 0; i < lost.len; i = i + 1) { store64(untils.ptr + 8 * load64(lost.ptr + 8 * i), -1); }
+    var left = 0;
+    for (var i = 0; i < alarms.len; i = i + 1) {
+        var a: *TawamiAlarm = _tawami_as_alarms(alarms.ptr) + i;
+        var until = untils.ptr + 8 * a.id;
+        if (load64(until) != a.when) { continue; }   # it has looked again since
+        if (a.when <= g.since) {
+            store64(until, -1);
+            if (_tawami_buf_add(lost, 1, 8) == 0) { return 0; }
+            store64(lost.ptr + 8 * lost.len - 8, a.id);
+        } else {
+            *(_tawami_as_alarms(alarms.ptr) + left) = *a;
+            left = left + 1;
+        }
+    }
+    alarms.len = left;
+    return 1;
+}
+
+# Those on the list of strays look around. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_seek(w: *TawamiWorld, g: *TawamiGrains): i64 {
+    var lost: *TawamiBuf = _tawami_g_lost(g);
+    g.strays = g.strays + lost.len;
+    g.strayed = g.strayed + lost.len;
+    for (var i = 0; i < lost.len; i = i + 1) {
+        if (_tawami_grain_turns(w, g, load64(lost.ptr + 8 * i)) == 0) { return 0; }
+    }
+    var tasks = _tawami_tasks(lost.len, 8);
+    _tawami_notes_clear(w, tasks);
+    _tawami_do(w, &_tawami_grains_ask, tasks, tasks);
+    for (var k = 0; k < tasks; k = k + 1) {
+        var note: *TawamiNote = _tawami_note(w, k);
+        if (note.bad == 1) { return 0; }
+        var list: *TawamiBuf = _tawami_note_list(note);
+        for (var i = 0; i < list.len; i = i + 1) {
+            if (_tawami_grain_joins(w, g, _tawami_as_meetings(list.ptr) + i) == 0) { return 0; }
+        }
+    }
+    return 1;
+}
+
+# From now on point `id` goes as fast as it is, from where it is. When that brings it too far from its cell it becomes a
+# rover. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grain_turns(w: *TawamiWorld, g: *TawamiGrains, id): i64 {
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
+    var a: *TawamiFour = _tawami_row(_tawami_g_bases(g), id);
+    var b: *TawamiFour = _tawami_row(_tawami_g_paces(g), id);
+    var t: f64 = f64_from(g.since) * w.small;
+    a.x = p.x - t * v.x;
+    a.y = p.y - t * v.y;
+    a.z = p.z - t * v.z;
+    b.x = v.x;
+    b.y = v.y;
+    b.z = v.z;
+    # How far it looks ahead.
+    var x: f64 = v.x - g.mean_x;
+    var y: f64 = v.y - g.mean_y;
+    var z: f64 = v.z - g.mean_z;
+    var step: f64 = f64_sqrt(x * x + y * y + z * z) * w.small;
+    var sight: f64 = _tawami_grain_sight() * g.largest;
+    var until = g.lasts;
+    if (!(f64_from(until - g.since) * step <= sight)) {
+        var n = f64_to(sight / step);
+        if (n < 1) { n = 1; }
+        if (g.since + n < until) { until = g.since + n; }
+    }
+    var untils: *TawamiBuf = _tawami_g_untils(g);
+    store64(untils.ptr + 8 * id, until);
+    if (until < g.lasts) {
+        var alarm: *TawamiAlarm = _tawami_as_alarms(_tawami_buf_add(_tawami_g_alarms(g), 1, sizeof(TawamiAlarm)));
+        if (alarm == 0) { return 0; }
+        alarm.when = until;
+        alarm.id = id;
+    }
+    var seats: *TawamiBuf = _tawami_g_seats(g);
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    var seat = load64(seats.ptr + 8 * id);
+    var from: *TawamiFour = _tawami_row(_tawami_g_starts(g), id);
+    if (seat < g.homes) {
+        x = p.x - t * g.mean_x - from.x;
+        y = p.y - t * g.mean_y - from.y;
+        z = p.z - t * g.mean_z - from.z;
+        var far: f64 = x * x + y * y + z * z;
+        t = f64_from(until - g.since) * w.small;
+        x = x + t * (v.x - g.mean_x);
+        y = y + t * (v.y - g.mean_y);
+        z = z + t * (v.z - g.mean_z);
+        if (!(_tawami_more(far, x * x + y * y + z * z) <= g.roam * g.roam)) {
+            var old: *TawamiFour = _tawami_row(ats, seat);
+            old.x = _tawami_nowhere_of(id);
+            return _tawami_grain_roves(g, id);
+        }
+        # Its cell has to be found by whoever comes across its new way.
+        var inv: f64 = 1.0 / g.edge;
+        var c: *TawamiCell = _tawami_grain_cell(g, _tawami_floor_of(from.x * inv), _tawami_floor_of(from.y * inv),
+          _tawami_floor_of(from.z * inv), 0);
+        if (c != 0) {
+            var path: TawamiPath;
+            _tawami_grain_path(&path, from.x + x, from.y + y, from.z + z, -t * (v.x - g.mean_x), -t * (v.y - g.mean_y),
+              -t * (v.z - g.mean_z));
+            _tawami_grain_widen(_tawami_grain_box(c), &path);
+        }
+    }
+    *_tawami_row(ats, seat) = *a;
+    *_tawami_row(_tawami_g_ways(g), seat) = *b;
+    return 1;
+}
+
+# Some of the strays look for whom they may meet, and list those that they didn't know. A job; about: how many tasks it
+# has.
+fn _tawami_grains_ask(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var lost: *TawamiBuf = _tawami_g_lost(g);
+    var note: *TawamiNote = _tawami_note(w, k);
+    for (var i = _tawami_part_of(lost.len, about, k); i < _tawami_part_of(lost.len, about, k + 1); i = i + 1) {
+        if (_tawami_grain_asks(w, g, _tawami_note_list(note), load64(lost.ptr + 8 * i)) == 0) {
+            note.bad = 1;
+            return 0;
+        }
+    }
+    return 0;
+}
+
+# The same for point `id`, onto `list`. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grain_asks(w: *TawamiWorld, g: *TawamiGrains, list: *TawamiBuf, id): i64 {
+    var untils: *TawamiBuf = _tawami_g_untils(g);
+    var seats: *TawamiBuf = _tawami_g_seats(g);
+    var ats: *TawamiBuf = _tawami_g_ats(g);
+    var cells: *TawamiBuf = _tawami_g_cells(g);
+    var until = load64(untils.ptr + 8 * id);
+    var n = load64(seats.ptr + 8 * id);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    _tawami_grain_desk(w, g, desk, g.since, until);
+    var had = list.len;
+    # Through which cells it goes, and those that are so near that somebody may have come from there.
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
+    var t: f64 = f64_from(g.since) * w.small;
+    var ahead: f64 = f64_from(until - g.since) * w.small;
+    var wide: f64 = 1.001 * (2.0 * g.largest + g.slack + g.roam);
+    var low: i64[3];
+    var many: i64[3];
+    var all = 1;
+    var path: TawamiPath;
+    _tawami_grain_path(&path, p.x - t * g.mean_x, p.y - t * g.mean_y, p.z - t * g.mean_z, ahead * (v.x - g.mean_x),
+      ahead * (v.y - g.mean_y), ahead * (v.z - g.mean_z));
+    var reach: f64 = _tawami_grain_reach(g);
+    for (var i = 0; i < 3; i = i + 1) {
+        var x: f64 = p.x - t * g.mean_x;
+        var go: f64 = ahead * (v.x - g.mean_x);
+        if (i == 1) {
+            x = p.y - t * g.mean_y;
+            go = ahead * (v.y - g.mean_y);
+        }
+        if (i == 2) {
+            x = p.z - t * g.mean_z;
+            go = ahead * (v.z - g.mean_z);
+        }
+        low[i] = _tawami_floor_of((x + _tawami_less(go, 0.0) - wide) / g.edge);
+        many[i] = _tawami_floor_of((x + _tawami_more(go, 0.0) + wide) / g.edge) - low[i] + 1;
+        if (many[i] < 0 || many[i] > cells.len) { many[i] = cells.len + 1; }
+        all = all * many[i];
+        if (all > cells.len) { all = cells.len + 1; }
+    }
+    if (all > cells.len) {
+        if (_tawami_grain_meets(w, g, list, desk, n, 0, g.homes - 4) == 0) { return 0; }
+    } else {
+        for (var i = 0; i < many[0] * many[1] * many[2]; i = i + 1) {
+            var y = i / many[0];
+            var x = low[0] + i % many[0];
+            var c: *TawamiCell = _tawami_grain_cell(g, x, low[1] + y % many[1], low[2] + y / many[1], 0);
+            if (c == 0) { continue; }
+            if (_tawami_grain_far(&path, _tawami_grain_box(c), reach) == 1) { continue; }
+            if (_tawami_grain_meets(w, g, list, desk, n, c.first, c.first + c.many) == 0) { return 0; }
+        }
+    }
+    if (_tawami_grain_meets(w, g, list, desk, n, g.homes, ats.len) == 0) { return 0; }
+    # Not itself, and nobody it knows.
+    var end = list.len;
+    list.len = had;
+    var time: f64 = f64_from(g.lasts) * w.small;
+    var a: *TawamiFour = _tawami_row(_tawami_g_starts(g), id);
+    var b: *TawamiFour = _tawami_row(_tawami_g_gaits(g), id);
+    for (var i = had; i < end; i = i + 1) {
+        var m: *TawamiMeeting = _tawami_as_meetings(list.ptr) + i;
+        if (m.b == id) { continue; }
+        var c: *TawamiFour = _tawami_row(_tawami_g_starts(g), m.b);
+        var d: *TawamiFour = _tawami_row(_tawami_g_gaits(g), m.b);
+        if (_tawami_grain_may(a, b, c, d, 0.0, time, g.slack) == 1) { continue; }
+        if (_tawami_grain_met(g, id, m.b) == 1) { continue; }
+        *(_tawami_as_meetings(list.ptr) + list.len) = *m;
+        list.len = list.len + 1;
+    }
+    return 1;
+}
+
+# 1 when there is a contact of points a and b among those that came later.
+#must_use
+fn _tawami_grain_met(g: *TawamiGrains, a, b): i64 {
+    var hooks: *TawamiBuf = _tawami_g_hooks(g);
+    var lates: *TawamiBuf = _tawami_g_lates(g);
+    var i = load64(hooks.ptr + 8 * a);
+    while (i > 0) {
+        var l: *TawamiLate = _tawami_as_lates(lates.ptr) + i - 1;
+        if (l.a == a) {
+            if (l.b == b) { return 1; }
+            i = l.on_a;
+        } else {
+            if (l.a == b) { return 1; }
+            i = l.on_b;
+        }
+    }
+    return 0;
+}
+
+# Adds a contact to those that came later, unless it is there: into one of the last fours if that has a lane left and
+# neither of the grains, else into a new one. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grain_joins(w: *TawamiWorld, g: *TawamiGrains, m: *TawamiMeeting): i64 {
+    if (_tawami_grain_met(g, m.a, m.b) == 1) { return 1; }
+    var lates: *TawamiBuf = _tawami_g_lates(g);
+    var hooks: *TawamiBuf = _tawami_g_hooks(g);
+    var l: *TawamiLate = _tawami_as_lates(_tawami_buf_add(lates, 1, sizeof(TawamiLate)));
+    if (l == 0) { return 0; }
+    l.a = m.a;
+    l.b = m.b;
+    l.on_a = load64(hooks.ptr + 8 * m.a);
+    l.on_b = load64(hooks.ptr + 8 * m.b);
+    store64(hooks.ptr + 8 * m.a, lates.len);
+    store64(hooks.ptr + 8 * m.b, lates.len);
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    var a = m.a * _TAWAMI_ROW;
+    var b = m.b * _TAWAMI_ROW;
+    var nobody = tawami_points(w) * _TAWAMI_ROW;
+    var at = 0;
+    for (var i = rubs.len - 1; at == 0 && i >= g.early && i > rubs.len - 9; i = i - 1) {
+        var r = rubs.ptr + i * sizeof(TawamiRubs);
+        for (var k = 0; k < 4; k = k + 1) {
+            var c = load64(r + 8 * k);
+            var d = load64(r + 32 + 8 * k);
+            if (c >= nobody) { if (at == 0) { at = r + 8 * k; } }
+            elif (a == c || a == d || b == c || b == d) {
+                at = 0;
+                break;
+            }
+        }
+    }
+    if (at == 0) {
+        at = _tawami_buf_add(rubs, 1, sizeof(TawamiRubs));
+        if (at == 0) { return 0; }
+        for (var k = 0; k < 4; k = k + 1) {
+            store64(at + 8 * k, nobody + k * _TAWAMI_ROW);
+            store64(at + 32 + 8 * k, nobody + (4 + k) * _TAWAMI_ROW);
+        }
+    }
+    store64(at, a);
+    store64(at + 32, b);
+    var i: *f64 = _tawami_f64s(at);
+    i[8] = m.near;
+    i[12] = m.rub;
+    if (g.since == 0) { _tawami_grain_recall(g, m.a, m.b, at); }
+    else {
+        i[16] = 0.0;
+        i[20] = 0.0;
+        i[24] = 0.0;
+    }
+    return 1;
+}
+
+# Adds what grains do to each other to the rows of `rows`, in newtons.
+fn _tawami_grain_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
+    var rubs: *TawamiBuf = _tawami_g_rubs(_tawami_grains(w));
+    var nobody = tawami_points(w) * _TAWAMI_ROW;
+    for (var i = 0; i < 4 * rubs.len; i = i + 1) {
+        var at = rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+        if (load64(at) >= nobody) { continue; }
+        var x: *f64 = _tawami_f64s(at);
+        var a: *TawamiFour = _tawami_fours(rows.ptr + load64(at));
+        var b: *TawamiFour = _tawami_fours(rows.ptr + load64(at + 32));
+        a.x = a.x + x[16];
+        a.y = a.y + x[20];
+        a.z = a.z + x[24];
+        b.x = b.x - x[16];
+        b.y = b.y - x[20];
+        b.z = b.z - x[24];
+    }
+    return 0;
+}
+
+# ── sleep ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# 1 when somebody has fallen asleep or woken up, and the contacts don't know it yet.
+#inline
+fn _tawami_grains_dozed(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    return g.looked < 0 && g.many > 0;
+}
+
+# A point is held now or let go: what its contacts have given it so far doesn't count any more.
+#inline
+fn _tawami_grains_anew(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    g.looked = -1;
+    return 0;
+}
+
+# 1 when the grains of the contact at `at` touch.
+#must_use
+fn _tawami_grains_touch(w: *TawamiWorld, at): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var i: *f64 = _tawami_f64s(at);
+    if (i[16] != 0.0 || i[20] != 0.0 || i[24] != 0.0) { return 1; }
+    var p: *TawamiFour = _tawami_fours(place.ptr + load64(at));
+    var q: *TawamiFour = _tawami_fours(place.ptr + load64(at + 32));
+    var x: f64 = p.x - q.x;
+    var y: f64 = p.y - q.y;
+    var z: f64 = p.z - q.z;
+    var far: f64 = i[8] + _tawami_nap_near();
+    return x * x + y * y + z * z <= far * far;
+}
+
+# At the beginning of a small step in which somebody sleeps, or has until now: grains that sleep and are touched by one
+# that doesn't wake, with all that touch them, and so on: a heap wakes as one. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_rouse(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    var borders: *TawamiBuf = _tawami_g_borders(g);
+    if (_tawami_grains_abed(w, g) == 0) { return 0; }
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    var isles: *TawamiBuf = _tawami_isles(w);
+    var found = 0;
+    for (var i = 0; i < borders.len && w.nappers > 0; i = i + 1) {
+        var at = rubs.ptr + load64(borders.ptr + 8 * i);
+        var a = load64(at) / _TAWAMI_ROW;
+        var b = load64(at + 32) / _TAWAMI_ROW;
+        var there = _tawami_naps_at(w, a);
+        if (there == _tawami_naps_at(w, b) || _tawami_grains_touch(w, at) == 0) { continue; }
+        if (found == 0) {                            # which of them touch each other
+            for (var k = 0; k < isles.len; k = k + 1) {
+                var e: *TawamiIsle = _tawami_isle_at(w, k);
+                e.link = k;
+            }
+            _tawami_grains_link(w);
+            found = 1;
+        }
+        if (there == 0) { a = b; }
+        var e: *TawamiIsle = _tawami_isle_at(w, _tawami_nap_first(w, of[a]));
+        e.asleep = e.asleep | 4;
+    }
+    if (found == 0) { return 1; }
+    for (var k = isles.len - 1; k >= 0; k = k - 1) {             # the first of each heap is the last one here
+        var e: *TawamiIsle = _tawami_isle_at(w, k);
+        var first: *TawamiIsle = _tawami_isle_at(w, _tawami_nap_first(w, k));
+        if (first.asleep >= 4 && e.asleep == 1) { e.asleep = 2; }
+    }
+    for (var k = 0; k < isles.len; k = k + 1) {
+        var e: *TawamiIsle = _tawami_isle_at(w, k);
+        if (e.asleep == 5) { e.asleep = 2; }
+        e.asleep = e.asleep & 3;
+    }
+    _tawami_wake_isle(w, -2);
+    return _tawami_grains_abed(w, g);
+}
+
+# Brings up to date which contacts nobody has to work on, as all their grains sleep, and which are between a sleeper and
+# one who is awake. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grains_abed(w: *TawamiWorld, g: *TawamiGrains): i64 {
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    var borders: *TawamiBuf = _tawami_g_borders(g);
+    if (g.looked < 0) {
+        g.looked = 0;
+        borders.len = 0;
+        if (rubs.len > 0) { _tawami_grains_sum(w, g); }          # nobody pushes a sleeper
+        var gangs: *TawamiBuf = _tawami_g_gangs(g);
+        for (var i = 0; i < gangs.len; i = i + 1) {
+            var gang: *TawamiGang = _tawami_as_gangs(gangs.ptr) + i;
+            gang.idle = 1 - _tawami_grains_border(w, g, gang.first, gang.first + gang.long);
+        }
+        g.looked = g.early;
+    }
+    # The last ones of those before may have got others into their free lanes.
+    var from = g.looked - 8;
+    if (from < g.early) { from = g.early; }
+    if (g.looked < rubs.len || rubs.len > g.early) { _tawami_grains_border(w, g, from, rubs.len); }
+    g.looked = rubs.len;
+    return w.error == TAWAMI_ERR_NONE;
+}
+
+# Adds the contacts between a sleeper and one who is awake to the borders, among the fours from `from` to `to`. 1 when
+# one of their grains can move.
+fn _tawami_grains_border(w: *TawamiWorld, g: *TawamiGrains, from, to): i64 {
+    var rubs: *TawamiBuf = _tawami_g_rubs(g);
+    var borders: *TawamiBuf = _tawami_g_borders(g);
+    var place: *TawamiBuf = _tawami_place(w);
+    var nobody = tawami_points(w) * _TAWAMI_ROW;
+    var up = 0;
+    for (var i = 4 * from; i < 4 * to; i = i + 1) {
+        var at = (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+        var a = load64(rubs.ptr + at);
+        var b = load64(rubs.ptr + at + 32);
+        if (a >= nobody) { continue; }
+        var p: *TawamiFour = _tawami_fours(place.ptr + a);
+        var q: *TawamiFour = _tawami_fours(place.ptr + b);
+        if (p.w > 0.0 && q.w > 0.0) {
+            up = 1;
+            continue;
+        }
+        if (p.w == 0.0 && q.w == 0.0) { continue; }
+        up = 1;
+        if (w.nappers == 0) { continue; }
+        if (_tawami_naps_at(w, a / _TAWAMI_ROW) == 0 && _tawami_naps_at(w, b / _TAWAMI_ROW) == 0) { continue; }
+        if (_tawami_buf_add(borders, 1, 8) == 0) { w.error = TAWAMI_ERR_MEMORY; }
+        else { store64(borders.ptr + 8 * borders.len - 8, at); }
+    }
+    return up;
+}
+
+# Isles whose grains touch each other are linked, as src/nap.cyr does it for others.
+fn _tawami_grains_link(w: *TawamiWorld): i64 {
+    var rubs: *TawamiBuf = _tawami_g_rubs(_tawami_grains(w));
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    var nobody = tawami_points(w) * _TAWAMI_ROW;
+    for (var i = 0; i < 4 * rubs.len; i = i + 1) {
+        var at = rubs.ptr + (i >> 2) * sizeof(TawamiRubs) + 8 * (i & 3);
+        if (load64(at) >= nobody) { continue; }
+        var a = of[load64(at) / _TAWAMI_ROW];
+        var b = of[load64(at + 32) / _TAWAMI_ROW];
+        if (a < 0 || b < 0 || a == b) { continue; }
+        # Who is awake doesn't lead from one sleeper to another.
+        var one: *TawamiIsle = _tawami_isle_at(w, a);
+        var two: *TawamiIsle = _tawami_isle_at(w, b);
+        if (one.asleep == two.asleep && _tawami_grains_touch(w, at) == 1) { _tawami_nap_link(w, a, b); }
+    }
+    return 0;
+}
+
+# ── bodies ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# After the bodies have touched the points: grains know at once what these do to them, as they know it of each other.
+# Without that a heap would creep over the floor.
+fn _tawami_grains_stand(w: *TawamiWorld): i64 {
+    var g: *TawamiGrains = _tawami_grains(w);
+    var spans: *TawamiBuf = _tawami_g_spans(g);
+    for (var j = 0; j < tawami_bodies(w); j = j + 1) {
+        for (var i = 0; i < spans.len; i = i + 1) {
+            var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+            var t: *TawamiTouch = _tawami_touches_of(w, j) + s.first;
+            for (var n = s.many; n > 0; n = n - 1) {
+                t.knows = t.force;
+                t.knows_y = t.force_y;
+                t.knows_z = t.force_z;
+                t = t + 1;
+            }
+        }
+    }
+    return 0;
+}
+
 # --- tiles.cyr ---
 
 # tiles.cyr — where things have to be looked at more closely in a search, and for how long one lasts (ADR 0024).
@@ -34680,7 +36966,18 @@ fn _tawami_put_aside(w: *TawamiWorld): i64 {
     return 1;
 }
 
-# Brings back what isle k touches, or all sleepers with k = -1. 1, or 0 when memory is refused.
+# 1 when isle i is meant: it is isle k, or k is -1, which is all, or it is one of those that are marked (asleep = 2) and
+# k is -2.
+#inline
+fn _tawami_isle_meant(w: *TawamiWorld, k, i): i64 {
+    if (k == -1 || i == k) { return 1; }
+    if (k >= 0 || i < 0) { return 0; }
+    var e: *TawamiIsle = _tawami_isle_at(w, i);
+    return e.asleep == 2;
+}
+
+# Brings back what isle k touches, or what all sleepers do with k = -1, or those that are marked with k = -2. 1, or 0
+# when memory is refused.
 #must_use
 fn _tawami_bring_back(w: *TawamiWorld, k): i64 {
     var isle: *TawamiBuf = _tawami_isle_row(w);
@@ -34689,7 +36986,9 @@ fn _tawami_bring_back(w: *TawamiWorld, k): i64 {
     var kept = 0;
     for (var i = 0; i < slept.len; i = i + 1) {
         var h: *TawamiHold = _tawami_as_holds(slept.ptr) + i;
-        if (k < 0 || of[h.a] == k || of[h.b] == k || of[h.c] == k) {
+        var back = _tawami_isle_meant(w, k, of[h.a]) | _tawami_isle_meant(w, k, of[h.b]);
+        back = back | _tawami_isle_meant(w, k, of[h.c]);
+        if (back == 1) {
             var to = _tawami_buf_add(_tawami_holds(w), 1, sizeof(TawamiHold));
             if (to == 0) { return 0; }
             memcpy(to, h, sizeof(TawamiHold));
@@ -34703,7 +37002,9 @@ fn _tawami_bring_back(w: *TawamiWorld, k): i64 {
     kept = 0;
     for (var i = 0; i < slept.len; i = i + 1) {
         var r: *TawamiClose = _tawami_as_closes(slept.ptr) + i;
-        if (k < 0 || of[r.a] == k || of[r.b] == k || of[r.c] == k || of[r.d] == k) {
+        var back = _tawami_isle_meant(w, k, of[r.a]) | _tawami_isle_meant(w, k, of[r.b]);
+        back = back | _tawami_isle_meant(w, k, of[r.c]) | _tawami_isle_meant(w, k, of[r.d]);
+        if (back == 1) {
             # As if it had just been awake: the next search takes over what it knows.
             var b: *TawamiBuf = _tawami_closes(w);
             var id = b.len;
@@ -34724,13 +37025,13 @@ fn _tawami_bring_back(w: *TawamiWorld, k): i64 {
     return 1;
 }
 
-# Wakes isle k, or all with k = -1.
+# Wakes isle k, or all with k = -1, or those that are marked with k = -2.
 fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
     if (w.nappers == 0) { return 0; }
     var isle: *TawamiBuf = _tawami_isle_row(w);
     var of: *i64 = _tawami_i64s(isle.ptr);
     for (var i = 0; i < isle.len; i = i + 1) {
-        if (_tawami_naps_at(w, i) == 0 || (k >= 0 && of[i] != k)) { continue; }
+        if (_tawami_naps_at(w, i) == 0 || _tawami_isle_meant(w, k, of[i]) == 0) { continue; }
         var n: *TawamiFour = _tawami_row(_tawami_naps(w), i);
         var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
@@ -34740,16 +37041,18 @@ fn _tawami_wake_isle(w: *TawamiWorld, k): i64 {
         w.nappers = w.nappers - 1;
         w.lively = w.lively + 1;
     }
+    var g: *TawamiGrains = _tawami_grains(w);
+    g.looked = -1;
+    w.woken = 1;
+    _tawami_riders_ready(w);
+    if (_tawami_bring_back(w, k) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     var isles: *TawamiBuf = _tawami_isles(w);
     for (var i = 0; i < isles.len; i = i + 1) {
-        if (k >= 0 && i != k) { continue; }
+        if (_tawami_isle_meant(w, k, i) == 0) { continue; }
         var e: *TawamiIsle = _tawami_isle_at(w, i);
         e.asleep = 0;
         e.calm = 0;
     }
-    w.woken = 1;
-    _tawami_riders_ready(w);
-    if (_tawami_bring_back(w, k) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     return 0;
 }
 
@@ -34850,10 +37153,11 @@ fn _tawami_nap_ready(w: *TawamiWorld): i64 {
     var points = tawami_points(w);
     var rules = _tawami_nap_rules(w);
     if (w.nap_points == points && w.nap_rules == rules) { return 1; }
-    _tawami_wake_all(w);
     var naps: *TawamiBuf = _tawami_naps(w);
     var isle: *TawamiBuf = _tawami_isle_row(w);
     var isles: *TawamiBuf = _tawami_isles(w);
+    if (w.nap_points > 0 && w.nap_points < points && w.nap_rules == rules) { return _tawami_nap_more(w, points); }
+    _tawami_wake_all(w);
     isles.len = 0;
     if (_tawami_buf_room(naps, points, _TAWAMI_ROW) == 0 || _tawami_buf_room(isle, points, 8) == 0) { return 0; }
     naps.len = points;
@@ -34904,6 +37208,33 @@ fn _tawami_nap_ready(w: *TawamiWorld): i64 {
     }
     w.nap_points = points;
     w.nap_rules = rules;
+    return 1;
+}
+
+# The same when all that has been added are points that hang on nobody, as grains do: they are isles of their own, and
+# who sleeps goes on sleeping.
+#must_use
+fn _tawami_nap_more(w: *TawamiWorld, points): i64 {
+    var naps: *TawamiBuf = _tawami_naps(w);
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var isles: *TawamiBuf = _tawami_isles(w);
+    if (_tawami_buf_room(naps, points, _TAWAMI_ROW) == 0 || _tawami_buf_room(isle, points, 8) == 0) { return 0; }
+    naps.len = points;
+    isle.len = points;
+    for (var i = w.nap_points; i < points; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        var n: *TawamiFour = _tawami_row(naps, i);
+        *n = *p;
+        n.w = 0.0;
+        store64(isle.ptr + 8 * i, -1);
+        if (p.w > 0.0) {
+            store64(isle.ptr + 8 * i, isles.len);
+            if (_tawami_buf_add(isles, 1, sizeof(TawamiIsle)) == 0) { return 0; }
+            w.lively = w.lively + 1;
+        }
+    }
+    w.nap_points = points;
+    w.woken = 1;
     return 1;
 }
 
@@ -35005,10 +37336,21 @@ fn _tawami_later(a, b): i64 {
 fn _tawami_nap_first(w: *TawamiWorld, k): i64 {
     var e: *TawamiIsle = _tawami_isle_at(w, k);
     while (e.link != k) {
+        var next: *TawamiIsle = _tawami_isle_at(w, e.link);
+        e.link = next.link;                          # half as far the next time
         k = e.link;
         e = _tawami_isle_at(w, k);
     }
     return k;
+}
+
+# Isles a and b touch each other: both point at the first of all of them.
+fn _tawami_nap_link(w: *TawamiWorld, a, b): i64 {
+    var x = _tawami_nap_first(w, a);
+    var y = _tawami_nap_first(w, b);
+    var e: *TawamiIsle = _tawami_isle_at(w, _tawami_later(x, y));
+    e.link = x + y - _tawami_later(x, y);
+    return 0;
 }
 
 # At the end of a frame: who has stayed where it was is calm, and who has been for a second, with all that it touches,
@@ -35063,11 +37405,9 @@ fn _tawami_nap_off(w: *TawamiWorld): i64 {
             }
         }
         if (sides[0] < 0 || sides[1] < 0) { continue; }
-        var x = _tawami_nap_first(w, sides[0]);
-        var y = _tawami_nap_first(w, sides[1]);
-        var e: *TawamiIsle = _tawami_isle_at(w, _tawami_later(x, y));
-        e.link = x + y - _tawami_later(x, y);
+        _tawami_nap_link(w, sides[0], sides[1]);
     }
+    if (tawami_grains(w) > 0) { _tawami_grains_link(w); }
     for (var k = 0; k < b.len; k = k + 1) {
         var e: *TawamiIsle = _tawami_isle_at(w, k);
         if (e.asleep == 1 || e.calm >= w.frames) { continue; }
@@ -35105,6 +37445,8 @@ fn _tawami_nap_off(w: *TawamiWorld): i64 {
     }
     if (w.nappers == before) { return 0; }
     w.woken = 1;
+    var g: *TawamiGrains = _tawami_grains(w);
+    g.looked = -1;
     if (_tawami_put_aside(w) == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     return 0;
 }
@@ -35637,6 +37979,8 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     }
     if (w.nappers > 0 && _tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (rifts.len > 0 && _tawami_reins_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    var sandy = tawami_grains(w) > 0;
+    if (sandy == 1 && _tawami_grains_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     if (touch == 1) {
         _tawami_for_awake(w, &_tawami_feel_some, 0);
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
@@ -35647,10 +37991,14 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         w.eased = 0;
         w.nudged = 0;
         var woke = 0;
-        if (w.nappers > 0) {
-            if (w.each == 1) { woke = _tawami_nap_touched(w); }
+        if (w.nappers > 0 || _tawami_grains_dozed(w) == 1) {
+            var before = w.nappers;
+            if (w.each == 1) { _tawami_nap_touched(w); }
+            if (sandy == 1 && _tawami_grains_rouse(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+            woke = w.nappers < before;
             if (_tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         }
+        if (sandy == 1 && _tawami_grains_look(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         if (windy == 1) { _tawami_gust(w); }         # before all others, as it asks how fast things really are
         if (touch == 1 && (i > 0 || woke == 1) && _tawami_was_ahead(w, _TAWAMI_AHEAD_FELT) == 0) {
             _tawami_for_awake(w, &_tawami_feel_some, 0);
@@ -35671,6 +38019,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
         if (leads.len > 0) { _tawami_lead_on(w, count - i); }
+        if (sandy == 1 && _tawami_grains_go(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
         if (touch == 1) { pressing = _tawami_skin(w, 0); }
@@ -35713,6 +38062,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
                 _tawami_carry_all(w, _tawami_place(w));
             }
         }
+        if (sandy == 1 && touch == 1) { _tawami_grains_stand(w); }
         if (_tawami_put_right(w, touch) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         if (touch == 1 && w.nappers == 0 && _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT) == 1) {
             _tawami_for_points(w, &_tawami_speed_up, 0);
@@ -35743,7 +38093,7 @@ fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.nap > 0.0) {
         if (_tawami_nap_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         var moved = _tawami_nap_look(w);
-        if (w.nappers > 0 && w.lively == 0 && (moved == 0 || w.each == 0)) {
+        if (w.nappers > 0 && w.lively == 0 && (moved == 0 || (w.each == 0 && tawami_grains(w) == 0))) {
             w.done = w.done + w.steps;               # everybody sleeps
             return TAWAMI_ERR_NONE;
         }
@@ -35900,6 +38250,7 @@ fn _tawami_add_up(w: *TawamiWorld): i64 {
     _tawami_add_within(w);
     _tawami_skin_forces(w, rows);
     if (w.each == 1) { _tawami_close_forces(w, rows); }
+    if (tawami_grains(w) > 0) { _tawami_grain_forces(w, rows); }
     return _tawami_ride_forces(w, rows);
 }
 
@@ -39666,8 +42017,8 @@ fn _tawami_mix(w: *TawamiWorld, work: *f64, turn): i64 {
 # and it finds one next to where the world has settled. What isn't held up by anything yet has to fall first. This
 # takes longer: seconds for a few hundred points, and a minute or two for two thousand.
 #
-# Soft solids stay where they are meanwhile, as if they were held. tawami_settle brings them to rest as exactly as this
-# would.
+# Soft solids and grains of sand stay where they are meanwhile, as if they were held. tawami_settle brings them to rest
+# as exactly as this would.
 #must_use
 fn tawami_rest(w: *TawamiWorld): f64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1.0; }
@@ -39683,10 +42034,26 @@ fn tawami_rest(w: *TawamiWorld): f64 {
     return left;
 }
 
+# Holds `many` points from `first` on, and notes in the bytes at `held` who was held already; or lets the others go
+# again (back = 1).
+fn _tawami_rest_hold(w: *TawamiWorld, held, first, many, back): i64 {
+    for (var k = first; k < first + many; k = k + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
+        if (back == 0) {
+            store8(held + k, p.w == 0.0);
+            p.w = 0.0;
+        } elif (load8(held + k) == 0) {
+            p.w = 1.0 / v.w;
+        }
+    }
+    return 0;
+}
+
 # The same, with every thread as stiff as it is. -1.0 when the world has an error.
 fn _tawami_rest_solids_held(w: *TawamiWorld): f64 {
     var solids: *TawamiBuf = _tawami_solids(w);
-    if (solids.len == 0) { return _tawami_rest_now(w); }
+    if (solids.len == 0 && tawami_grains(w) == 0) { return _tawami_rest_now(w); }
     var held = fl_alloc(tawami_points(w));           # which of their points were held before
     if (held == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1.0; }
     for (var back = 0; back < 2; back = back + 1) {
@@ -39695,18 +42062,14 @@ fn _tawami_rest_solids_held(w: *TawamiWorld): f64 {
             var walk = 0;
             var g: TawamiStretch;
             while (_tawami_next_stretch(w, s, &walk, &g) == 1) {
-                for (var k = g.first; k < g.first + g.many && g.rider < 0; k = k + 1) {
-                    var p: *TawamiFour = _tawami_row(_tawami_place(w), k);
-                    var v: *TawamiFour = _tawami_row(_tawami_speed(w), k);
-                    if (back == 0) {
-                        store8(held + k, p.w == 0.0);
-                        p.w = 0.0;
-                    } elif (load8(held + k) == 0) {
-                        p.w = 1.0 / v.w;
-                    }
-                }
+                if (g.rider < 0) { _tawami_rest_hold(w, held, g.first, g.many, back); }
             }
             s = s + 1;
+        }
+        var spans: *TawamiBuf = _tawami_g_spans(_tawami_grains(w));
+        for (var i = 0; i < spans.len; i = i + 1) {
+            var sand: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
+            _tawami_rest_hold(w, held, sand.first, sand.many, back);
         }
         _tawami_riders_ready(w);                     # they have what is left of the others
         if (back == 0) { _tawami_rest_now(w); }

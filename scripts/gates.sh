@@ -145,7 +145,7 @@ plainly() { # plainly <program>
     "$to" > "$to.with" || bad "$1"
     qemu-x86_64 -cpu Nehalem "$to" > "$to.without" || { tail -3 "$to.without"; bad "$1 without AVX2"; }
     diff "$to.with" "$to.without" || bad "$1 prints something else without AVX2"
-    echo "$(grep -c 'bits:' "$to.with") states of 8 worlds, to the last bit"
+    echo "$(grep -c 'bits:' "$to.with") states of 10 worlds, to the last bit"
 }
 part_plain() { if have qemu-x86_64; then each plainly tests/room.cyr; else skip qemu-x86_64; fi; }
 fuzzer() { # fuzzer <file>

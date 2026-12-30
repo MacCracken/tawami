@@ -508,6 +508,51 @@ fn breaking() {
     return 0;
 }
 
+# A block of 16 × 16 × 16 grains of 5 mm that falls apart on a floor.
+fn block_of_sand(w: *TawamiWorld): i64 {
+    tawami_init(w);
+    var a: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        up[k] = f64_from(k == 1);
+    }
+    tawami_floor(w, &a, &up, 0.6);
+    var s: TawamiSand;
+    s.radius = 0.005;
+    s.uneven = 0.1;
+    s.density = 2650.0;
+    s.slope = 0.6;
+    var kind = tawami_sand(w, &s);
+    for (var i = 0; i < 4096; i = i + 1) {
+        var x: f64 = 0.0115 * f64_from(i % 16) + 0.0002 * f64_from(i * 7 % 11);
+        var z: f64 = 0.0115 * f64_from(i / 16 % 16) + 0.0002 * f64_from(i * 5 % 13);
+        tawami_grain(w, kind, x, 0.006 + 0.0115 * f64_from(i / 256), z);
+    }
+    return 0;
+}
+
+# Times sand: while a block falls apart, when it has come to rest, and when it sleeps.
+fn sand() {
+    var w: TawamiWorld;
+    for (var many = 1; many < 9; many = many + 7) {
+        block_of_sand(&w);
+        tawami_threads(&w, many);
+        if (many == 1) { frames("frame/sand_4096_grains_fall_apart", &w, 3); }
+        else { frames("frame/sand_4096_grains_fall_apart_by_8_threads", &w, 3); }
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        if (many == 1) { frames("frame/sand_4096_grains_at_rest", &w, 3); }
+        else { frames("frame/sand_4096_grains_at_rest_by_8_threads", &w, 3); }
+        if (many == 1) { tawami_drop(&w); }
+    }
+    tawami_threads(&w, 1);
+    tawami_sleep(&w, 0.001);
+    for (var i = 0; i < 70; i = i + 1) { tawami_frame(&w); }
+    frames("frame/sand_4096_grains_asleep", &w, 100);
+    tawami_drop(&w);
+    return 0;
+}
+
 # All of them.
 fn main(): i64 {
     alloc_init();
@@ -593,6 +638,7 @@ fn main(): i64 {
     solid();
     jelly();
     jelly_that_touches();
+    sand();
     return 0;
 }
 

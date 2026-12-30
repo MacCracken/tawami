@@ -15,7 +15,7 @@ Most cloth in a game lies or hangs still most of the time, and it costs as much 
 
 **There is no border.** What is joined by springs, bends, twists, threads or faces is an isle, and isles that touch each other fall asleep in the same frame or not at all. When something awake comes to touch a sleeper, that wakes. So nobody ever has to know what a sleeper does to one who is awake, and a pile wakes from where it is touched, isle by isle, within some small steps. Points that are held join nothing: two flags on one pole sleep apart.
 
-**What is done to a point wakes its isle, and what is done to the world wakes all**: gravity, wind, a new body, anything that is added. Wind that stays the same wakes nobody. A point that is held and moved wakes what hangs on it.
+**What is done to a point wakes its isle, and what is done to the world wakes all**: gravity, wind, a new body, anything that is added. (Since 0.5.0 a point that is added and hangs on nobody wakes nobody, as with a grain of sand.) Wind that stays the same wakes nobody. A point that is held and moved wakes what hangs on it.
 
 **A sleeper counts as held** while it sleeps, so nearly no loop has to know about it. What its contacts know is put aside and comes back when it wakes: a pile that wakes doesn't sag.
 

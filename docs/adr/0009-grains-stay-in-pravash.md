@@ -1,6 +1,6 @@
 # 0009 — Sand and snow stay in pravash
 
-**Status**: Accepted
+**Status**: Superseded by [0035](0035-grains-are-points-of-this-library.md)
 **Date**: 2026-12-28
 
 ## Context
@@ -17,7 +17,6 @@ library only meets the grains: it hands over places, speeds and forces as plain 
 - **Positive** — One solver for grains in AGNOS, and pravash's other users get it too.
 - **Positive** — Neither library needs the other to be built.
 - **Negative** — M6 depends on another project's release.
-- **Neutral** — A US patent on this method for grains (US 10019827) turned up in a search. Nobody has read it. It comes before V3.
 
 ## Alternatives considered
 

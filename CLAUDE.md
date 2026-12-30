@@ -18,8 +18,8 @@
 
 ## Goal
 
-Own the motion of things that stay in one piece and give way, for AGNOS: cloth, rope, soft solids, dents and tears.
-Rigid bodies belong to impetus, what flows to pravash, the laws and numbers of materials to dravya, shapes to katachi, drawing to soorat.
+Own the motion of things that stay in one piece and give way, for AGNOS: cloth, rope, soft solids, dents and tears;
+and of grains, for games. Rigid bodies belong to impetus, what flows to pravash, the laws and numbers of materials to dravya, shapes to katachi, drawing to soorat.
 
 ## Current State
 
