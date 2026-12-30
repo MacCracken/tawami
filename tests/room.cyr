@@ -1,0 +1,155 @@
+# room.cyr — a small room with everything in it: a floor, a ball, a table and a box, a rope, two cloths and three soft
+# solids, of which two have corners that ride. It moves and settles. Beside it are five piles of cloth, and a cloth
+# that hangs goes to its exact rest. Together they take all 82 kernels of 0.3.0 (ADR 0026). The gate runs all of it
+# twice, once on a processor without AVX2, where no kernel may run, and both have to print the same.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/newton.cyr"
+include "tests/shared.cyr"
+include "tests/sleepers.cyr"
+
+# Three numbers.
+fn put3(p: *f64, x: f64, y: f64, z: f64) {
+    p[0] = x;
+    p[1] = y;
+    p[2] = z;
+    return 0;
+}
+
+# Prints where all points are, as one number with all of their bits, and what is left of force and of motion.
+fn tell_all(what: cstring, w: *TawamiWorld) {
+    var mix = 1469598103934665603;
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *i64 = _tawami_row(_tawami_place(w), i);
+        for (var k = 0; k < 3; k = k + 1) { mix = (mix ^ p[k]) * 1099511628211; }
+    }
+    println(what);
+    print("    bits: ", 10);
+    fmt_int(mix);
+    println("");
+    told("unrest", tawami_unrest(w));
+    told("energy", tawami_energy(w));
+    println(tawami_error_text(tawami_error(w)));
+    return 0;
+}
+
+# The room, by `threads` threads.
+fn room(threads) {
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    tawami_init(&w);
+    tawami_threads(&w, threads);
+    put3(&a, 0.0, 0.0, 0.0);
+    put3(&b, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &a, &b, 0.4);
+    put3(&a, 0.3, 0.05, 0.0);
+    tawami_ball(&w, &a, 0.05, 0.3);
+    put3(&a, 0.45, 0.0, 0.0);                        # a round table, and a box behind it
+    put3(&b, 0.45, 0.1, 0.0);
+    tawami_disc(&w, &a, &b, 0.06, 0.3);
+    put3(&a, 0.3, 0.05, 0.12);
+    put3(&b, 0.05, 0.0, 0.0);
+    var up: f64[3];
+    put3(&up, 0.0, 0.05, 0.0);
+    tawami_box(&w, &a, &b, &up, 0.03, 0.3);
+    var h: *Shape = new_shape();
+    var s: *TawamiShape = begin(h);
+    add_box(s, -0.05, 0.001, -0.05, 0.05, 0.051, 0.05, 0);
+    tawami_solid(&w, s, 0.025, stuff());
+    s = begin(h);
+    var far: f64[40];
+    for (var k = 0; k < 40; k = k + 1) { far[k] = 0.04; }
+    add_ball(s, 8, 4, &far);
+    var lump = tawami_solid(&w, s, 0.025, stuff());
+    put3(&a, 0.01, 0.093, 0.0);
+    put3(&b, 1.0, 0.0, 0.0);
+    put3(&up, 0.0, 1.0, 0.0);
+    tawami_solid_put(&w, lump, &a, &b, &up);
+    s = begin(h);                                    # and one more on the floor
+    for (var k = 0; k < 40; k = k + 1) { far[k] = 0.02; }
+    add_ball(s, 8, 4, &far);
+    var pea = tawami_solid(&w, s, 0.02, stuff());
+    put3(&a, -0.09, 0.021, 0.0);
+    tawami_solid_put(&w, pea, &a, &b, &up);
+    sheet(&w, -0.1, 0.142, -0.1, 9, 9);              # over the lump
+    sheet(&w, 0.22, 0.102, -0.08, 9, 9);             # over the ball, the table and the box
+    put3(&a, -0.1, 0.145, 0.01);
+    put3(&b, 0.4, 0.145, 0.02);
+    tawami_rope(&w, &a, &b, 24, 0.02, 1000.0);
+    tawami_each_other(&w, 0.4);
+    tawami_rate(&w, 60, 10);
+    for (var i = 0; i < 12; i = i + 1) { tawami_frame(&w); }
+    tell_all("it has fallen", &w);
+    tawami_settle(&w, 0.1);
+    tell_all("it has settled", &w);
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# Two cloths that are too near each other to begin with, on one body of each kind, or in the air (kind 0).
+fn pile(kind) {
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    tawami_init(&w);
+    put3(&a, 0.09, -0.05, 0.09);
+    put3(&b, 0.0, 1.0, 0.0);
+    put3(&c, 0.09, 0.0, 0.09);
+    if (kind == 1) { tawami_floor(&w, &c, &b, 0.4); }
+    if (kind == 2) { tawami_ball(&w, &a, 0.05, 0.4); }
+    if (kind == 3) { tawami_disc(&w, &a, &c, 0.06, 0.4); }
+    if (kind == 4) {
+        put3(&b, 0.06, 0.0, 0.0);
+        put3(&c, 0.0, 0.05, 0.0);
+        tawami_box(&w, &a, &b, &c, 0.04, 0.4);
+    }
+    sheet(&w, 0.0, 0.0015, 0.0, 6, 6);
+    sheet(&w, 0.005, 0.0025, 0.005, 6, 6);
+    tawami_thick(&w, 0, tawami_points(&w), 0.001);
+    tawami_each_other(&w, 0.4);
+    tawami_rate(&w, 60, 10);
+    for (var i = 0; i < 6; i = i + 1) { tawami_frame(&w); }
+    tell_all("a pile", &w);
+    tawami_drop(&w);
+    return 0;
+}
+
+# A cloth that hangs from two corners, and is brought to rest.
+fn hung() {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    sheet(&w, 0.0, 0.0, 0.0, 9, 9);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 9);
+    tawami_settle(&w, 1.0);
+    told("left of force", tawami_rest(&w));
+    tell_all("the cloth hangs", &w);
+    tawami_drop(&w);
+    return 0;
+}
+
+# With one thread and with two, the piles, and the cloth.
+fn main(): i64 {
+    alloc_init();
+    room(1);
+    room(2);
+    for (var kind = 0; kind < 5; kind = kind + 1) { pile(kind); }
+    hung();
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,17 @@
+name: Cyrius toolchain
+description: Installs the Cyrius that cyrius.cyml asks for, for the machine that it runs on
+
+runs:
+  using: composite
+  steps:
+    - name: Install Cyrius toolchain
+      # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode it
+      # here. The installer picks the release for the machine, x86_64 or aarch64.
+      shell: bash
+      run: |
+        set -e
+        CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
+        echo "Installing Cyrius $CYRIUS_VERSION on $(uname -sm)"
+        curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh
+        echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"

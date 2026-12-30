@@ -5,26 +5,30 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  ci:
-    name: CI Gate
-    uses: ./.github/workflows/ci.yml
-
-  release:
-    name: Build & Release
-    needs: [ci]
+  look:
+    # First what takes seconds: a wrong version is found before anything else runs. And a commit that CI has passed on
+    # main isn't tested a second time.
+    name: Version, and what CI said
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      passed: ${{ steps.ci.outputs.passed }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
 
       - name: Verify version consistency
-        # VERSION is the single source of truth; cyrius.cyml derives it
-        # via version = "${file:VERSION}". Both must equal the pushed tag
-        # (matches patra / sigil).
+        # VERSION is the single source of truth; cyrius.cyml derives it via version = "${file:VERSION}". Both must equal
+        # the pushed tag (matches patra / sigil), and the CHANGELOG has to have a section for it.
         run: |
-          FILE_VERSION=$(cat VERSION | tr -d '[:space:]')
+          FILE_VERSION=$(tr -d '[:space:]' < VERSION)
           CYML_RAW=$(grep '^version = ' cyrius.cyml | head -1 | sed 's/version = "\(.*\)"/\1/')
           if [ "$CYML_RAW" = "\${file:VERSION}" ]; then
               CYML_VERSION="$FILE_VERSION"
@@ -34,52 +38,67 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           [ "$FILE_VERSION" = "$TAG" ] || { echo "VERSION ($FILE_VERSION) != tag ($TAG)"; exit 1; }
           [ "$CYML_VERSION" = "$TAG" ] || { echo "cyrius.cyml ($CYML_RAW) != tag ($TAG)"; exit 1; }
+          grep -qF "## [$TAG]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
           echo "Version verified: $TAG (cyml: $CYML_RAW)"
 
-      - name: Install Cyrius toolchain
-        # Canonical installer — see ci.yml for rationale.
+      - name: Has CI passed this commit on main?
+        # Only a push to main counts: a pull request is tested as merged, which is another commit. When the answer can't
+        # be had, CI runs here.
+        id: ci
+        env:
+          TOKEN: ${{ github.token }}
         run: |
-          set -e
-          CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
-          echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
-          echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
+          COMMIT=$(git rev-parse HEAD)
+          ASK="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          RUNS=$(curl -sSf -H "Authorization: Bearer $TOKEN" \
+              "$ASK?head_sha=$COMMIT&branch=main&event=push&status=success&per_page=1" \
+              | python3 -c 'import json, sys; print(json.load(sys.stdin)["total_count"])') || RUNS=0
+          if [ "${RUNS:-0}" -ge 1 ]; then PASSED=true; else PASSED=false; fi
+          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          echo "CI has passed $COMMIT: $PASSED"
 
-      - name: Resolve dependencies
-        run: cyrius deps
+  ci:
+    name: CI Gate
+    needs: [look]
+    if: needs.look.outputs.passed != 'true'
+    uses: ./.github/workflows/ci.yml
 
-      - name: Build
-        run: |
-          mkdir -p build
-          cyrius build programs/smoke.cyr build/${{ github.event.repository.name }}-smoke
+  release:
+    name: Release
+    needs: [look, ci]
+    if: ${{ !cancelled() && needs.look.result == 'success' && (needs.look.outputs.passed == 'true' || needs.ci.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
+        with:
+          persist-credentials: false
 
       - name: Extract changelog
         # Pull the tagged section out of CHANGELOG.md for the release body.
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          BODY=$(awk "/^## \\[$TAG\\]/{found=1; next} /^## \\[/{if(found) exit} found{print}" CHANGELOG.md)
-          [ -n "$BODY" ] || BODY="No changelog entry for $TAG."
-          echo "$BODY" > /tmp/release-body.md
+          awk -v head="## [$GITHUB_REF_NAME]" \
+              'index($0, head) == 1 { found = 1; next } /^## \[/ { if (found) exit } found' CHANGELOG.md > "$RUNNER_TEMP/release-body.md"
+          [ -s "$RUNNER_TEMP/release-body.md" ]
 
       - name: Source tarball + checksums
         # The source tarball + SHA256SUMS are what `cyrius deps` fetches and
         # sha256-verifies downstream — without them this project cannot be
-        # consumed as a dependency. This is the release artifact, not just
-        # the built binary.
+        # consumed as a dependency. This is the release artifact: a library has no binary.
+        env:
+          NAME: ${{ github.event.repository.name }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          NAME="${{ github.event.repository.name }}"
-          git archive --format=tar.gz --prefix="$NAME-$TAG/" -o "$NAME-$TAG.tar.gz" HEAD
-          sha256sum "$NAME-$TAG.tar.gz" build/"$NAME" > SHA256SUMS 2>/dev/null \
-            || sha256sum "$NAME-$TAG.tar.gz" > SHA256SUMS
+          git archive --format=tar.gz --prefix="$NAME-$GITHUB_REF_NAME/" -o "$NAME-$GITHUB_REF_NAME.tar.gz" HEAD
+          sha256sum "$NAME-$GITHUB_REF_NAME.tar.gz" > SHA256SUMS
 
       - name: Create release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (pinned — the release-integrity hardening item)
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1 (pinned — the release-integrity hardening item)
         with:
           name: "${{ github.event.repository.name }} ${{ github.ref_name }}"
-          body_path: /tmp/release-body.md
+          body_path: ${{ runner.temp }}/release-body.md
           files: |
             ${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
             SHA256SUMS
-            build/${{ github.event.repository.name }}
+          fail_on_unmatched_files: true

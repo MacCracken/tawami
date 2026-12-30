@@ -52,7 +52,7 @@
 
 ## Tests
 
-- 46 suites with 1,790 checks, on x86_64, aarch64 (qemu) and Windows (wine), and with checked array bounds. What they measure, 861 numbers, is the same on all of them to
+- 46 suites with 1,790 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 861 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -80,8 +80,8 @@
 - the tenth: 300 random lumps of any stuff that are thrown, crushed and held (`tests/thrown.fcyr`): none gets lost, and with kernels, without them and with several threads they end alike
 - the eleventh: 24 random worlds in which solids are thrown at each other, at bodies and at cloths, in most of which each small step is looked at by the second program (`tests/bumps.fcyr`): nothing passes, nothing dips in, nothing wins energy, and all ways of working end alike
 - ten examples with the output they must print
-- four examples on an emulated processor without AVX2 (qemu)
-- `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work
+- a small room with everything in it (`tests/room.cyr`), which takes each of the 82 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
+- `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
 ## Speed
 

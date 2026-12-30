@@ -26,10 +26,10 @@ cyrius test                                            # run tests/*.tcyr
 ## Adding a feature
 
 1. Edit a module in `src/`, or add one to `src/lib.cyr` and to `[lib]` and `[lib.model]` in `cyrius.cyml`. One for models only goes into `src/model.cyr` and `[lib.model]`.
-2. Add a test, whose expected value comes from a formula, a cited source or the second calculation. A suite that takes more than about four seconds is cut in two, because the gate runs all of them at the same time
+2. Add a test, whose expected value comes from a formula, a cited source or the second calculation. A suite that takes more than about four seconds is cut in two, because the gate runs them once for each target
    and qemu takes ten times as long.
 3. `cyrius distlib --all` to regenerate the bundles.
-4. `bash scripts/gates.sh`.
+4. `bash scripts/gates.sh`. It has a section for each platform and each kind of check, such as `bash scripts/gates.sh x86_64`; its first lines name them. CI runs each on a machine of its own, and compares what they measured.
 5. A CHANGELOG entry.
 
 See [`../adr/template.md`](../adr/template.md) when a non-trivial design choice deserves an ADR.
