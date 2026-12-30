@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The way for hair is decided ([ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md)), after a trial of six in `scripts/probes/hair/`. The library itself hasn't changed yet.
+
 ## [0.5.0] - 2026-12-30
 
 Sand and snow. Thousands of grains are poured, pile up as steeply as you say, slide, and come to exact rest. They lie on cloth, in bags and on jelly, and push what they lie on. Wet they stand as a wall, and light ones that stick are snow: loose when it falls, and packed where somebody stepped.

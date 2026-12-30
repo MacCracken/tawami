@@ -164,6 +164,7 @@ Run on 2026-12-28 with cyrius 6.7.24, on a Ryzen 7 5800H that had much other wor
 | P3 | Which published measurements of fabrics may be used, and in which units? | **Settled on 2026-12-29 by the maintainer**: the nine woven fabrics of Petrak and others, CC BY 4.0 ([ADR 0025](../adr/0025-each-number-from-the-right-instrument.md)). Wang, O'Brien and Ramamoorthi measured ten, but no terms of use were found. The data of *Fabric 101* are under CC BY-NC, which doesn't go with the GPL |
 | P4 | How much slower is pravash's sand in 3D? | **About 2 to 3.5 times**: 3.8 to 7.0 µs for a grain and step in the trial, against 2 µs on pravash's record in 2D. A heap of 1,728 grains spreads as sand does. The angle at which it rests was not measured |
 | P5 | Which lattice answers as a solid does? (2026-12-29, before phase 4.1) | **Cubes, not tetrahedra.** A bar of rubber that is two cubes thick bends within 1 % and twists within 2 %. With tetrahedra it is 1.3 to 88 times too stiff ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)) |
+| P6 | How does hair keep its length and its shape? (2026-12-30, phase 8.1) | **Solved strand by strand, with a direction for each link.** Ten small steps in a frame are enough, and 300 strands take 0.2 ms with eight threads in the trial ([ADR 0037](../adr/0037-a-strand-is-solved-whole.md)) |
 
 **More fabrics, if somebody asks for them:** [Polymers 17(15), 2025, 2013](https://doi.org/10.3390/polym17152013), CC BY as well, has one more, a twill of cotton and polyester, by KES-F.
 
