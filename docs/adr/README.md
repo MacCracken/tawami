@@ -58,3 +58,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0035](0035-grains-are-points-of-this-library.md) | Grains are points of this library | D10 |
 | [0036](0036-what-has-touched-may-hold.md) | What has touched may hold: wet sand and snow | — |
 | [0037](0037-a-strand-is-solved-whole.md) | A strand is solved whole, and its links have a direction | — |
+| [0038](0038-the-world-is-carried.md) | The world is carried along with a figure | — |

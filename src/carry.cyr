@@ -1,0 +1,296 @@
+# carry.cyr — a world that is carried along, as by a figure that walks (ADR 0038).
+#
+# Bodies stand still, and so do points that are held. When a figure walks and turns, it is easier to carry the whole
+# world with it than to move all of that: its places are then seen from the figure, and whatever isn't held feels how
+# it speeds up, brakes and turns, as people do in a bus. Nothing is added to what a world at rest does, so this is
+# exact: a rope whose upper end is led through a world at rest, and one that hangs in a world that is carried, move
+# alike.
+#
+# In each small step the speeds are first turned into those that somebody outside sees. With these the air and all
+# forces work. Just before the points fall they are turned back, for the world as it stands at the end of the small
+# step. Gravity and wind are told as somebody outside sees them.
+
+#inline
+fn _tawami_here(w: *TawamiWorld): *TawamiStand { var p = w; return p + offsetof(TawamiWorld, here); }
+#inline
+fn _tawami_stood(w: *TawamiWorld): *TawamiStand { var p = w; return p + offsetof(TawamiWorld, before); }
+#inline
+fn _tawami_there(w: *TawamiWorld): *TawamiStand { var p = w; return p + offsetof(TawamiWorld, there); }
+#inline
+fn _tawami_turning(w: *TawamiWorld): *TawamiTurn { var p = w; return p + offsetof(TawamiWorld, turning); }
+
+# Works out the matrix of a stand from its quaternion.
+fn _tawami_stand_out(s: *TawamiStand): i64 {
+    var q: *f64 = _tawami_field(s, offsetof(TawamiStand, turn));
+    var m: *f64 = _tawami_field(s, offsetof(TawamiStand, out));
+    var x: f64 = q[0];
+    var y: f64 = q[1];
+    var z: f64 = q[2];
+    var r: f64 = q[3];
+    m[0] = 1.0 - 2.0 * (y * y + z * z);
+    m[1] = 2.0 * (x * y - r * z);
+    m[2] = 2.0 * (x * z + r * y);
+    m[3] = 2.0 * (x * y + r * z);
+    m[4] = 1.0 - 2.0 * (x * x + z * z);
+    m[5] = 2.0 * (y * z - r * x);
+    m[6] = 2.0 * (x * z - r * y);
+    m[7] = 2.0 * (y * z + r * x);
+    m[8] = 1.0 - 2.0 * (x * x + y * y);
+    return 0;
+}
+
+# Makes the quaternion at `q` one of length 1 on the same side as that at `like`. 1, or 0 when it is none.
+fn _tawami_turn_like(q: *f64, like: *f64): i64 {
+    var size: f64 = 0.0;
+    var same: f64 = 0.0;
+    for (var k = 0; k < 4; k = k + 1) {
+        size = size + q[k] * q[k];
+        same = same + q[k] * like[k];
+    }
+    if (!(size > 0.000000000001) || !(size < 1000000000000.0)) { return 0; }
+    size = 1.0 / f64_sqrt(size);
+    if (same < 0.0) { size = -size; }
+    for (var k = 0; k < 4; k = k + 1) { q[k] = q[k] * size; }
+    return 1;
+}
+
+# Notes at `there` where the world is to stand: 1, or 0 when that is no place or no turn, and the error is noted.
+fn _tawami_stand_there(w: *TawamiWorld, at: *f64, turn: *f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return 0; }
+    if (_tawami_near(at[0], at[1], at[2]) == 0) { _tawami_fail(w, TAWAMI_ERR_PLACE); return 0; }
+    var q: f64[4];
+    for (var k = 0; k < 4; k = k + 1) { q[k] = turn[k]; }
+    var here: *TawamiStand = _tawami_here(w);
+    var none: f64[4];
+    for (var k = 0; k < 4; k = k + 1) { none[k] = f64_from(k == 3); }
+    var like: *f64 = &none;
+    if (w.stands == 1) { like = _tawami_field(here, offsetof(TawamiStand, turn)); }
+    if (_tawami_turn_like(&q, like) == 0) { _tawami_fail(w, TAWAMI_ERR_VALUE); return 0; }
+    if (w.stands == 0) {                             # until now it stood at the origin
+        memset(here, 0, sizeof(TawamiStand));
+        here.turn[3] = 1.0;
+        _tawami_stand_out(here);
+        memcpy(_tawami_stood(w), here, sizeof(TawamiStand));
+        w.stands = 1;
+        w.out_x = w.gx;
+        w.out_y = w.gy;
+        w.out_z = w.gz;
+    }
+    var there: *TawamiStand = _tawami_there(w);
+    for (var k = 0; k < 3; k = k + 1) { there.at[k] = at[k]; }
+    for (var k = 0; k < 4; k = k + 1) { there.turn[k] = q[k]; }
+    _tawami_stand_out(there);
+    return 1;
+}
+
+# 1 when two stands are the same.
+fn _tawami_stands_alike(a: *TawamiStand, b: *TawamiStand): i64 {
+    for (var k = 0; k < 3; k = k + 1) { if (a.at[k] != b.at[k]) { return 0; } }
+    for (var k = 0; k < 4; k = k + 1) { if (a.turn[k] != b.turn[k]) { return 0; } }
+    return 1;
+}
+
+# Carries the world: within the next frame its origin goes to `at` (three f64s) and turns as the quaternion at `turn`
+# says (four f64s: x, y, z, w; of any length), as somebody outside sees it, evenly. Bodies and points that are held go
+# along, and everything else feels it. By the end of the frame it is there, and stays. A figure that walks calls this
+# before each frame, with where it will be. An error code.
+#
+# tawami_where and all other places are as seen from the world itself. Gravity, wind and drag stay those of the world
+# outside. A sleeper wakes when it is turned, or sped up by more than 0.05 m/s².
+fn tawami_carry(w: *TawamiWorld, at: *f64, turn: *f64): i64 {
+    if (_tawami_stand_there(w, at, turn) == 0) { return w.error; }
+    w.carried = 1;
+    return TAWAMI_ERR_NONE;
+}
+
+# Puts the world somewhere else at once, as when a figure appears in another place. Nobody in it feels anything, but
+# for gravity, when it is turned. at and turn as in tawami_carry. An error code.
+fn tawami_jump(w: *TawamiWorld, at: *f64, turn: *f64): i64 {
+    if (_tawami_stand_there(w, at, turn) == 0) { return w.error; }
+    if (_tawami_stands_alike(_tawami_here(w), _tawami_there(w)) == 0) { _tawami_wake_all(w); }
+    memcpy(_tawami_here(w), _tawami_there(w), sizeof(TawamiStand));
+    memcpy(_tawami_stood(w), _tawami_there(w), sizeof(TawamiStand));
+    w.carried = 0;
+    _tawami_down(w);
+    return TAWAMI_ERR_NONE;
+}
+
+# Turns the direction (x, y, z) outside into one of the world as it stands, into the three f64s at `to`.
+fn _tawami_inward(s: *TawamiStand, x: f64, y: f64, z: f64, to: *f64): i64 {
+    for (var k = 0; k < 3; k = k + 1) { to[k] = s.out[k] * x + s.out[3 + k] * y + s.out[6 + k] * z; }
+    return 0;
+}
+
+# Gravity as it is seen from the world where it stands.
+fn _tawami_down(w: *TawamiWorld): i64 {
+    var g: f64[3];
+    _tawami_inward(_tawami_here(w), w.out_x, w.out_y, w.out_z, &g);
+    w.gx = g[0];
+    w.gy = g[1];
+    w.gz = g[2];
+    return 0;
+}
+
+# The matrix that takes directions of the stand `a` to those of `b`, into the nine f64s at `m`.
+fn _tawami_between_stands(a: *TawamiStand, b: *TawamiStand, m: *f64): i64 {
+    for (var i = 0; i < 3; i = i + 1) {
+        for (var j = 0; j < 3; j = j + 1) {
+            m[3 * i + j] = b.out[i] * a.out[j] + b.out[3 + i] * a.out[3 + j] + b.out[6 + i] * a.out[6 + j];
+        }
+    }
+    return 0;
+}
+
+# Before a frame of `count` small steps in which the world is carried: whoever sleeps wakes when that can be felt.
+fn _tawami_carry_begin(w: *TawamiWorld, count): i64 {
+    if (w.nappers == 0) { return 0; }
+    var here: *TawamiStand = _tawami_here(w);
+    var there: *TawamiStand = _tawami_there(w);
+    var before: *TawamiStand = _tawami_stood(w);
+    var turns = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        if (there.turn[k] != here.turn[k] || before.turn[k] != here.turn[k]) { turns = 1; }
+    }
+    var size: f64 = 0.0;
+    var back: f64 = 1.0 / f64_from(count);
+    for (var k = 0; k < 3; k = k + 1) {
+        var d: f64 = back * (there.at[k] - here.at[k]) - (here.at[k] - before.at[k]);
+        size = size + d * d;
+    }
+    var most: f64 = 0.05 * w.small * w.small * f64_from(count);
+    if (turns == 1 || size > most * most) { _tawami_wake_all(w); }
+    return 0;
+}
+
+# After a frame: the world stands still when it did so in the last small step.
+fn _tawami_carry_end(w: *TawamiWorld): i64 {
+    if (_tawami_stands_alike(_tawami_stood(w), _tawami_here(w)) == 1) { w.carried = 0; }
+    return 0;
+}
+
+# While everybody in it sleeps, the world goes on by a frame of `count` small steps. It doesn't turn then.
+fn _tawami_carry_asleep(w: *TawamiWorld, count): i64 {
+    var here: *TawamiStand = _tawami_here(w);
+    var there: *TawamiStand = _tawami_there(w);
+    var before: *TawamiStand = _tawami_stood(w);
+    var back: f64 = 1.0 / f64_from(count);
+    for (var k = 0; k < 3; k = k + 1) {
+        before.at[k] = there.at[k] - back * (there.at[k] - here.at[k]);
+        here.at[k] = there.at[k];
+    }
+    return _tawami_carry_end(w);
+}
+
+# Turns the speed of some points as `turning` says. A job.
+fn _tawami_turn_speeds(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var n = _tawami_first_of(w, k + 1) - from;
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var t: *TawamiTurn = _tawami_turning(w);
+    var m: *f64 = _tawami_field(t, offsetof(TawamiTurn, m));
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        for (var i = 0; i < 21; i = i + 1) { _tawami_put_four(desk, i, m[i]); }
+        var at: i64 = v;
+        desk[84] = at + n * _TAWAMI_ROW;
+        desk[85] = p;
+        desk[85] = desk[85] - at;
+        var did = (_tawami_turn_speeds_fours(at, desk) - at) / _TAWAMI_ROW;
+        p = p + did;
+        v = v + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
+        var x: f64 = m[0] * v.x + m[1] * v.y + m[2] * v.z + (m[9] * p.x + m[10] * p.y + m[11] * p.z) + m[18];
+        var y: f64 = m[3] * v.x + m[4] * v.y + m[5] * v.z + (m[12] * p.x + m[13] * p.y + m[14] * p.z) + m[19];
+        var z: f64 = m[6] * v.x + m[7] * v.y + m[8] * v.z + (m[15] * p.x + m[16] * p.y + m[17] * p.z) + m[20];
+        v.x = x;
+        v.y = y;
+        v.z = z;
+        p = p + 1;
+        v = v + 1;
+    }
+    return 0;
+}
+
+# At the beginning of a small step: the speeds become those that somebody outside sees, along the axes of the world as
+# it stands now. What is stored is how far a point has gone in the last small step, as seen from the world, times what
+# the drag has left of that.
+fn _tawami_look_out(w: *TawamiWorld): i64 {
+    var here: *TawamiStand = _tawami_here(w);
+    var before: *TawamiStand = _tawami_stood(w);
+    if (_tawami_stands_alike(here, before) == 1) { return 0; }
+    var t: *TawamiTurn = _tawami_turning(w);
+    var back: f64 = w.keep / w.small;
+    _tawami_between_stands(before, here, _tawami_field(t, offsetof(TawamiTurn, m)));
+    for (var i = 0; i < 9; i = i + 1) { t.n[i] = back * (f64_from((i & 3) == 0) - t.m[i]); }
+    _tawami_inward(here, back * (here.at[0] - before.at[0]), back * (here.at[1] - before.at[1]),
+      back * (here.at[2] - before.at[2]), _tawami_field(t, offsetof(TawamiTurn, c)));
+    return _tawami_for_points(w, &_tawami_turn_speeds, 0);
+}
+
+# Moves the world on, with `left` small steps to go in this frame, the coming one included: from then on `before` is
+# where it stands in this small step, and `here` where it will. The matrix in `turning` is the one between them.
+fn _tawami_go_on(w: *TawamiWorld, left): i64 {
+    var here: *TawamiStand = _tawami_here(w);
+    var before: *TawamiStand = _tawami_stood(w);
+    var there: *TawamiStand = _tawami_there(w);
+    memcpy(before, here, sizeof(TawamiStand));
+    if (left == 1) {
+        memcpy(here, there, sizeof(TawamiStand));
+    } else {
+        var part: f64 = 1.0 / f64_from(left);
+        for (var k = 0; k < 3; k = k + 1) { here.at[k] = here.at[k] + part * (there.at[k] - here.at[k]); }
+        var turns = 0;
+        for (var k = 0; k < 4; k = k + 1) {
+            if (here.turn[k] != there.turn[k]) { turns = 1; }
+            here.turn[k] = here.turn[k] + part * (there.turn[k] - here.turn[k]);
+        }
+        if (turns == 1) {
+            var like: *f64 = _tawami_field(there, offsetof(TawamiStand, turn));
+            _tawami_turn_like(_tawami_field(here, offsetof(TawamiStand, turn)), like);
+            _tawami_stand_out(here);
+        }
+    }
+    var t: *TawamiTurn = _tawami_turning(w);
+    return _tawami_between_stands(before, here, _tawami_field(t, offsetof(TawamiTurn, m)));
+}
+
+# Just before the points fall: the speeds become those that are seen from the world as it stands at the end of the small
+# step, and gravity as well.
+fn _tawami_look_in(w: *TawamiWorld): i64 {
+    var here: *TawamiStand = _tawami_here(w);
+    var before: *TawamiStand = _tawami_stood(w);
+    if (_tawami_stands_alike(here, before) == 1) { return 0; }
+    var t: *TawamiTurn = _tawami_turning(w);
+    var back: f64 = 1.0 / w.small;
+    for (var i = 0; i < 9; i = i + 1) { t.n[i] = back * (t.m[i] - f64_from((i & 3) == 0)); }
+    _tawami_inward(here, back * (before.at[0] - here.at[0]), back * (before.at[1] - here.at[1]),
+      back * (before.at[2] - here.at[2]), _tawami_field(t, offsetof(TawamiTurn, c)));
+    _tawami_down(w);
+    return _tawami_for_points(w, &_tawami_turn_speeds, 0);
+}
+
+# 1 when the world is turned in this small step.
+fn _tawami_turns_now(w: *TawamiWorld): i64 {
+    if (w.carried == 0) { return 0; }
+    var here: *TawamiStand = _tawami_here(w);
+    var before: *TawamiStand = _tawami_stood(w);
+    for (var k = 0; k < 4; k = k + 1) { if (here.turn[k] != before.turn[k]) { return 1; } }
+    return 0;
+}
+
+# The wind at the place (x, y, z) of the world, as it is felt along the axes of `s`: where the world stands now.
+fn _tawami_blow_at(w: *TawamiWorld, s: *TawamiStand, x: f64, y: f64, z: f64, out: *TawamiFour): i64 {
+    if (w.stands == 0) { return _tawami_blow(w, y, out); }
+    _tawami_blow(w, s.at[1] + (s.out[3] * x + s.out[4] * y + s.out[5] * z), out);
+    var u: f64[3];
+    _tawami_inward(s, out.x, out.y, out.z, &u);
+    out.x = u[0];
+    out.y = u[1];
+    out.z = u[2];
+    return 0;
+}

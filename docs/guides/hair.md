@@ -1,31 +1,64 @@
 # Hair, and other strands with a shape
 
-A strand is a long thin thing that has a shape of its own: a hair with its waves, a lock, a wire, a blade of grass. It bends, twists and springs back as a beam does, and keeps its length. [A lock of hair](../examples/curl.cyr) is a whole program.
+A strand is a long thin thing that has a shape of its own: a hair with its waves, a lock, a wire, a blade of grass. It bends, twists and springs back as a beam does, and keeps its length. [A lock of hair](../examples/curl.cyr) and [a head that walks](../examples/walk.cyr) are whole programs.
+
+## A head of hair
 
 ```cyrius
-var hair: TawamiFibre;
-tawami_fibre_hair(&hair, 333.0);                         # 333 human hairs side by side, that move as one
+var lock: TawamiFibre;
+tawami_fibre_hair(&lock, 333.0);                         # 333 human hairs side by side, that move as one
 
-var first = tawami_strand(&w, &places, 16, &hair);       # through 17 places: as it is when nothing pulls
-tawami_hold(&w, first);                                  # its first link is held: it leaves the head as it grew
-tawami_hold(&w, first + 1);
-tawami_thick(&w, first, 17, 0.0005);                     # and stays half a millimetre away from bodies
+# 300 strands of 16 links: at `places` the 17 places of the first one from its root on, then those of the second …
+var hair = tawami_hair(&w, places, 300, 16, &lock, 0.001);       # and they stay a millimetre away from bodies
 ```
 
-**The places are its shape at rest**, with every wave and curl. When it begins to move it hangs down from there. Its points are points like any others: `tawami_where` says where they are, and `tawami_hold`, `tawami_lead`, `tawami_push` and `tawami_thick` work on them. `first` stands for the strand in the calls below.
+**The places are its shape at rest**, with every wave and curl. When it begins to move it hangs down from there. The first link of each strand is held, so it leaves the head as it grew. Three hundred strands stand for a hundred thousand hairs. The bodies that it lies on are simple ones: a ball for the head and capsules for the neck and the shoulders ([`tawami_ball`](getting-started.md)).
+
+| | |
+|---|---|
+| `tawami_hair_point(&w, hair, strand, j)` | the number of a point, for `tawami_where` and all others that ask for one. j = 0 is the root |
+| `tawami_hair_strands(&w, hair)`, `tawami_hair_links(&w, hair)` | how many strands it has, and how many links each |
+| `tawami_hair_touches(&w, hair)` | lets the links touch bodies too, and not only the points: for what is thin or has edges. It takes twice the time |
+
+### The head turns
+
+```cyrius
+tawami_hair_lead(&w, hair, &at, &turn);                  # before each frame: where it is at its end
+```
+
+`turn` is a quaternion x, y, z, w, as in glTF, and turns the head about the origin; `at` moves it from there. Both are meant from how it was made. Each strand leaves the head as it grew, and turns about itself with it. Where the skin moves as well, `tawami_hair_lead_each` takes a place and a quaternion for each root.
+
+### The figure walks
+
+Bodies stand still in this library. So don't lead the hair away from them, but carry the whole world with the figure:
+
+```cyrius
+tawami_carry(&w, &at, &turn);                            # before each frame: where the figure is at its end
+```
+
+The head, its neck and the roots stay where they are in the world, and everything that isn't held feels how it speeds up, brakes and turns, as people do in a bus. That is exact, and goes for cloth, ropes and all else in it ([ADR 0038](../adr/0038-the-world-is-carried.md)). Give each figure a world of its own. `tawami_where` says where a point is in the world; to draw it, turn and move it as the figure. Gravity and wind are told as they are outside.
+
+When the figure appears in another place, `tawami_jump` puts its world there, and nobody feels it. `tawami_hair_jump` does so for a head within its world.
+
+## The wind
+
+`tawami_air` and `tawami_wind` blow at hair as at all else ([guide](wind.md)). A strand feels it by how broad it is, `broad` in its `TawamiFibre`: 14 mm for a lock of 333 hairs, as hair that hangs freely fills only a hundredth of its space. Such a lock falls with at most 1.5 m/s. All of it feels the wind that blows at the height of its middle.
+
+## Single strands
+
+```cyrius
+var first = tawami_strand(&w, &places, 16, &lock);       # through 17 places: the number of its first point
+tawami_hold(&w, first);
+tawami_hold(&w, first + 1);                              # its first link is held, as in a head
+```
+
+Its other points follow in order. `tawami_hold`, `tawami_lead`, `tawami_push` and `tawami_thick` work on them as on all others. The strands of a head are strands, too: they are asked for by the number of their root.
 
 | | |
 |---|---|
 | `tawami_strand_tension(&w, first, link)` | how hard a link pulls, in newtons. The first free one carries the rest |
 | `tawami_strand_side(&w, first, link, &out)` | to which side a link looks: a unit vector across it, which turns with it. For whoever draws something flat along it |
 | `tawami_strand_links(&w, first)`, `tawami_strands(&w)` | how many links it has, and how many strands there are |
-
-When the head moves, lead both held points in each frame:
-
-```cyrius
-tawami_lead(&w, first, x, y, z);                         # where the root is at the end of the frame
-tawami_lead(&w, first + 1, x + l * dx, y + l * dy, z + l * dz);
-```
 
 ## How many links, how many steps
 
@@ -56,11 +89,12 @@ With as many as that, where a strand hangs doesn't depend on them any more, and 
 
 ## What it is made of
 
-| | kg/m | bend, N·m² | twist, N·m² | stretch, N |
-|---|---|---|---|---|
-| one human hair | 6.5e-6 | 8e-9 | 5.3e-9 | 19.6 |
+| | mass, kg/m | bend, N·m² | twist, N·m² | stretch, N | broad, mm |
+|---|---|---|---|---|---|
+| one human hair | 6.5e-6 | 8e-9 | 5.3e-9 | 19.6 | 0.079 |
+| a lock of 333 | 2.2e-3 | 2.7e-6 | 1.8e-6 | 6,500 | 14.4 |
 
-That is what `tawami_fibre_hair` gives, times how many there are. Hairs that lie side by side slide on each other, so the stiffness of a lock is the sum of theirs. A round wire with radius r has π·r⁴/4 times Young's modulus for `bend`, a third or two of that for `twist`, and π·r² times it for `stretch`.
+That is what `tawami_fibre_hair` gives: all but how broad it is times how many there are. Hairs that lie side by side slide on each other, so the stiffness of a lock is the sum of theirs. A round wire with radius r has π·r⁴/4 times Young's modulus for `bend`, a third or two of that for `twist`, and π·r² times it for `stretch`.
 
 `stretch` only has to be large. A strand that got longer by more than a hundredth under its own weight is refused: that is a rope (`tawami_rope`).
 
@@ -68,9 +102,8 @@ That is what `tawami_fibre_hair` gives, times how many there are. Hairs that lie
 
 ## What it doesn't do yet
 
-- While a head turns fast a single link may be off by 1 to 4 % for a moment. The strand as a whole is off by less than 0.2 %.
-- Its points touch bodies, its links don't: with links of 1.75 cm on a head of 9 cm that is 0.4 mm. Where something is thin or sharp, call `tawami_thread` for each link: with that a strand lies across a wall of 4 mm, and without it falls past it.
-- It feels no wind, and strands don't feel each other. Both come with the next phases of the [roadmap](../development/roadmap.md).
-- A held root goes along with its link by the shortest turn. A head that turns about the hair's own direction doesn't twist it.
-- Between two points that are held further apart than it is long, it gets longer evenly.
+- **Strands don't feel each other.** They lie in each other, and each takes the full wind, where on a real head one shelters the next. So hair of a full head streams too far behind a figure that walks. Both come with the next phase of the [roadmap](../development/roadmap.md).
+- While a head turns fast a single link may be off by 1 to 4 % for a moment. The strand as a whole is off by less than 0.3 %.
+- The links of strands don't touch bodies by themselves. With links of 1.75 cm on a head of 9 cm their middle is 0.4 mm deeper than their ends, and on a neck of 5.5 cm it is 0.7: a millimetre away is enough. `tawami_hair_touches` is for bodies that are thinner than that: with it a strand lies across a wall of 4 mm, and without it falls past it. For a single strand `tawami_thread` does it for each link.
+- Between two points that are held further apart than it is long, a strand gets longer evenly.
 - A chain of links can be flung right through a fold, which no hair can. Its shape at rest pulls the other way then, until it has swung back. Something hard that pulls it by several links in one small step does that. `tawami_steps_wanted` knows about such springs, too.

@@ -1,0 +1,121 @@
+# walk.cyr — a head of hair that sets off, walks and stops: its world is carried along, so the head and its neck stay
+# where they are in it. It says how far the hair hangs behind and swings forward, and that none gets into the head.
+#
+#     cyrius build docs/examples/walk.cyr build/walk && build/walk
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in docs/guides/hair.md.
+
+include "dist/tawami.cyr"
+
+const STRANDS = 120;
+const LINKS = 14;
+
+# Prints a name, a number with one decimal, and its unit.
+fn line(what: cstring, x: f64, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, 1);
+    println(unit);
+    return 0;
+}
+
+# Where the ends of all strands are on the average, forward of where they were before (x), in cm.
+fn ahead(w: *TawamiWorld, before: f64): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < STRANDS; i = i + 1) {
+        var p: f64[3];
+        tawami_where(w, tawami_hair_point(w, 0, i, LINKS), &p);
+        sum = sum + p[0];
+    }
+    return 100.0 * sum / f64_from(STRANDS) - before;
+}
+
+# How near any point of the hair comes to the middle of the head, in cm.
+fn nearest(w: *TawamiWorld): f64 {
+    var least: f64 = 1000.0;
+    for (var id = 0; id < tawami_points(w); id = id + 1) {
+        var p: f64[3];
+        tawami_where(w, id, &p);
+        var far: f64 = 100.0 * f64_sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+        if (far < least) { least = far; }
+    }
+    return least;
+}
+
+# Makes the head, lets the hair fall, and walks.
+fn main(): i64 {
+    alloc_init();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 5);                          # what this hair wants (tawami_steps_wanted)
+    tawami_drag(&w, 0.5);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    tawami_air(&w, &air);
+    var o: f64[3];
+    var u: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        o[k] = 0.0;
+        u[k] = -0.3 * f64_from(k == 1);
+    }
+    tawami_ball(&w, &o, 0.09, 0.3);                  # a head,
+    o[1] = -0.06;
+    tawami_capsule(&w, &o, &u, 0.055, 0.3);          # and a neck
+
+    # Strands of 25 cm that grow out of its upper half, evenly spread, and curl to one side or the other.
+    var places: *f64 = _tawami_f64s(fl_alloc(24 * STRANDS * (LINKS + 1)));
+    var l: f64 = 0.25 / f64_from(LINKS);
+    for (var i = 0; i < STRANDS; i = i + 1) {
+        var up: f64 = 0.05 + 0.92 * (f64_from(i) + 0.5) / f64_from(STRANDS);
+        var wide: f64 = f64_sqrt(1.0 - up * up);
+        var a: f64 = 2.399963229728653 * f64_from(i);
+        var side: f64 = 1.0 - 2.0 * f64_from(i % 2);
+        var p: *f64 = places + 3 * (LINKS + 1) * i;
+        p[0] = 0.091 * wide * f64_cos(a);
+        p[1] = 0.091 * up;
+        p[2] = 0.091 * wide * f64_sin(a);
+        for (var j = 0; j < LINKS; j = j + 1) {      # bent by 35 for each metre, about the upright
+            var b: f64 = a + side * 35.0 * l * f64_from(j);
+            p[3 * j + 3] = p[3 * j] + l * wide * f64_cos(b);
+            p[3 * j + 4] = p[3 * j + 1] + l * up;
+            p[3 * j + 5] = p[3 * j + 2] + l * wide * f64_sin(b);
+        }
+    }
+    var lock: TawamiFibre;
+    tawami_fibre_hair(&lock, 100000.0 / f64_from(STRANDS));
+    tawami_hair(&w, places, STRANDS, LINKS, &lock, 0.001);
+    fl_free(places);
+    tawami_settle(&w, 5.0);
+    var before: f64 = ahead(&w, 0.0);
+    line("points stay away from the middle of the head by: ", nearest(&w), " cm");
+
+    # From rest to 2 m/s in half a second, two seconds of that, and to a stop within a quarter.
+    var at: f64[3];
+    var turn: f64[4];
+    for (var k = 0; k < 3; k = k + 1) { at[k] = 0.0; }
+    for (var k = 0; k < 4; k = k + 1) { turn[k] = f64_from(k == 3); }
+    var fast: f64 = 0.0;
+    var least: f64 = nearest(&w);
+    var behind: f64 = 0.0;
+    var forward: f64 = 0.0;
+    for (var i = 1; i <= 300; i = i + 1) {
+        if (i <= 30) { fast = fast + 2.0 / 30.0; }
+        if (i > 150 && i <= 165) { fast = fast - 2.0 / 15.0; }
+        at[0] = at[0] + fast / 60.0;
+        tawami_carry(&w, &at, &turn);
+        tawami_frame(&w);
+        var now: f64 = ahead(&w, before);
+        if (now < behind) { behind = now; }
+        if (i == 150) { line("while it walks the ends hang behind by:          ", -now, " cm"); }
+        if (now > forward) { forward = now; }
+        if (nearest(&w) < least) { least = nearest(&w); }
+    }
+    line("they are left behind by at most:                 ", -behind, " cm");
+    line("and swing forward when it stops by:              ", forward, " cm");
+    line("nearest to the middle of the head on the way:    ", least, " cm");
+    println(tawami_error_text(tawami_error(&w)));
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

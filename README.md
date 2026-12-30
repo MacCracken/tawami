@@ -4,7 +4,7 @@
 stretch, dent and tear: cloth and rope, rubber and other soft solids, and the sand and snow that lie on them, with the numbers of real materials.
 
 > **Status: 0.5.0, sand and snow.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. Strands of hair are there on `main`; a head of it in one call, and the engine kiran, come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. Hair is there on `main`; hair that feels its neighbours, and the engine kiran, come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -135,14 +135,13 @@ Thousands of grains fall, pile up and come to rest ([guide](docs/guides/sand.md)
 ## Hair
 
 ```cyrius
-var hair: TawamiFibre;
-tawami_fibre_hair(&hair, 333.0);                                # 333 hairs that move as one
-var first = tawami_strand(&w, &places, 16, &hair);              # as it is when nothing pulls, with its waves
-tawami_hold(&w, first);
-tawami_hold(&w, first + 1);                                     # it leaves the head as it grew
+var lock: TawamiFibre;
+tawami_fibre_hair(&lock, 333.0);                                # 333 hairs that move as one
+var hair = tawami_hair(&w, places, 300, 16, &lock, 0.001);      # 300 of them on a head, with their waves
+tawami_carry(&w, &at, &turn);                                   # before each frame: where the figure will be
 ```
 
-A strand has a shape of its own, and comes back to it: it bends and twists as a beam does, and hardly stretches ([guide](docs/guides/hair.md)). Rods of silicone that were measured hang as they should, within a millimetre of 20 cm with 20 links, and begin to wind when theory says ([ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md)). [A lock of wavy hair](docs/examples/curl.cyr) is tossed up, stretches, springs back, and has its waves again. 300 of them on a head take 0.7 to 1.3 ms for a frame with eight threads. It is on `main`, and comes with 0.6.0.
+A strand has a shape of its own, and comes back to it: it bends and twists as a beam does, and hardly stretches ([guide](docs/guides/hair.md)). Rods of silicone that were measured hang as they should, within a millimetre of 20 cm with 20 links, and begin to wind when theory says ([ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md)). The head [walks](docs/examples/walk.cyr), turns and stops, and its hair feels it exactly as if it were led through a world at rest ([ADR 0038](docs/adr/0038-the-world-is-carried.md)). 300 strands take 0.7 to 0.9 ms for a frame with eight threads. It is on `main`, and comes with 0.6.0.
 
 ## Sleep
 

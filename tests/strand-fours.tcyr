@@ -82,6 +82,29 @@ fn tousled(w: *TawamiWorld, links, many): i64 {
     return 0;
 }
 
+# Puts a world into some wind, and makes it one that is carried, in the middle of a small step.
+fn carried_about(w: *TawamiWorld) {
+    var air: TawamiAir;
+    air.x = 9.0 * part();
+    air.y = 9.0 * part();
+    air.z = 9.0 * part();
+    air.density = 2.0 * f64_abs(part());
+    if (below(5) == 0) { air.density = 500.0; }      # so thick that it takes all speed there is
+    air.plate = 1.0;
+    air.round = 1.1;
+    air.skin = 0.1 * f64_from(below(2)) * f64_abs(part());
+    tawami_air(w, &air);
+    for (var i = 0; i < 2; i = i + 1) {
+        var at: f64[3];
+        var q: f64[4];
+        for (var k = 0; k < 3; k = k + 1) { at[k] = part(); }
+        for (var k = 0; k < 4; k = k + 1) { q[k] = part(); }
+        if (i == 0) { tawami_jump(w, &at, &q); } else { tawami_carry(w, &at, &q); }
+    }
+    _tawami_go_on(w, 1 + below(3));
+    return 0;
+}
+
 # 6000 tresses, each for one small step.
 fn test_every_word() {
     test_group("strands by kernels and one by one");
@@ -97,6 +120,8 @@ fn test_every_word() {
         tousled(&w, links, many);
         var has = w.fours;
         w.keep = 0.999;
+        var about = 3 * below(2);                    # in the wind, and turned
+        if (about == 3) { carried_about(&w); }
         if (_tawami_strands_ready(&w) == 0) { wrong = wrong + 1; }
         var t: *TawamiTress = _tawami_tress_at(&w, 0);
         if (below(2) == 0 && t.turns > 1) {
@@ -117,10 +142,18 @@ fn test_every_word() {
         var once: *TawamiKnot = _tawami_knots_of(&w, t, 0);
         for (var way = 0; way < 2; way = way + 1) {
             w.fours = way * has;
+            if (w.stands == 1) {                     # gravity is seen from where it stands
+                var now: f64[3];
+                _tawami_inward(_tawami_stood(&w), w.out_x, w.out_y, w.out_z, &now);
+                w.gx = now[0];
+                w.gy = now[1];
+                w.gz = now[2];
+            }
             memcpy(_tawami_row(_tawami_place(&w), 0), before, rows);
             memcpy(_tawami_row(_tawami_speed(&w), 0), before + rows, rows);
             memcpy(knots.ptr, before + 2 * rows, tied);
-            _tawami_strands_go(&w, 0, 0);
+            _tawami_strands_go(&w, about, 0);
+            if (about == 3) { _tawami_look_in(&w); }
             _tawami_fall(&w, 0, 0);
             _tawami_strands_end(&w, 0, 0);
             _tawami_strands_pull(&w, 0, 0);

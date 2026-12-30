@@ -1,0 +1,97 @@
+# heads.cyr — a head with hair for the suites: a ball with a neck, and strands with waves all over its upper half.
+
+# The quaternion of a turn by `angle` about the direction at `axis`, of length 1, into the four f64s at `q`.
+fn turned_by(axis: *f64, angle: f64, q: *f64): i64 {
+    for (var k = 0; k < 3; k = k + 1) { q[k] = axis[k] * f64_sin(0.5 * angle); }
+    q[3] = f64_cos(0.5 * angle);
+    return 0;
+}
+
+# The places of `strands` strands of `links` links and `long` metres on a ball with the radius `round` about the origin,
+# with waves that are curved by `curved` for each metre. Each leaves the ball squarely, and goes on to a side of its
+# own. The f64s have to be freed by fl_free.
+fn grown(strands, links, long: f64, curved: f64, round: f64): *f64 {
+    var places: *f64 = _tawami_f64s(fl_alloc(24 * strands * (links + 1)));
+    var l: f64 = long / f64_from(links);
+    for (var i = 0; i < strands; i = i + 1) {
+        var n: f64[3];
+        var u: f64[3];
+        var o: f64[3];
+        n[1] = 0.05 + 0.92 * (f64_from(i) + 0.5) / f64_from(strands);
+        var wide: f64 = f64_sqrt(1.0 - n[1] * n[1]);
+        n[0] = wide * f64_cos(2.399963229728653 * f64_from(i));
+        n[2] = wide * f64_sin(2.399963229728653 * f64_from(i));
+        u[0] = n[1];
+        u[1] = -n[0];
+        u[2] = 0.0;
+        var size: f64 = f64_sqrt(u[0] * u[0] + u[1] * u[1]);
+        for (var k = 0; k < 3; k = k + 1) { u[k] = u[k] / size; }
+        o[0] = n[1] * u[2] - n[2] * u[1];
+        o[1] = n[2] * u[0] - n[0] * u[2];
+        o[2] = n[0] * u[1] - n[1] * u[0];
+        var c: f64 = f64_cos(1.7 * f64_from(i));
+        var s: f64 = f64_sin(1.7 * f64_from(i));
+        for (var k = 0; k < 3; k = k + 1) { u[k] = c * u[k] + s * o[k]; }
+        var p: *f64 = places + 3 * (links + 1) * i;
+        for (var k = 0; k < 3; k = k + 1) { p[k] = round * n[k]; }
+        for (var j = 0; j < links; j = j + 1) {
+            var a: f64 = curved * l * f64_from(j);
+            for (var k = 0; k < 3; k = k + 1) {
+                p[3 * j + 3 + k] = p[3 * j + k] + l * (f64_cos(a) * n[k] + f64_sin(a) * u[k]);
+            }
+        }
+    }
+    return places;
+}
+
+# Puts a ball of 9 cm on a neck into a world, and `strands` strands of 28 cm on it: the number of the head of hair.
+fn haired(w: *TawamiWorld, strands, links, curved: f64): i64 {
+    var o: f64[3];
+    var u: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        o[k] = 0.0;
+        u[k] = -0.3 * f64_from(k == 1);
+    }
+    tawami_ball(w, &o, 0.09, 0.3);
+    o[1] = -0.06;
+    tawami_capsule(w, &o, &u, 0.055, 0.3);
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 100000.0 / f64_from(strands));
+    var places: *f64 = grown(strands, links, 0.28, curved, 0.091);
+    var hair = tawami_hair(w, places, strands, links, &f, 0.001);
+    fl_free(places);
+    return hair;
+}
+
+# How deep the middle of the deepest link that isn't held is in a body, in metres, below 0 when none is in one.
+fn deepest_link(w: *TawamiWorld, hair): f64 {
+    var most: f64 = -1000.0;
+    for (var i = 0; i < tawami_hair_strands(w, hair); i = i + 1) {
+        for (var j = 1; j < tawami_hair_links(w, hair); j = j + 1) {
+            var p: f64[3];
+            var q: f64[3];
+            var n: f64[3];
+            tawami_where(w, tawami_hair_point(w, hair, i, j), &p);
+            tawami_where(w, tawami_hair_point(w, hair, i, j + 1), &q);
+            for (var k = 0; k < 3; k = k + 1) { p[k] = 0.5 * (p[k] + q[k]); }
+            for (var b = 0; b < tawami_bodies(w); b = b + 1) {
+                most = _tawami_more(most, -_tawami_gap(_tawami_body_at(w, b), &p, &n));
+            }
+        }
+    }
+    return most;
+}
+
+# By which part the strand of a head is longer than it was made that is so most, when each was `long`.
+fn longest(w: *TawamiWorld, hair, long: f64): f64 {
+    var most: f64 = -1.0;
+    for (var i = 0; i < tawami_hair_strands(w, hair); i = i + 1) {
+        var far: f64 = 0.0;
+        for (var j = 0; j < tawami_hair_links(w, hair); j = j + 1) {
+            var id = tawami_hair_point(w, hair, i, j);
+            far = far + _tawami_apart(w, id, id + 1);
+        }
+        most = _tawami_more(most, far / long - 1.0);
+    }
+    return most;
+}

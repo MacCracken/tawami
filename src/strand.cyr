@@ -22,7 +22,8 @@
 # - bend: what it takes to bend it, E·I in N·m²: the moment for a radius of one metre.
 # - twist: the same for twisting, G·J in N·m². For a round thing that keeps its volume it is 2/3 of the other.
 # - stretch: the force in newtons that would make it twice as long, if it stayed as stiff: E times its section.
-struct TawamiFibre { mass: f64; bend: f64; twist: f64; stretch: f64; }
+# - broad: how broad it is for the wind, in m; 0 for what doesn't feel it.
+struct TawamiFibre { mass: f64; bend: f64; twist: f64; stretch: f64; broad: f64; }
 
 # Four strands with `links` links each, of which `many` are there. In the others the kernels find what the first has.
 # - first: the first point of each. free: one point of each that isn't held, or -1.
@@ -53,6 +54,7 @@ struct TawamiTress {
 # - bears: how hard the link can push before it gives way to the side, in newtons. leap: the square of how far it may
 #   move the point behind it in a step.
 # - late_x, late_y, late_z: how much faster the point was in the last step of a small step than in all of them, in m/s.
+# - heavy: the mass of the link. broad: how broad it is for the wind.
 struct TawamiKnot {
     w: f64; w4: f64[3]; x: f64; x4: f64[3]; y: f64; y4: f64[3]; z: f64; z4: f64[3];
     length: f64; length4: f64[3]; full: f64; full4: f64[3]; soft: f64; soft4: f64[3];
@@ -61,6 +63,7 @@ struct TawamiKnot {
     bend: f64; bend4: f64[3]; twist: f64; twist4: f64[3];
     bears: f64; bears4: f64[3]; leap: f64; leap4: f64[3];
     late_x: f64; late_x4: f64[3]; late_y: f64; late_y4: f64[3]; late_z: f64; late_z4: f64[3];
+    heavy: f64; heavy4: f64[3]; broad: f64; broad4: f64[3];
 }
 
 # What is worked out for each knot in a small step, and forgotten afterwards. Each number four times as well.
@@ -131,6 +134,10 @@ fn tawami_fibre_hair(f: *TawamiFibre, hairs: f64): i64 {
     f.bend = 0.000000008 * hairs;
     f.twist = f.bend * 2.0 / 3.0;
     f.stretch = 19.6 * hairs;
+    # A lock that hangs freely is mostly air: hairs fill a hundredth of a ponytail halfway down (the same paper, figure
+    # 3a). It is as broad for the wind as such a round lock, or as its hairs side by side when they are less than that.
+    f.broad = 0.00079 * f64_sqrt(hairs);
+    if (hairs < 100.0) { f.broad = 0.000079 * hairs; }
     return TAWAMI_ERR_NONE;
 }
 
@@ -190,10 +197,12 @@ fn _tawami_turn_along(a: *f64, b: *f64, q: *f64, out: *f64): i64 {
 # gets longer by more than a hundredth under its own weight is refused, and may be a rope.
 #
 # Where the first two points are held, by tawami_hold, it is clamped there: it leaves its root as it grew. Its points
-# touch bodies, but its links don't, and it feels no wind.
+# touch bodies, but its links only do so where tawami_thread tells them to. It feels the air (tawami_air) by how broad
+# it is, all of it as it blows at the height of its middle. Many strands on a head are made by tawami_hair.
 fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (links < 1 || links > _TAWAMI_LINKS) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
+    if (!(f.broad >= 0.0 && f.broad <= 1000.0)) { _tawami_fail(w, TAWAMI_ERR_VALUE); return -1; }
     if (!(f.bend > 0.0 && f.twist > 0.0) || f64_is_finite(f.bend) == 0 || f64_is_finite(f.twist) == 0) {
         _tawami_fail(w, TAWAMI_ERR_BEND);
         return -1;
@@ -232,6 +241,7 @@ fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
     t.small = 0.0;
     w.strands = w.strands + 1;
     var half: f64 = 0.0;                             # half of the link before
+    var far: f64 = 0.0;                              # from the root
     var was: f64[3];                                 # along that
     var turn: f64[4];                                # and its direction
     for (var k = 0; k < 3; k = k + 1) {
@@ -262,6 +272,8 @@ fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
             k.length = l;
             k.full = l;
             k.soft = l / f.stretch;
+            k.heavy = f.mass * l;
+            k.broad = f.broad;
             if (j > 0) {
                 var between: f64 = half + 0.5 * l;
                 k.bend = f.bend / between;
@@ -276,8 +288,12 @@ fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
             for (var i = 0; i < 3; i = i + 1) { was[i] = d[i]; }
             for (var i = 0; i < 4; i = i + 1) { turn[i] = now[i]; }
         }
-        tawami_point(w, p[0], p[1], p[2], f.mass * (half + 0.5 * l));
+        var id = tawami_point(w, p[0], p[1], p[2], f.mass * (half + 0.5 * l));
+        _tawami_weave(w, id, first, far, 0.0);
+        var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), id);
+        woven.z = 1.0;                               # it belongs to a strand
         half = 0.5 * l;
+        far = far + l;
         k = k + 1;
     }
     _tawami_strand_bears(w, t, lane);
@@ -325,7 +341,7 @@ fn _tawami_turned(a: *f64, b: *f64, out: *f64): i64 {
 #must_use
 fn _tawami_strand_find(w: *TawamiWorld, first): i64 {
     var b: *TawamiBuf = _tawami_tresses(w);
-    for (var i = 0; i < b.len; i = i + 1) {
+    for (var i = b.len - 1; i >= 0; i = i - 1) {
         var t: *TawamiTress = _tawami_tress_at(w, i);
         for (var lane = 0; lane < t.many; lane = lane + 1) { if (t.first[lane] == first) { return 4 * i + lane; } }
     }
@@ -940,14 +956,147 @@ fn _tawami_strand_store(w: *TawamiWorld, t: *TawamiTress, lane, comb): i64 {
     return 0;
 }
 
+# What the air gives strand `lane` in h seconds, by the speeds in the knots at `comb`; or with h = 0 its force when
+# nothing moves, in newtons, which is added to those there. u: the wind. Each link is a long cylinder (src/wind.cyr),
+# and hands on to its two ends the same. The stream is never turned round.
+fn _tawami_strand_blow(w: *TawamiWorld, t: *TawamiTress, lane, comb, u: *TawamiFour, h: f64): i64 {
+    var air: *TawamiAir = _tawami_air_of(w);
+    var time: f64 = h;
+    if (h == 0.0) { time = 1.0; }
+    var round: f64 = 0.5 * air.density * air.round * time;
+    var skin: f64 = 1.5707963267948966 * air.density * air.skin * time;      # all around it: pi/2
+    var k: *TawamiKnot = _tawami_knots_of(w, t, lane);
+    var c: *TawamiComb = _tawami_as_combs(comb);
+    var px: f64 = 0.0;                               # what the link before has got
+    var py: f64 = 0.0;
+    var pz: f64 = 0.0;
+    for (var n = t.links; n >= 0; n = n - 1) {
+        var gx: f64 = 0.0;
+        var gy: f64 = 0.0;
+        var gz: f64 = 0.0;
+        if (n > 0) {
+            var d: *TawamiComb = c + 1;
+            var x: f64 = d.x - c.x;
+            var y: f64 = d.y - c.y;
+            var z: f64 = d.z - c.z;
+            var far: f64 = f64_sqrt(x * x + y * y + z * z);
+            var near: f64 = 0.0;
+            if (far > 0.0) { near = 1.0 / far; }
+            x = x * near;
+            y = y * near;
+            z = z * near;
+            var ux: f64 = u.x;
+            var uy: f64 = u.y;
+            var uz: f64 = u.z;
+            if (h > 0.0) {
+                ux = ux - 0.5 * (c.vx + d.vx);
+                uy = uy - 0.5 * (c.vy + d.vy);
+                uz = uz - 0.5 * (c.vz + d.vz);
+            }
+            var fast: f64 = f64_sqrt(ux * ux + uy * uy + uz * uz);
+            var meets: f64 = ux * x + uy * y + uz * z;
+            var sx: f64 = ux - meets * x;
+            var sy: f64 = uy - meets * y;
+            var sz: f64 = uz - meets * z;
+            var size: f64 = k.broad * far;
+            var beside: f64 = round * size * f64_sqrt(sx * sx + sy * sy + sz * sz);
+            var into: f64 = skin * size * fast;
+            if (h > 0.0) {
+                if (beside > k.heavy) { beside = k.heavy; }
+                if (into > k.heavy) { into = k.heavy; }
+            }
+            into = into * meets;
+            gx = 0.5 * (into * x + beside * sx);
+            gy = 0.5 * (into * y + beside * sy);
+            gz = 0.5 * (into * z + beside * sz);
+        }
+        if (h > 0.0) {
+            c.vx = c.vx + c.light * (px + gx);
+            c.vy = c.vy + c.light * (py + gy);
+            c.vz = c.vz + c.light * (pz + gz);
+        } else {
+            c.fx = c.fx + (px + gx);
+            c.fy = c.fy + (py + gy);
+            c.fz = c.fz + (pz + gz);
+        }
+        px = gx;
+        py = gy;
+        pz = gz;
+        c = c + 1;
+        k = k + 1;
+    }
+    return 0;
+}
+
+# 1 when there is air, and strands in it.
+#must_use
+fn _tawami_breezy(w: *TawamiWorld): i64 {
+    var air: *TawamiAir = _tawami_air_of(w);
+    return air.density > 0.0 && w.strands > 0;
+}
+
+# The wind that strand `lane` of a tress feels: that at its middle. s: where the world stands (src/carry.cyr).
+fn _tawami_strand_wind(w: *TawamiWorld, t: *TawamiTress, lane, s: *TawamiStand, out: *TawamiFour): i64 {
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), t.first[lane] + t.links / 2);
+    return _tawami_blow_at(w, s, p.x, p.y, p.z, out);
+}
+
+# How the directions of the world turn in this small step, when it is carried: into the four f64s w, x, y, z at `out`.
+fn _tawami_strands_turn_by(w: *TawamiWorld, out: *f64): i64 {
+    var a: *TawamiStand = _tawami_stood(w);
+    var b: *TawamiStand = _tawami_here(w);
+    var x: f64 = -b.turn[0];                         # back from outside to where it stands then
+    var y: f64 = -b.turn[1];
+    var z: f64 = -b.turn[2];
+    var r: f64 = b.turn[3];
+    out[0] = r * a.turn[3] - (x * a.turn[0] + y * a.turn[1] + z * a.turn[2]);
+    out[1] = r * a.turn[0] + a.turn[3] * x + (y * a.turn[2] - z * a.turn[1]);
+    out[2] = r * a.turn[1] + a.turn[3] * y + (z * a.turn[0] - x * a.turn[2]);
+    out[3] = r * a.turn[2] + a.turn[3] * z + (x * a.turn[1] - y * a.turn[0]);
+    return 0;
+}
+
+# When the world is turned in this small step, what a strand knows of directions is seen from how it stands at its end.
+# m: how directions are turned (nine f64s), and q: the same as a quaternion. A link that is held goes along.
+fn _tawami_strand_turn(w: *TawamiWorld, t: *TawamiTress, lane, comb, m: *f64, q: *f64): i64 {
+    var k: *TawamiKnot = _tawami_knots_of(w, t, lane);
+    var c: *TawamiComb = _tawami_as_combs(comb);
+    for (var n = t.links; n >= 0; n = n - 1) {
+        var x: f64 = k.late_x;
+        var y: f64 = k.late_y;
+        var z: f64 = k.late_z;
+        k.late_x = m[0] * x + m[1] * y + m[2] * z;
+        k.late_y = m[3] * x + m[4] * y + m[5] * z;
+        k.late_z = m[6] * x + m[7] * y + m[8] * z;
+        if (n == 0) { break; }
+        var d: *TawamiComb = c + 1;
+        if (c.light + d.light > 0.0) {
+            var r: f64 = k.w;
+            x = k.x;
+            y = k.y;
+            z = k.z;
+            k.w = q[0] * r - (q[1] * x + q[2] * y + q[3] * z);
+            k.x = q[0] * x + r * q[1] + (q[2] * z - q[3] * y);
+            k.y = q[0] * y + r * q[2] + (q[3] * x - q[1] * z);
+            k.z = q[0] * z + r * q[3] + (q[1] * y - q[2] * x);
+        }
+        c = d;
+        k = k + 1;
+    }
+    return 0;
+}
+
 # ── four strands at a time ──
 
 # Where on the desk of the kernels for strands what lies, as scripts/fours.py has it: the numbers that are the same for
-# all, those that go by how many steps of their own strands take, those of a tress, and then the words.
+# all, those that go by how many steps of their own strands take, those of a tress, how the world turns, the air, and
+# then the words.
 const _TAWAMI_DESK_OWN = 16;
 const _TAWAMI_DESK_TIME = 18;
 const _TAWAMI_DESK_TRESS = 26;
-const _TAWAMI_DESK_WORDS = 128;
+const _TAWAMI_DESK_TURN = 32;
+const _TAWAMI_DESK_AIR = 45;
+const _TAWAMI_DESK_WORDS = 200;
 
 # Lays the desk of these kernels in the room at `room`: where it begins.
 fn _tawami_strand_desk(w: *TawamiWorld, room): *i64 {
@@ -1022,12 +1171,25 @@ fn _tawami_tress_mend(w: *TawamiWorld, t: *TawamiTress, off): i64 {
 }
 
 # What _tawami_strands_go does for one tress, by kernels.
-fn _tawami_tress_go(w: *TawamiWorld, t: *TawamiTress, comb, desk: *i64): i64 {
+fn _tawami_tress_go(w: *TawamiWorld, t: *TawamiTress, comb, desk: *i64, about): i64 {
+    var stands: *TawamiStand = _tawami_here(w);
+    if (w.carried == 1) { stands = _tawami_stood(w); }          # it has gone on already
     _tawami_strand_desk_for(w, t, desk);
     var from: i64 = _tawami_knots_of(w, t, 0);
     var to = from + t.links * sizeof(TawamiKnot);
     var end = comb + t.links * sizeof(TawamiComb);
     _tawami_strand_load_fours(from, comb, to, desk);
+    if ((about & 1) == 1) {
+        var air: *f64 = _tawami_f64s(desk + 4 * _TAWAMI_DESK_AIR);
+        for (var lane = 0; lane < 4; lane = lane + 1) {
+            var u: TawamiFour;
+            _tawami_strand_wind(w, t, lane, stands, &u);
+            air[lane] = u.x;
+            air[4 + lane] = u.y;
+            air[8 + lane] = u.z;
+        }
+        _tawami_strand_blow_fours(from, comb, to, desk);
+    }
     _tawami_strand_time(w, t, desk, 1);
     _tawami_strand_lengths_fours(from, comb, to, desk);
     _tawami_strand_time(w, t, desk, 0);
@@ -1039,7 +1201,9 @@ fn _tawami_tress_go(w: *TawamiWorld, t: *TawamiTress, comb, desk: *i64): i64 {
         _tawami_strand_move_fours(from, comb, to, desk);
         _tawami_strand_lengths_fours(from, comb, to, desk);
     }
-    return _tawami_strand_store_fours(from, comb, to, desk);
+    _tawami_strand_store_fours(from, comb, to, desk);
+    if ((about & 2) == 2) { _tawami_strand_turn_fours(from, comb, to, desk); }
+    return 0;
 }
 
 # What _tawami_strand_pull does for the strands of a tress, by kernels. Which of them have a link that is off by a
@@ -1057,14 +1221,28 @@ fn _tawami_tress_pull(w: *TawamiWorld, t: *TawamiTress, comb, desk: *i64, others
 }
 
 # Before the points fall: what bends and twists the strands of some tresses, and how hard their links pulled, gives
-# their points a speed. A job.
+# their points a speed. about: 1 when there is air, and 2 more when the world is turned. A job.
 fn _tawami_strands_go(w: *TawamiWorld, about, k): i64 {
     var b: *TawamiBuf = _tawami_tresses(w);
     var tasks = _tawami_tasks(b.len, _TAWAMI_TRESSES);
     var comb = _tawami_comb_of(w, k);
     var room: i64[_TAWAMI_DESK + 8];
     var desk: *i64 = 0;
-    if (w.fours == 1) { desk = _tawami_strand_desk(w, &room); }
+    var stands: *TawamiStand = _tawami_here(w);
+    if (w.carried == 1) { stands = _tawami_stood(w); }          # it has gone on already
+    var turning: *TawamiTurn = _tawami_turning(w);
+    var by_turn: f64[4];
+    if ((about & 2) == 2) { _tawami_strands_turn_by(w, &by_turn); }
+    if (w.fours == 1) {
+        desk = _tawami_strand_desk(w, &room);
+        if ((about & 2) == 2) {
+            _tawami_put_all(desk, _TAWAMI_DESK_TURN, _tawami_field(turning, offsetof(TawamiTurn, m)), 9);
+            _tawami_put_all(desk, _TAWAMI_DESK_TURN + 9, &by_turn, 4);
+        }
+        var air: *TawamiAir = _tawami_air_of(w);
+        _tawami_put_four(desk, _TAWAMI_DESK_AIR + 3, 0.5 * air.density * air.round * w.small);
+        _tawami_put_four(desk, _TAWAMI_DESK_AIR + 4, 1.5707963267948966 * air.density * air.skin * w.small);
+    }
     for (var i = _tawami_part_of(b.len, tasks, k); i < _tawami_part_of(b.len, tasks, k + 1); i = i + 1) {
         var t: *TawamiTress = _tawami_tress_at(w, i);
         if (_tawami_tress_asleep(w, t) == 1) { continue; }
@@ -1072,7 +1250,7 @@ fn _tawami_strands_go(w: *TawamiWorld, about, k): i64 {
             if (t.knows[lane] == 0.0) { _tawami_strand_give(w, t, lane); }
         }
         if (w.fours == 1) {
-            _tawami_tress_go(w, t, comb, desk);
+            _tawami_tress_go(w, t, comb, desk, about);
             continue;
         }
         var h: f64 = w.small / f64_from(t.turns);
@@ -1082,6 +1260,11 @@ fn _tawami_strands_go(w: *TawamiWorld, about, k): i64 {
         by.z = h * w.gz;
         for (var lane = 0; lane < t.many; lane = lane + 1) {
             _tawami_strand_load(w, t, lane, comb);
+            if ((about & 1) == 1) {
+                var u: TawamiFour;
+                _tawami_strand_wind(w, t, lane, stands, &u);
+                _tawami_strand_blow(w, t, lane, comb, &u, w.small);
+            }
             _tawami_strand_lengths(w, t, lane, comb, w.small, 1.0);
             for (var n = t.turns; n > 0; n = n - 1) {
                 var gone: f64 = _tawami_strand_along(w, t, lane, comb, 1.0);
@@ -1092,6 +1275,8 @@ fn _tawami_strands_go(w: *TawamiWorld, about, k): i64 {
                 _tawami_strand_lengths(w, t, lane, comb, h, 0.0);
             }
             _tawami_strand_store(w, t, lane, comb);
+            if ((about & 2) == 0) { continue; }
+            _tawami_strand_turn(w, t, lane, comb, _tawami_field(turning, offsetof(TawamiTurn, m)), &by_turn);
         }
     }
     return 0;
@@ -1269,6 +1454,11 @@ fn _tawami_strand_adds(w: *TawamiWorld, rows: *TawamiBuf): i64 {
             _tawami_strand_load(w, t, lane, comb);
             _tawami_strand_along(w, t, lane, comb, 0.0);
             _tawami_strand_forces(w, t, lane, comb);
+            if (_tawami_breezy(w) == 1) {
+                var u: TawamiFour;
+                _tawami_strand_wind(w, t, lane, _tawami_here(w), &u);
+                _tawami_strand_blow(w, t, lane, comb, &u, 0.0);
+            }
             var c: *TawamiComb = _tawami_as_combs(comb);
             var l: *TawamiFour = _tawami_row(rows, t.first[lane]);
             for (var n = t.links; n >= 0; n = n - 1) {

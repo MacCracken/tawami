@@ -1,0 +1,362 @@
+# hair.tcyr — a head of hair that is made in one call: it turns with the head, jumps with it, blows in the wind as
+# formulas say, and nothing of it gets into the head.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/heads.cyr"
+
+# The goal of 0.6.0: a head turns by 90 degrees in half a second. No link is in the head or the neck, no strand is
+# longer than it was by more than a hundredth, and when it hangs again it has its waves. How long that takes is measured
+# by tests/tawami.bcyr, and there are fewer strands here.
+fn test_a_head_turns() {
+    test_group("a head with hair down to its shoulders turns by 90 degrees in half a second");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 5);
+    tawami_drag(&w, 2.0);
+    var hair = haired(&w, 40, 16, 38.7);
+    assert_eq(hair, 0, "it is head 0");
+    var deep: f64 = -1.0;
+    var long: f64 = 0.0;
+    for (var i = 0; i < 240; i = i + 1) { tawami_frame(&w); }
+    # Its shape as the head sees it: how far the end of each strand is from its root.
+    var before: f64[40];
+    for (var i = 0; i < 40; i = i + 1) {
+        before[i] = _tawami_apart(&w, tawami_hair_point(&w, 0, i, 0), tawami_hair_point(&w, 0, i, 16));
+    }
+    var up: f64[3];
+    var at: f64[3];
+    var q: f64[4];
+    for (var k = 0; k < 3; k = k + 1) {
+        up[k] = f64_from(k == 1);
+        at[k] = 0.0;
+    }
+    for (var i = 1; i <= 300; i = i + 1) {
+        if (i <= 30) {
+            var t: f64 = f64_from(i) / 30.0;
+            turned_by(&up, 1.5707963267948966 * (t - f64_sin(6.283185307179586 * t) / 6.283185307179586), &q);
+            tawami_hair_lead(&w, hair, &at, &q);
+        }
+        tawami_frame(&w);
+        deep = _tawami_more(deep, deepest_link(&w, hair));
+        long = _tawami_more(long, longest(&w, hair, 0.28));
+    }
+    told("deepest link, m", deep);
+    told("longest strand, as a part more", long);
+    assert(deep < 0.0, "no link gets into the head or the neck");
+    assert(long < 0.01, "none is longer by more than a hundredth");
+    var off: f64 = 0.0;
+    for (var i = 0; i < 40; i = i + 1) {
+        var far: f64 = _tawami_apart(&w, tawami_hair_point(&w, 0, i, 0), tawami_hair_point(&w, 0, i, 16));
+        off = off + f64_abs(far - before[i]) / 40.0;
+    }
+    told("its waves are back within, m, on the average", off);
+    assert(off < 0.01, "and its waves are waves again");
+    assert_eq(tawami_error(&w), 0, "all is well");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Six curls without a head below them hang down and are turned about the upright by 2.2 in two seconds, once as a whole
+# and once root by root. Gravity can't tell, so in the end they hang as before, but turned.
+fn test_it_turns_along() {
+    test_group("curls turn with their roots, and about themselves");
+    var all: TawamiWorld;
+    var each: TawamiWorld;
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 333.0);
+    var up: f64[3];
+    var at: f64[3];
+    var q: f64[4];
+    for (var k = 0; k < 3; k = k + 1) {
+        up[k] = f64_from(k == 1);
+        at[k] = 0.0;
+    }
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var w: *TawamiWorld = &all;
+        if (turn == 1) { w = &each; }
+        tawami_init(w);
+        tawami_rate(w, 60, 6);
+        tawami_drag(w, 3.0);
+        var places: *f64 = grown(6, 12, 0.18, 30.0, 0.05);
+        tawami_hair(w, places, 6, 12, &f, 0.0);
+        fl_free(places);
+        tawami_settle(w, 6.0);
+    }
+    var was: f64[234];
+    for (var id = 0; id < 78; id = id + 1) { tawami_where(&all, id, &was + 24 * id); }
+    for (var i = 1; i <= 120; i = i + 1) {
+        turned_by(&up, 2.2 * f64_from(i) / 120.0, &q);
+        tawami_hair_lead(&all, 0, &at, &q);
+        var roots: f64[42];
+        for (var s = 0; s < 6; s = s + 1) {
+            var home: *f64 = &was + 24 * 13 * s;
+            _tawami_turn_by(&q, home, &roots + 56 * s);
+            for (var k = 0; k < 4; k = k + 1) { roots[7 * s + 3 + k] = -3.0 * q[k]; }        # any length and sign
+        }
+        tawami_hair_lead_each(&each, 0, &roots);
+        tawami_frame(&all);
+        tawami_frame(&each);
+    }
+    var apart: f64 = 0.0;
+    for (var id = 0; id < 78; id = id + 1) {
+        var a: f64[3];
+        var b: f64[3];
+        tawami_where(&all, id, &a);
+        tawami_where(&each, id, &b);
+        for (var k = 0; k < 3; k = k + 1) { apart = _tawami_more(apart, f64_abs(a[k] - b[k])); }
+    }
+    told("as a whole and one by one differ by, m", apart);
+    assert(apart < 0.0000001, "as a whole and root by root is the same");
+    tawami_settle(&all, 12.0);
+    var off: f64 = 0.0;
+    for (var id = 0; id < 78; id = id + 1) {
+        var a: f64[3];
+        var b: f64[3];
+        tawami_where(&all, id, &a);
+        _tawami_turn_by(&q, &was + 24 * id, &b);
+        for (var k = 0; k < 3; k = k + 1) { off = _tawami_more(off, f64_abs(a[k] - b[k])); }
+    }
+    told("they hang as before, but turned, within, m", off);
+    assert(off < 0.000001, "they hang as before, but turned");
+    tawami_drop(&all);
+    tawami_drop(&each);
+    return 0;
+}
+
+# Hair that swings, and jumps with its head somewhere else, swings on there as if nothing had happened.
+fn test_it_jumps() {
+    test_group("a head that jumps takes its hair along");
+    var a: TawamiWorld;
+    var b: TawamiWorld;
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 333.0);
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var w: *TawamiWorld = &a;
+        if (turn == 1) { w = &b; }
+        tawami_init(w);
+        tawami_rate(w, 60, 8);
+        var places: *f64 = grown(5, 9, 0.15, 40.0, 0.05);
+        tawami_hair(w, places, 5, 9, &f, 0.0);
+        fl_free(places);
+        for (var i = 0; i < 40; i = i + 1) { tawami_frame(w); }
+    }
+    var up: f64[3];
+    var at: f64[3];
+    var q: f64[4];
+    for (var k = 0; k < 3; k = k + 1) {
+        up[k] = f64_from(k == 1);
+        at[k] = 30.0 - 20.0 * f64_from(k);
+    }
+    turned_by(&up, 2.5, &q);
+    tawami_hair_jump(&b, 0, &at, &q);
+    var off: f64[2];
+    for (var i = 0; i < 2; i = i + 1) {
+        off[i] = 0.0;
+        for (var id = 0; id < 50; id = id + 1) {
+            var p: f64[3];
+            var o: f64[3];
+            tawami_where(&a, id, &p);
+            _tawami_turn_by(&q, &p, &o);
+            tawami_where(&b, id, &p);
+            for (var k = 0; k < 3; k = k + 1) { off[i] = _tawami_more(off[i], f64_abs(o[k] + at[k] - p[k])); }
+        }
+        for (var n = 0; n < 60 && i == 0; n = n + 1) {
+            tawami_frame(&a);
+            tawami_frame(&b);
+        }
+    }
+    told("off right after it, m", off[0]);
+    told("and a second later, m", off[1]);
+    assert(off[0] < 0.00000000001, "it is all there at once");
+    assert(off[1] < 0.0000001, "and swings on as it did");
+    tawami_drop(&a);
+    tawami_drop(&b);
+    return 0;
+}
+
+# A strand that lies level falls in still air until the air carries it: then it has √(2·m·g/(ρ·C·b)), for its mass m and
+# how broad it is, both for each metre. And a long one that hangs by its first point in a level wind u leans over by an
+# angle a from upright for which its weight across it is what the wind presses there: m·g·sin a = ρ/2·C·b·(u·cos a)².
+fn test_in_the_wind() {
+    test_group("the air carries hair and blows it as the formulas say");
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 333.0);
+    f.bend = 0.05 * f.bend;
+    f.twist = 0.05 * f.twist;
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 10);
+    tawami_air(&w, &air);
+    var places: f64[33];
+    for (var j = 0; j < 33; j = j + 1) { places[j] = 0.02 * f64_from(j / 3) * f64_from(j % 3 == 0); }
+    var first = tawami_strand(&w, &places, 10, &f);
+    for (var i = 0; i < 120; i = i + 1) { tawami_frame(&w); }
+    var v: f64[3];
+    tawami_how_fast(&w, first + 5, &v);
+    var right: f64 = f64_sqrt(2.0 * f.mass * 9.81 / (air.density * air.round * f.broad));
+    told("it falls with, m/s", -v[1]);
+    told("off by this part", -v[1] / right - 1.0);
+    assert(f64_abs(-v[1] / right - 1.0) < 0.001, "a level strand falls as fast as the air lets it");
+    tawami_drop(&w);
+
+    tawami_init(&w);
+    tawami_rate(&w, 60, 10);
+    tawami_drag(&w, 1.0);
+    tawami_air(&w, &air);
+    tawami_wind(&w, 2.0, 0.0, 0.0);
+    for (var j = 0; j < 33; j = j + 1) { places[j] = -0.02 * f64_from(j / 3) * f64_from(j % 3 == 1); }
+    first = tawami_strand(&w, &places, 10, &f);
+    tawami_hold(&w, first);
+    tawami_settle(&w, 15.0);
+    var p: f64[3];
+    tawami_where(&w, first + 10, &p);
+    var sine: f64 = p[0] / 0.2;
+    var weight: f64 = f.mass * 9.81 * sine;
+    var press: f64 = 0.5 * air.density * air.round * f.broad * 4.0 * (1.0 - sine * sine);
+    told("it leans over by, as a sine", sine);
+    told("wind over weight, less 1", press / weight - 1.0);
+    assert(sine > 0.3 && f64_abs(press / weight - 1.0) < 0.001, "one that hangs leans as far as the wind presses");
+    assert(tawami_unrest(&w) < 0.0000001, "and there all forces are in balance");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A strand falls across a wall that is thinner than its links are long. Its points pass it, but with tawami_hair_touches
+# its links don't.
+fn test_its_links_touch() {
+    test_group("links touch what is thin, when they are told to");
+    for (var touches = 0; touches < 2; touches = touches + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 10);
+        tawami_drag(&w, 2.0);
+        var f: TawamiFibre;
+        tawami_fibre_hair(&f, 333.0);
+        var places: f64[51];
+        for (var j = 0; j < 51; j = j + 1) { places[j] = 0.0; }
+        for (var j = 0; j <= 16; j = j + 1) {
+            places[3 * j] = 0.02 * f64_from(j) - 0.151;
+            places[3 * j + 1] = 0.05;
+        }
+        tawami_hair(&w, &places, 1, 16, &f, 0.0005);
+        tawami_let_go(&w, 0);
+        tawami_let_go(&w, 1);
+        if (touches == 1) { tawami_hair_touches(&w, 0); }
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.0;
+            b[k] = 0.002 * f64_from(k == 0);
+            c[k] = 0.03 * f64_from(k == 1);
+        }
+        tawami_box(&w, &a, &b, &c, 0.1, 0.5);
+        for (var i = 0; i < 40; i = i + 1) { tawami_frame(&w); }
+        tawami_where(&w, 8, &a);
+        assert((a[1] > 0.0) == touches, "it lies on the wall only when its links touch");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Hair that hangs still sleeps. A head that is led to where it is doesn't wake it, nor does one whose world goes on
+# evenly. One that turns does, and one whose world starts to move.
+fn test_it_sleeps() {
+    test_group("hair sleeps until its head does something");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 5);
+    tawami_drag(&w, 5.0);
+    tawami_sleep(&w, 0.002);
+    haired(&w, 12, 10, 25.0);
+    var up: f64[3];
+    var at: f64[3];
+    var q: f64[4];
+    for (var k = 0; k < 3; k = k + 1) {
+        up[k] = f64_from(k == 1);
+        at[k] = 0.0;
+    }
+    turned_by(&up, 0.0, &q);
+    for (var i = 0; i < 480; i = i + 1) { tawami_frame(&w); }
+    var end = tawami_hair_point(&w, 0, 5, 10);
+    assert_eq(tawami_asleep(&w, end), 1, "it has fallen asleep");
+    tawami_hair_lead(&w, 0, &at, &q);
+    tawami_frame(&w);
+    assert_eq(tawami_asleep(&w, end), 1, "to be led to where it is doesn't wake it");
+    for (var i = 1; i <= 60; i = i + 1) {            # from 0 to 3 m/s at once: that is felt
+        at[0] = 0.05 * f64_from(i);
+        tawami_carry(&w, &at, &q);
+        tawami_frame(&w);
+        if (i == 1) { assert_eq(tawami_asleep(&w, end), 0, "its world starts, and it wakes"); }
+    }
+    for (var i = 61; i <= 700; i = i + 1) {
+        at[0] = 0.05 * f64_from(i);
+        tawami_carry(&w, &at, &q);
+        tawami_frame(&w);
+    }
+    assert_eq(tawami_asleep(&w, end), 1, "while it goes on evenly, it sleeps again");
+    tawami_carry(&w, &at, &q);
+    tawami_frame(&w);
+    assert_eq(tawami_asleep(&w, end), 0, "and wakes when it stops");
+    for (var i = 0; i < 480; i = i + 1) { tawami_frame(&w); }
+    assert_eq(tawami_asleep(&w, end), 1, "and sleeps");
+    for (var k = 0; k < 3; k = k + 1) { at[k] = 0.0; }
+    turned_by(&up, 0.02, &q);
+    tawami_hair_lead(&w, 0, &at, &q);
+    tawami_frame(&w);
+    assert_eq(tawami_asleep(&w, end), 0, "a head that turns wakes it");
+    tawami_drop(&w);
+    return 0;
+}
+
+# What it says and refuses.
+fn test_what_it_says() {
+    test_group("what it says, and what it refuses");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var hair = haired(&w, 7, 5, 20.0);
+    assert_eq(tawami_hair_strands(&w, hair), 7, "seven strands");
+    assert_eq(tawami_hair_links(&w, hair), 5, "of five links");
+    assert_eq(tawami_strands(&w), 7, "and no others");
+    assert_eq(tawami_hair_point(&w, hair, 2, 3), 15, "point 3 of strand 2");
+    assert_eq(tawami_hair_point(&w, hair, 7, 0), -1, "there is no strand 7");
+    assert_eq(tawami_hair_point(&w, hair, 0, 6), -1, "nor a point 6");
+    assert_eq(tawami_hair_strands(&w, 1), 0, "nor a second head");
+    assert_eq(tawami_strand_links(&w, tawami_hair_point(&w, hair, 6, 0)), 5, "its strands are strands");
+    var at: f64[3];
+    var q: f64[4];
+    for (var k = 0; k < 4; k = k + 1) { q[k] = 0.0; }
+    for (var k = 0; k < 3; k = k + 1) { at[k] = 0.0; }
+    assert(tawami_hair_lead(&w, hair, &at, &q) != 0, "a quaternion of length 0 is no turn");
+    tawami_drop(&w);
+    tawami_init(&w);
+    assert(tawami_carry(&w, &at, &q) != 0, "for a world neither");
+    tawami_drop(&w);
+    tawami_init(&w);
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 333.0);
+    assert_eq(tawami_hair(&w, &at, 0, 5, &f, 0.0), -1, "no head without strands");
+    tawami_drop(&w);
+    tawami_init(&w);
+    assert(tawami_hair_lead(&w, 0, &at, &q) != 0, "and none is led that isn't there");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs them.
+fn main() {
+    alloc_init();
+    test_a_head_turns();
+    test_it_turns_along();
+    test_it_jumps();
+    test_in_the_wind();
+    test_its_links_touch();
+    test_it_sleeps();
+    test_what_it_says();
+    return verdict();
+}
+var r = main();
+sys_exit_group(r);

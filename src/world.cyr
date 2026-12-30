@@ -12,6 +12,17 @@
 # - skin: how the air rubs along either side of a face, and around a rope: 0.001 to 0.01, or 0.
 struct TawamiAir { x: f64; y: f64; z: f64; density: f64; plate: f64; round: f64; skin: f64; }
 
+# Where a world stands: its origin, how it is turned (a quaternion x, y, z, w of length 1), and the same as a matrix,
+# row by row, that takes its directions outside.
+struct TawamiStand { at: f64[3]; turn: f64[4]; out: f64[9]; }
+
+# How speeds are turned: v becomes m·v + n·p + c, for a point at p.
+struct TawamiTurn { m: f64[9]; n: f64[9]; c: f64[3]; }
+
+# The numbers that lie `off` bytes behind the address p: those of a record that begins there.
+#inline
+fn _tawami_field(p, off): *f64 { return p + off; }
+
 # Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the
 # list each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how
 # many contacts, with those of riders. riding: these, which are done one after the other: there and back
@@ -168,8 +179,14 @@ struct TawamiWorld {
     # src/strand.cyr. tresses: strands by fours; knots: what they know of each of their points; combs: where the tasks
     # work things out, `comb` knots for each. strands: how many there are. unheld: 1 when a point has been held or let
     # go since the tresses were made ready. jerked: 1 when one has been moved, held or let go by hand since the last
-    # small step.
+    # small step. heads: heads of hair, and roots: what is known of each of their roots (src/hair.cyr).
     tresses: TawamiBuf; knots: TawamiBuf; combs: TawamiBuf; comb; strands; unheld; jerked;
+    heads: TawamiBuf; roots: TawamiBuf; rooted;      # rooted: 1 while some of them are led
+    # src/carry.cyr. stands: 1 once the world has stood anywhere else than at the origin. carried: 1 while it is moved.
+    # before, here, there: where it stood a small step ago, where it stands, and where it will at the end of the frame.
+    # turning: how the speeds are turned. out_x, out_y, out_z: gravity as it is outside.
+    stands; carried; before: TawamiStand; here: TawamiStand; there: TawamiStand; turning: TawamiTurn;
+    out_x: f64; out_y: f64; out_z: f64;
     error;
 }
 
@@ -305,6 +322,8 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_tresses(w));
     _tawami_buf_drop(_tawami_knots(w));
     _tawami_buf_drop(_tawami_combs(w));
+    _tawami_buf_drop(_tawami_heads(w));
+    _tawami_buf_drop(_tawami_roots(w));
     _tawami_buf_drop(_tawami_tiles(w));
     _tawami_buf_drop(_tawami_tiled(w));
     _tawami_buf_drop(_tawami_tile_lists(w));
@@ -413,6 +432,14 @@ fn _tawami_near(x: f64, y: f64, z: f64): i64 {
 fn tawami_gravity(w: *TawamiWorld, x: f64, y: f64, z: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    if (w.stands == 1) {                             # it is told as it is outside (src/carry.cyr)
+        if (x != w.out_x || y != w.out_y || z != w.out_z) { _tawami_wake_all(w); }
+        w.out_x = x;
+        w.out_y = y;
+        w.out_z = z;
+        _tawami_down(w);
+        return TAWAMI_ERR_NONE;
+    }
     if (x != w.gx || y != w.gy || z != w.gz) { _tawami_wake_all(w); }
     w.gx = x;
     w.gy = y;

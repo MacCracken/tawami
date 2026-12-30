@@ -151,6 +151,7 @@ fn _tawami_airy(w: *TawamiWorld, e: *TawamiPatch, owns, i): i64 {
     var a: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.a);
     var b: *TawamiFour = _tawami_row(_tawami_woven_row(w), e.b);
     if (a.w < 0.0 && b.w < 0.0) { return 0; }
+    if (a.z == 1.0 && b.z == 1.0) { return 0; }      # a strand feels it by itself (src/strand.cyr)
     return e.c >= 0 || load64(owns + 8 * i) != 0;
 }
 
@@ -261,7 +262,9 @@ fn _tawami_draft(w: *TawamiWorld, e: *TawamiPatch, d: *TawamiDraft, h: f64): i64
     var x: f64 = b.x - a.x;
     var y: f64 = b.y - a.y;
     var z: f64 = b.z - a.z;
-    var high: f64 = wa * a.y + wb * b.y;
+    var mx: f64 = wa * a.x + wb * b.x;               # where it is
+    var my: f64 = wa * a.y + wb * b.y;
+    var mz: f64 = wa * a.z + wb * b.z;
     var u: TawamiFour;
     d.x = 0.0;
     d.y = 0.0;
@@ -278,7 +281,9 @@ fn _tawami_draft(w: *TawamiWorld, e: *TawamiPatch, d: *TawamiDraft, h: f64): i64
     }
     if (e.c >= 0) {
         var c: *TawamiFour = _tawami_row(place, e.c);
-        high = high + wc * c.y;
+        mx = mx + wc * c.x;
+        my = my + wc * c.y;
+        mz = mz + wc * c.z;
         if (h > 0.0) {
             var vc: *TawamiFour = _tawami_row(speed, e.c);
             vx = vx + wc * vc.x;
@@ -301,7 +306,7 @@ fn _tawami_draft(w: *TawamiWorld, e: *TawamiPatch, d: *TawamiDraft, h: f64): i64
     x = x / size;
     y = y / size;
     z = z / size;
-    _tawami_blow(w, high, &u);
+    _tawami_blow_at(w, _tawami_here(w), mx, my, mz, &u);
     var ux: f64 = u.x - vx;
     var uy: f64 = u.y - vy;
     var uz: f64 = u.z - vz;

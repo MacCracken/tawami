@@ -8,6 +8,7 @@ include "lib/hisab.cyr"
 include "lib/katachi.cyr"
 include "src/model.cyr"
 include "tests/shapes.cyr"
+include "tests/heads.cyr"
 
 # A cotton cloth of 90 cm with side × side points, hung up at two corners.
 fn cloth(w: *TawamiWorld, side) {
@@ -554,53 +555,51 @@ fn sand() {
     return 0;
 }
 
-# A head of 300 strands with 16 links of 1.75 cm, waves as real hair has them, that hang about a ball with a neck, with
-# ten small steps in a frame. And 300 with 32 links, which want eighteen.
+# Times `count` frames of a head that walks and turns, ten times over, and reports them under `name`.
+fn walking(name: cstring, w: *TawamiWorld, count) {
+    var b = bench_new(name);
+    var n = 0;
+    for (var turn = 0; turn < 10; turn = turn + 1) {
+        bench_batch_start(b);
+        for (var i = 0; i < count; i = i + 1) {
+            var t: f64 = f64_from(n) / 60.0;
+            var at: f64[3];
+            var q: f64[4];
+            at[0] = 1.4 * t;
+            at[1] = 0.02 * f64_sin(11.0 * t);
+            at[2] = 0.0;
+            for (var k = 0; k < 4; k = k + 1) { q[k] = f64_from(k == 3); }
+            q[1] = 0.2 * f64_sin(5.0 * t);
+            tawami_carry(w, &at, &q);
+            tawami_frame(w);
+            n = n + 1;
+        }
+        bench_batch_stop(b, count);
+    }
+    bench_report(b);
+    return 0;
+}
+
+# Heads of 300 strands of 28 cm, with waves as real hair has them, about a ball with a neck, and with as many small
+# steps as they want: 5 for 16 links, and 18 for 32. The first also walks in a wind.
 fn hair() {
     for (var links = 16; links <= 32; links = links * 2) {
         var w: TawamiWorld;
         tawami_init(&w);
-        tawami_rate(&w, 60, 10 + 8 * (links == 32));
+        tawami_rate(&w, 60, 5 + 13 * (links == 32));
         tawami_drag(&w, 2.0);
-        var o: f64[3];
-        var u: f64[3];
-        for (var k = 0; k < 3; k = k + 1) {
-            o[k] = 0.0;
-            u[k] = -0.3 * f64_from(k == 1);
-        }
-        tawami_ball(&w, &o, 0.09, 0.3);
-        o[1] = -0.06;
-        tawami_capsule(&w, &o, &u, 0.055, 0.3);
-        var f: TawamiFibre;
-        tawami_fibre_hair(&f, 333.0);
-        var l: f64 = 0.28 / f64_from(links);
-        var places: *f64 = _tawami_f64s(fl_alloc(24 * (links + 1)));
-        for (var i = 0; i < 300; i = i + 1) {
-            var n: f64[3];
-            n[1] = 0.05 + 0.92 * (f64_from(i) + 0.5) / 300.0;
-            n[0] = f64_sqrt(1.0 - n[1] * n[1]) * f64_cos(2.399963229728653 * f64_from(i));
-            n[2] = f64_sqrt(1.0 - n[1] * n[1]) * f64_sin(2.399963229728653 * f64_from(i));
-            u[0] = n[1];
-            u[1] = -n[0];
-            u[2] = 0.0;
-            var long: f64 = f64_sqrt(u[0] * u[0] + u[1] * u[1]);
-            for (var k = 0; k < 3; k = k + 1) { places[k] = 0.091 * n[k]; }
-            for (var j = 0; j < links; j = j + 1) {
-                var a: f64 = 38.7 * l * f64_from(j);
-                for (var k = 0; k < 3; k = k + 1) {
-                    places[3 * j + 3 + k] = places[3 * j + k] + l * (f64_cos(a) * n[k] + f64_sin(a) * u[k] / long);
-                }
-            }
-            var first = tawami_strand(&w, places, links, &f);
-            tawami_hold(&w, first);
-            tawami_hold(&w, first + 1);
-        }
-        fl_free(places);
-        tawami_thick(&w, 0, tawami_points(&w), 0.0005);
+        haired(&w, 300, links, 38.7);
         for (var i = 0; i < 90; i = i + 1) { tawami_frame(&w); }
         if (links == 16) {
             frames("hair/300_strands_of_16_links", &w, 20);
             frames_by_eight("hair/300_strands_of_16_links_by_8_threads", &w, 40);
+            var air: TawamiAir;
+            tawami_still_air(&air);
+            tawami_air(&w, &air);
+            tawami_wind(&w, 1.0, 0.0, 2.0);
+            walking("hair/that_walks_in_the_wind", &w, 20);
+            tawami_threads(&w, 8);
+            walking("hair/that_walks_in_the_wind_by_8_threads", &w, 40);
         } else {
             frames("hair/300_strands_of_32_links", &w, 10);
             frames_by_eight("hair/300_strands_of_32_links_by_8_threads", &w, 20);

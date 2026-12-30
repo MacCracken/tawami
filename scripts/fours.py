@@ -2673,7 +2673,7 @@ at its end, and how far is too far, squared.""", ('h', 'fall', 'time', 'most'), 
 # ── strands (src/strand.cyr) ──
 
 KNOT = {n: 32 * i for i, n in enumerate(('w', 'x', 'y', 'z', 'length', 'full', 'soft', 'pull', 'spun', 'rest_x', 'rest_y', 'rest_z',
-                                         'bend', 'twist', 'bears', 'leap', 'late_x', 'late_y', 'late_z'))}
+                                         'bend', 'twist', 'bears', 'leap', 'late_x', 'late_y', 'late_z', 'heavy', 'broad'))}
 COMB = {n: 32 * i for i, n in enumerate(('x', 'y', 'z', 'light', 'vx', 'vy', 'vz', 'w', 'i', 'j', 'k', 'ax', 'ay', 'az', 'near',
                                          'spun', 'one', 'way', 'off', 'fx', 'fy', 'fz'))}
 KNOTS, COMBS = 32 * len(KNOT), 32 * len(COMB)
@@ -2684,7 +2684,8 @@ class Strands(Kernel):
     strands that take as many steps of their own, and then come those of a tress."""
     NUMBERS = ('zero', 'one', 'two', 'half', 'minus', 'four', 'quarter', 'tiny', 'sign', 'short', 'long',
                'world', 'keep', 'gx', 'gy', 'gz', 'h', 'hh', 'back', 'backs', 'others', 'share', 'part', 'bx', 'by', 'bz',
-               'firm', 'quick', 'faint', 'whole', 'knows', 'gone')
+               'firm', 'quick', 'faint', 'whole', 'knows', 'gone') + tuple(f'm{i}' for i in range(9)) + ('qw', 'qx', 'qy', 'qz',
+               'ux', 'uy', 'uz', 'round', 'skin')
     WORDS = ('a', 'b', 'c', 'd', 'speeds', 'off', 'own')
 
     def __init__(self, name, about, rows=False):
@@ -2951,6 +2952,67 @@ def strand_lengths():
     return k
 
 
+def strand_blow():
+    k = Strands('_tawami_strand_blow_fours', '_tawami_strand_blow for four strands, in a small step.')
+    before = [k.slot(k.zero) for _ in range(3)]
+    def point(g):
+        for i, n in enumerate(('vx', 'vy', 'vz')): k.lay(n, k.comb(n) + k.comb('light') * (before[i] + g[i]))
+    k.label('2')
+    c, d = k.comb, lambda n: k.comb(n, 1)
+    e = [d(n) - c(n) for n in 'xyz']
+    far = k.sqrt(k.dot(e, e))
+    near = (k.one / far) & (far > k.zero)
+    a = [x * near for x in e]
+    u = [k.number(n) - k.half * (c('v' + m) + d('v' + m)) for n, m in zip(('ux', 'uy', 'uz'), 'xyz')]
+    fast = k.sqrt(k.dot(u, u))
+    meets = k.dot(u, a)
+    s = [u[i] - meets * a[i] for i in range(3)]
+    size, heavy = k.knot('broad') * far, k.knot('heavy')
+    beside = k.number('round') * size * k.sqrt(k.dot(s, s))
+    into = k.number('skin') * size * fast
+    beside = k.pick(beside > heavy, heavy, beside)
+    into = k.pick(into > heavy, heavy, into) * meets
+    g = [k.half * (into * a[i] + beside * s[i]) for i in range(3)]
+    point(g)
+    for i in range(3): k.store(before[i].at, g[i])
+    k.on()
+    k.jump('jb 2b')
+    point([k.zero] * 3)
+    return k
+
+
+def strand_turn():
+    k = Strands('_tawami_strand_turn_fours', '_tawami_strand_turn for four strands.')
+    m = [k.number(f'm{i}') for i in range(9)]
+    def late():
+        v = [k.load(k.knot('late_' + n).at) for n in 'xyz']
+        for i, n in enumerate('xyz'): k.tie('late_' + n, m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2])
+    k.label('2')
+    late()
+    free = k.comb('light') + k.comb('light', 1) > k.zero
+    q = [k.number(n) for n in ('qw', 'qx', 'qy', 'qz')]
+    r, x, y, z = [k.load(k.knot(n).at) for n in 'wxyz']
+    new = [q[0] * r - (q[1] * x + q[2] * y + q[3] * z), q[0] * x + r * q[1] + (q[2] * z - q[3] * y),
+           q[0] * y + r * q[2] + (q[3] * x - q[1] * z), q[0] * z + r * q[3] + (q[1] * y - q[2] * x)]
+    for n, a, b in zip('wxyz', new, (r, x, y, z)): k.tie(n, k.pick(free, a, b))
+    k.on()
+    k.jump('jb 2b')
+    late()
+    return k
+
+
+def turn_speeds():
+    k = Rows('_tawami_turn_speeds_fours', '_tawami_turn_speeds. desk: the numbers of the TawamiTurn; then `to` and the row of places.',
+             tuple(f'm{i}' for i in range(9)) + tuple(f'n{i}' for i in range(9)) + ('c0', 'c1', 'c2'), ('places',))
+    v = k.turn(*[k.row(i) for i in range(4)])
+    p = k.turn(*[k.row(i, 'places') for i in range(4)], want=3)
+    n = k.number
+    new = [n(f'm{3 * i}') * v[0] + n(f'm{3 * i + 1}') * v[1] + n(f'm{3 * i + 2}') * v[2]
+           + (n(f'n{3 * i}') * p[0] + n(f'n{3 * i + 1}') * p[1] + n(f'n{3 * i + 2}') * p[2]) + n(f'c{i}') for i in range(3)]
+    for i, row in enumerate(k.turn(*new, v[3])): k.store(k.place(i), row)
+    return k.finish()
+
+
 def strand_store():
     k = Strands('_tawami_strand_store_fours', '_tawami_strand_store for four strands.', True)
     k.label('2')
@@ -3018,7 +3080,8 @@ SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carr
           lambda: cube_hold(True, True), lambda: cube_remember(True), dent_calm, grains_rub, grains_meet,
           lambda: grains_lean(False), lambda: grains_lean(True), grains_stray,
           lambda: strand_load(True), lambda: strand_load(False), strand_along, strand_forces, strand_spin, strand_move, strand_lengths,
-          strand_store, lambda: strand_put(False), lambda: strand_put(True))
+          strand_store, lambda: strand_put(False), lambda: strand_put(True),
+          strand_blow, strand_turn, turn_speeds)
 
 MORE = """# more.cyr — the kernels of soft solids, of sand and of strands: four of them at a time, as machine code for processors
 # with AVX2 (ADR 0026).

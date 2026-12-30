@@ -1,0 +1,317 @@
+# hair.cyr — a head of hair: many strands that are made in one call, and whose roots go where the head goes.
+#
+# Each strand is one of src/strand.cyr, whose first link is held: so it leaves the head as it grew. For each root it is
+# known how it lay when the head was made. Whoever leads the head says how that has moved and turned since then, for the
+# head as a whole or for each root. The first link turns about itself with it.
+
+# A head of hair: `strands` strands of `links` links each. first: the first point of the first strand; the others follow
+# in order. root: which of the world's roots is its first one.
+struct TawamiHead { first; strands; links; root; }
+
+# The root of a strand of a head. home: where it was when it was made; way: from there to the second point. grew: the
+# direction of the first link then (a quaternion w, x, y, z). now, to: how it is turned since then, and how it will be
+# at the end of the frame (x, y, z, w). first: its first point. at: four times the strand's tress and its place in
+# that.
+struct TawamiRoot { home: f64[3]; way: f64[3]; grew: f64[4]; now: f64[4]; to: f64[4]; first; at; }
+
+#inline
+fn _tawami_heads(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, heads); }
+#inline
+fn _tawami_roots(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, roots); }
+#inline
+fn _tawami_as_heads(p): *TawamiHead { return p; }
+#inline
+fn _tawami_as_roots(p): *TawamiRoot { return p; }
+
+# Root `i`, which is in range.
+#inline
+fn _tawami_root_at(w: *TawamiWorld, i): *TawamiRoot {
+    var b: *TawamiBuf = _tawami_roots(w);
+    return b.ptr + i * sizeof(TawamiRoot);
+}
+
+# Head `hair`, or 0 when there is none, which is noted as an error.
+fn _tawami_head_at(w: *TawamiWorld, hair): *TawamiHead {
+    var b: *TawamiBuf = _tawami_heads(w);
+    if (w.error != TAWAMI_ERR_NONE) { return 0; }
+    if (hair < 0 || hair >= b.len) { _tawami_fail(w, TAWAMI_ERR_POINT); return 0; }
+    return b.ptr + hair * sizeof(TawamiHead);
+}
+
+# A head of hair of `strands` strands, each of `links` links: its number, or -1. At `places` are the places of the first
+# strand from its root on, links + 1 of three f64s each, then those of the second, and so on. As they lie there they are
+# at rest when nothing pulls (tawami_strand). `f` says what each strand is made of: whoever moves 300 in place of a
+# hundred thousand hairs gives each 333 (tawami_fibre_hair). `away` is how far their points stay away from bodies, in
+# metres. The first link of each is held, and is moved by tawami_hair_lead.
+fn tawami_hair(w: *TawamiWorld, places: *f64, strands, links, f: *TawamiFibre, away: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (strands < 1 || strands > 1000000 || links < 1) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
+    if (!(away >= 0.0 && away <= 1000.0)) { _tawami_fail(w, TAWAMI_ERR_VALUE); return -1; }
+    var heads: *TawamiBuf = _tawami_heads(w);
+    var roots: *TawamiBuf = _tawami_roots(w);
+    var begin = roots.len;
+    var fine = _tawami_room(w, strands * (links + 1));
+    fine = fine & (_tawami_buf_room(heads, heads.len + 1, sizeof(TawamiHead)) != 0);
+    fine = fine & (_tawami_buf_room(roots, begin + strands, sizeof(TawamiRoot)) != 0);
+    if (fine == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var from = tawami_points(w);
+    for (var i = 0; i < strands; i = i + 1) {
+        var row: *f64 = places + 3 * (links + 1) * i;
+        var first = tawami_strand(w, row, links, f);
+        if (first < 0) { return -1; }
+        tawami_hold(w, first);
+        tawami_hold(w, first + 1);
+        var r: *TawamiRoot = _tawami_as_roots(_tawami_buf_add(roots, 1, sizeof(TawamiRoot)));
+        r.first = first;
+        r.at = _tawami_strand_find(w, first);
+        var t: *TawamiTress = _tawami_tress_at(w, r.at / 4);
+        var k: *TawamiKnot = _tawami_knots_of(w, t, r.at & 3);
+        r.grew[0] = k.w;
+        r.grew[1] = k.x;
+        r.grew[2] = k.y;
+        r.grew[3] = k.z;
+        for (var j = 0; j < 3; j = j + 1) {
+            r.home[j] = row[j];
+            r.way[j] = row[3 + j] - row[j];
+        }
+        for (var j = 0; j < 4; j = j + 1) {
+            r.now[j] = f64_from(j == 3);
+            r.to[j] = r.now[j];
+        }
+    }
+    tawami_thick(w, from, strands * (links + 1), away);
+    var h: *TawamiHead = _tawami_as_heads(_tawami_buf_add(heads, 1, sizeof(TawamiHead)));
+    h.first = from;
+    h.strands = strands;
+    h.links = links;
+    h.root = begin;
+    return heads.len - 1;
+}
+
+# How many strands head `hair` has; 0 when there is no such head.
+#must_use
+fn tawami_hair_strands(w: *TawamiWorld, hair): i64 {
+    var b: *TawamiBuf = _tawami_heads(w);
+    if (hair < 0 || hair >= b.len) { return 0; }
+    var h: *TawamiHead = _tawami_as_heads(b.ptr) + hair;
+    return h.strands;
+}
+
+# How many links each strand of head `hair` has; 0 when there is no such head.
+#must_use
+fn tawami_hair_links(w: *TawamiWorld, hair): i64 {
+    var b: *TawamiBuf = _tawami_heads(w);
+    if (hair < 0 || hair >= b.len) { return 0; }
+    var h: *TawamiHead = _tawami_as_heads(b.ptr) + hair;
+    return h.links;
+}
+
+# The number of point j of strand `strand` of head `hair`, both from 0; j = 0 is the root. -1 when there is none. With
+# j = 0 it is also the number by which the strand itself is asked for (tawami_strand_side and others).
+#must_use
+fn tawami_hair_point(w: *TawamiWorld, hair, strand, j): i64 {
+    var b: *TawamiBuf = _tawami_heads(w);
+    if (hair < 0 || hair >= b.len) { return -1; }
+    var h: *TawamiHead = _tawami_as_heads(b.ptr) + hair;
+    if (strand < 0 || strand >= h.strands || j < 0 || j > h.links) { return -1; }
+    return h.first + strand * (h.links + 1) + j;
+}
+
+# Lets the links of head `hair` touch bodies as well, and not only its points. It takes twice the time, and is for
+# bodies that are thin or have edges. On a head of 9 cm the middle of a link of 1.75 cm is only 0.4 mm deeper than its
+# ends, so there it is enough to keep the points that much further away. An error code.
+fn tawami_hair_touches(w: *TawamiWorld, hair): i64 {
+    var h: *TawamiHead = _tawami_head_at(w, hair);
+    if (h == 0) { return w.error; }
+    for (var i = 0; i < h.strands; i = i + 1) {
+        var first = h.first + i * (h.links + 1);
+        for (var j = 1; j < h.links; j = j + 1) { tawami_thread(w, first + j, first + j + 1); }
+    }
+    return w.error;
+}
+
+# Turns the vector at `v` by the quaternion x, y, z, w at `q`, which has the length 1, into the three f64s at `out`.
+fn _tawami_turn_by(q: *f64, v: *f64, out: *f64): i64 {
+    var x: f64 = 2.0 * (q[1] * v[2] - q[2] * v[1]);
+    var y: f64 = 2.0 * (q[2] * v[0] - q[0] * v[2]);
+    var z: f64 = 2.0 * (q[0] * v[1] - q[1] * v[0]);
+    out[0] = v[0] + q[3] * x + (q[1] * z - q[2] * y);
+    out[1] = v[1] + q[3] * y + (q[2] * x - q[0] * z);
+    out[2] = v[2] + q[3] * z + (q[0] * y - q[1] * x);
+    return 0;
+}
+
+# Where root `r` goes: to `at` (three f64s), or with whole = 1 to where its home goes when the head's origin goes there;
+# turned as the quaternion at `turn` says. The places of its first two points into the six f64s at `out`, and its turn
+# into r.to. 1, or 0 when that is no place or no turn, and the error is noted.
+fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whole, out: *f64): i64 {
+    var q: f64[4];
+    for (var k = 0; k < 4; k = k + 1) { q[k] = turn[k]; }
+    if (_tawami_turn_like(&q, _tawami_field(r, offsetof(TawamiRoot, now))) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_VALUE);
+        return 0;
+    }
+    for (var k = 0; k < 3; k = k + 1) { out[k] = 0.0; }
+    if (whole == 1) { _tawami_turn_by(&q, _tawami_field(r, offsetof(TawamiRoot, home)), out); }
+    for (var k = 0; k < 3; k = k + 1) { out[k] = out[k] + at[k]; }
+    _tawami_turn_by(&q, _tawami_field(r, offsetof(TawamiRoot, way)), out + 3);
+    for (var k = 0; k < 3; k = k + 1) { out[3 + k] = out[k] + out[3 + k]; }
+    if (_tawami_near(out[0], out[1], out[2]) == 0 || _tawami_near(out[3], out[4], out[5]) == 0) {
+        _tawami_fail(w, TAWAMI_ERR_PLACE);
+        return 0;
+    }
+    for (var k = 0; k < 4; k = k + 1) { r.to[k] = q[k]; }
+    return 1;
+}
+
+# Leads the roots of a head, or with jump = 1 puts the head somewhere else. whole = 1: at and turn are for all of it;
+# else there are seven f64s for each root at `at`. An error code.
+fn _tawami_head_goes(w: *TawamiWorld, hair, at: *f64, turn: *f64, whole, jump): i64 {
+    var h: *TawamiHead = _tawami_head_at(w, hair);
+    if (h == 0) { return w.error; }
+    for (var i = 0; i < h.strands; i = i + 1) {
+        var r: *TawamiRoot = _tawami_root_at(w, h.root + i);
+        var to: f64[6];
+        if (_tawami_root_goes(w, r, at, turn, whole, &to) == 0) { return w.error; }
+        if (jump == 1) {
+            _tawami_root_jumps(w, h, r, &to);
+        } else {
+            _tawami_root_leads(w, r, &to);
+        }
+        if (whole == 0) {
+            at = at + 7;
+            turn = turn + 7;
+        }
+    }
+    return w.error;
+}
+
+# Leads the first two points of a root to the six f64s at `to`, unless they are there already: then whoever sleeps goes
+# on sleeping.
+fn _tawami_root_leads(w: *TawamiWorld, r: *TawamiRoot, to: *f64): i64 {
+    var goes = 0;
+    var p: *f64 = _tawami_row(_tawami_place(w), r.first);
+    for (var k = 0; k < 3; k = k + 1) { if (p[k] != to[k] || p[4 + k] != to[3 + k]) { goes = 1; } }
+    for (var k = 0; k < 4; k = k + 1) { if (r.now[k] != r.to[k]) { goes = 1; } }
+    if (goes == 0) { return 0; }
+    w.rooted = 1;
+    tawami_lead(w, r.first, to[0], to[1], to[2]);
+    return tawami_lead(w, r.first + 1, to[3], to[4], to[5]);
+}
+
+# Leads head `hair`: by the end of the next frame it is where the quaternion at `turn` (four f64s: x, y, z, w; of any
+# length) turns it about the origin, and `at` (three f64s) moves it to from there, seen from how it was made. Evenly,
+# and each strand leaves the head as it grew, and turns about itself with it. As tawami_lead, it is called before each
+# frame in which the head moves. An error code.
+#
+# Bodies stand still. So this is for a head that turns on its neck, or for hair without bodies. When a figure walks,
+# carry its world (tawami_carry).
+fn tawami_hair_lead(w: *TawamiWorld, hair, at: *f64, turn: *f64): i64 {
+    return _tawami_head_goes(w, hair, at, turn, 1, 0);
+}
+
+# The same for a head whose skin moves: seven f64s for each strand at `roots`, where its root is by the end of the frame
+# and how it is turned since it was made (a quaternion x, y, z, w). An error code.
+fn tawami_hair_lead_each(w: *TawamiWorld, hair, roots: *f64): i64 {
+    return _tawami_head_goes(w, hair, roots, roots + 3, 0, 0);
+}
+
+# Puts head `hair` somewhere else at once, and takes all of its hair along as it lies, moving as it did: as when a
+# figure appears in another place. at and turn as in tawami_hair_lead. An error code.
+fn tawami_hair_jump(w: *TawamiWorld, hair, at: *f64, turn: *f64): i64 {
+    return _tawami_head_goes(w, hair, at, turn, 1, 1);
+}
+
+# The same for each root, as in tawami_hair_lead_each. An error code.
+fn tawami_hair_jump_each(w: *TawamiWorld, hair, roots: *f64): i64 {
+    return _tawami_head_goes(w, hair, roots, roots + 3, 0, 1);
+}
+
+# Moves a strand as a whole: its root to the first three f64s at `to`, turned from r.now to r.to.
+fn _tawami_root_jumps(w: *TawamiWorld, h: *TawamiHead, r: *TawamiRoot, to: *f64): i64 {
+    _tawami_wake_point(w, r.first + h.links);
+    var by: f64[4];                                  # to · now, turned back
+    var a: *f64 = _tawami_field(r, offsetof(TawamiRoot, to));
+    var b: *f64 = _tawami_field(r, offsetof(TawamiRoot, now));
+    by[0] = a[0] * b[3] - a[3] * b[0] - (a[1] * b[2] - a[2] * b[1]);
+    by[1] = a[1] * b[3] - a[3] * b[1] - (a[2] * b[0] - a[0] * b[2]);
+    by[2] = a[2] * b[3] - a[3] * b[2] - (a[0] * b[1] - a[1] * b[0]);
+    by[3] = a[3] * b[3] + (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+    var p: *f64 = _tawami_row(_tawami_place(w), r.first);
+    var q: *f64 = _tawami_row(_tawami_was(w), r.first);
+    var v: *f64 = _tawami_row(_tawami_speed(w), r.first);
+    var t: *TawamiTress = _tawami_tress_at(w, r.at / 4);
+    var k: *TawamiKnot = _tawami_knots_of(w, t, r.at & 3);
+    var from: f64[3];
+    for (var i = 0; i < 3; i = i + 1) { from[i] = p[i]; }
+    for (var j = 0; j <= h.links; j = j + 1) {
+        var d: f64[3];
+        var e: f64[3];
+        var o: f64[3];
+        var n: f64[3];
+        for (var i = 0; i < 3; i = i + 1) {
+            d[i] = p[i] - from[i];
+            e[i] = q[i] - from[i];
+        }
+        _tawami_turn_by(&by, &d, &o);
+        _tawami_turn_by(&by, &e, &n);
+        for (var i = 0; i < 3; i = i + 1) {
+            p[i] = to[i] + o[i];
+            q[i] = to[i] + n[i];
+            d[i] = v[i];
+        }
+        _tawami_turn_by(&by, &d, v);
+        d[0] = k.late_x;
+        d[1] = k.late_y;
+        d[2] = k.late_z;
+        _tawami_turn_by(&by, &d, &o);
+        k.late_x = o[0];
+        k.late_y = o[1];
+        k.late_z = o[2];
+        if (j < h.links) { _tawami_knot_turned(k, &by, k.w, k.x, k.y, k.z); }
+        p = p + 4;
+        q = q + 4;
+        v = v + 4;
+        k = k + 1;
+    }
+    p = _tawami_row(_tawami_place(w), r.first);
+    for (var i = 0; i < 3; i = i + 1) { p[4 + i] = to[3 + i]; }
+    for (var i = 0; i < 4; i = i + 1) { r.now[i] = r.to[i]; }
+    # What it touched is elsewhere.
+    for (var i = 0; i < tawami_bodies(w) && r.first + h.links < w.wide; i = i + 1) {
+        memset(_tawami_touches_of(w, i) + r.first, 0, (h.links + 1) * sizeof(TawamiTouch));
+    }
+    w.horizon = 0.0;
+    return 0;
+}
+
+# The direction of a link becomes (r, x, y, z), a quaternion, turned by the one at `by` (x, y, z, w).
+fn _tawami_knot_turned(k: *TawamiKnot, by: *f64, r: f64, x: f64, y: f64, z: f64): i64 {
+    k.w = by[3] * r - (by[0] * x + by[1] * y + by[2] * z);
+    k.x = by[3] * x + r * by[0] + (by[1] * z - by[2] * y);
+    k.y = by[3] * y + r * by[1] + (by[2] * x - by[0] * z);
+    k.z = by[3] * z + r * by[2] + (by[0] * y - by[1] * x);
+    return 0;
+}
+
+# Turns the roots that are led, with `left` small steps to go in this frame, the coming one included.
+fn _tawami_roots_on(w: *TawamiWorld, left): i64 {
+    var b: *TawamiBuf = _tawami_roots(w);
+    var part: f64 = 1.0 / f64_from(left);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var r: *TawamiRoot = _tawami_root_at(w, i);
+        var goes = 0;
+        for (var k = 0; k < 4; k = k + 1) { if (r.now[k] != r.to[k]) { goes = 1; } }
+        if (goes == 0) { continue; }
+        for (var k = 0; k < 4; k = k + 1) {
+            if (left == 1) { r.now[k] = r.to[k]; } else { r.now[k] = r.now[k] + part * (r.to[k] - r.now[k]); }
+        }
+        var now: *f64 = _tawami_field(r, offsetof(TawamiRoot, now));
+        var grew: *f64 = _tawami_field(r, offsetof(TawamiRoot, grew));
+        if (left > 1) { _tawami_turn_like(now, _tawami_field(r, offsetof(TawamiRoot, to))); }
+        var t: *TawamiTress = _tawami_tress_at(w, r.at / 4);
+        _tawami_knot_turned(_tawami_knots_of(w, t, r.at & 3), now, grew[0], grew[1], grew[2], grew[3]);
+    }
+    if (left == 1) { w.rooted = 0; }
+    return 0;
+}

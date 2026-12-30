@@ -409,6 +409,7 @@ fn _tawami_nap_more(w: *TawamiWorld, points): i64 {
 # At the beginning of a frame: points that are held and have been moved, or are led, wake whoever hangs on them. How
 # many of them there are.
 fn _tawami_nap_look(w: *TawamiWorld): i64 {
+    if (w.carried == 1) { _tawami_carry_begin(w, w.steps); }
     var moved = 0;
     var leads: *TawamiBuf = _tawami_leads(w);
     var l: *TawamiLead = _tawami_as_leads(leads.ptr);
@@ -445,6 +446,27 @@ fn _tawami_nap_look(w: *TawamiWorld): i64 {
         }
         for (var k = 0; k < many && pulled == 1; k = k + 1) { _tawami_wake_point(w, ids[k]); }
     }
+    # Strands, all at once: when a head turns, all of its hair wakes.
+    var isle: *TawamiBuf = _tawami_isle_row(w);
+    var of: *i64 = _tawami_i64s(isle.ptr);
+    var tresses: *TawamiBuf = _tawami_tresses(w);
+    var pulls = 0;
+    for (var i = 0; i < 4 * tresses.len && w.nappers > 0; i = i + 1) {
+        var t: *TawamiTress = _tawami_tress_at(w, i / 4);
+        if ((i & 3) >= t.many) { continue; }
+        var hangs = -1;                              # the isle that it belongs to
+        var pulled = 0;
+        for (var id = t.first[i & 3]; id <= t.first[i & 3] + t.links; id = id + 1) {
+            n = _tawami_row(_tawami_naps(w), id);
+            if (n.w == -1.0) { pulled = 1; }
+            if (n.w == 1.0) { hangs = of[id]; }
+        }
+        if (pulled == 0 || hangs < 0) { continue; }
+        var e: *TawamiIsle = _tawami_isle_at(w, hangs);
+        e.asleep = 2;
+        pulls = 1;
+    }
+    if (pulls == 1) { _tawami_wake_isle(w, -2); }
     return moved;
 }
 

@@ -430,6 +430,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var solids: *TawamiBuf = _tawami_solids(w);
     var leads: *TawamiBuf = _tawami_leads(w);
     if (leads.len > 0) { _tawami_lead_speed(w, count); }
+    if (w.carried == 1) { _tawami_carry_begin(w, count); }
     var dents: *TawamiBuf = _tawami_dents(w);
     var rides = riders.len > 0;
     var rips: *TawamiBuf = _tawami_rips(w);
@@ -460,6 +461,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (_tawami_pair_up(w, _tawami_place(w), _tawami_sight(w)) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     }
     var windy = _tawami_windy(w);
+    var breezy = _tawami_breezy(w);
     if (windy == 1 && _tawami_air_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         w.eased = 0;
@@ -473,6 +475,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             if (_tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         }
         if (sandy == 1 && _tawami_grains_look(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        if (w.carried == 1) { _tawami_look_out(w); }
         if (windy == 1) { _tawami_gust(w); }         # before all others, as it asks how fast things really are
         if (touch == 1 && (i > 0 || woke == 1) && _tawami_was_ahead(w, _TAWAMI_AHEAD_FELT) == 0) {
             _tawami_for_awake(w, &_tawami_feel_some, 0);
@@ -491,9 +494,12 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             if (rides == 1) { _tawami_do(w, &_tawami_ride_remember, 0, _tawami_tasks(solids.len, 1)); }
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
-        if (hairy > 0) { _tawami_do(w, &_tawami_strands_go, 0, hairy); }
+        if (w.carried == 1) { _tawami_go_on(w, count - i); }
+        if (hairy > 0) { _tawami_do(w, &_tawami_strands_go, breezy + 2 * _tawami_turns_now(w), hairy); }
+        if (w.carried == 1) { _tawami_look_in(w); }
         _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
         if (leads.len > 0) { _tawami_lead_on(w, count - i); }
+        if (w.rooted == 1) { _tawami_roots_on(w, count - i); }
         if (hairy > 0) { _tawami_do(w, &_tawami_strands_end, 0, hairy); }
         if (sandy == 1 && _tawami_grains_go(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         # Threads and faces meet the bodies both before and after the rules (note 009).
@@ -558,6 +564,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             if (torn > 0) { count = i + 1; }
         }
     }
+    if (w.carried == 1) { _tawami_carry_end(w); }
     w.done = w.done + count;
     if (_tawami_all_there(w) == 0) { _tawami_fail(w, TAWAMI_ERR_LOST); }
     return count;
@@ -572,6 +579,7 @@ fn tawami_frame(w: *TawamiWorld): i64 {
         var moved = _tawami_nap_look(w);
         if (w.nappers > 0 && w.lively == 0 && (moved == 0 || (w.each == 0 && tawami_grains(w) == 0))) {
             w.done = w.done + w.steps;               # everybody sleeps
+            if (w.carried == 1) { _tawami_carry_asleep(w, w.steps); }
             return TAWAMI_ERR_NONE;
         }
     }

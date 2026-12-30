@@ -1,0 +1,150 @@
+# carry.tcyr — a world that is carried (src/carry.cyr) against one at rest in which what is held is led the same way:
+# for somebody outside both are the same.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/locks.cyr"
+
+# How the world stands in frame i, into the seven f64s at `to`: x, y, z and a quaternion. It wanders and turns about.
+fn walks(i, to: *f64): i64 {
+    var t: f64 = f64_from(i) / 600.0;
+    to[0] = 0.3 * f64_sin(7.0 * t) + 2.0 * t * t;
+    to[1] = 0.05 * (1.0 - f64_cos(19.0 * t));
+    to[2] = 1.5 * t + 0.1 * f64_sin(11.0 * t);
+    var a: f64 = 1.2 * (1.0 - f64_cos(5.0 * t));
+    var size: f64 = 1.0 + 0.3 * f64_sin(3.0 * t);    # its length doesn't matter
+    to[3] = size * f64_sin(0.5 * a) * 0.36;
+    to[4] = size * f64_sin(0.5 * a) * 0.8;
+    to[5] = size * f64_sin(0.5 * a) * -0.48;
+    to[6] = size * f64_cos(0.5 * a);
+    return 0;
+}
+
+# Turns the place at `p` as the seven f64s at `s` say, into the three f64s at `to`.
+fn outside(s: *f64, p: *f64, to: *f64): i64 {
+    var q: f64[4];
+    for (var k = 0; k < 4; k = k + 1) { q[k] = s[3 + k]; }
+    _tawami_turn_like(&q, s + 3);
+    _tawami_turn_by(&q, p, to);
+    for (var k = 0; k < 3; k = k + 1) { to[k] = to[k] + s[k]; }
+    return 0;
+}
+
+# A rope, a cloth that hangs from two corners, and five curls of hair. With free = 1 nothing is held, and they are in a
+# wind that is stronger higher up. With both, the wind would ask how fast a held corner is: one that is led has the
+# speed of the coming frame then already, and one in a world that is carried that of the last.
+fn things(w: *TawamiWorld, free): i64 {
+    tawami_init(w);
+    tawami_rate(w, 600, 1);
+    tawami_drag(w, 0.7);
+    tawami_gravity(w, 0.3, -9.0, 0.4);
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.1 * f64_from(k);
+        b[k] = 0.4 - 0.1 * f64_from(k);
+        c[k] = 0.0;
+    }
+    tawami_rope(w, &a, &b, 12, 0.02, 500.0);
+    a[0] = 0.6;
+    b[0] = 0.05;
+    b[1] = 0.0;
+    b[2] = 0.0;
+    c[1] = -0.05;
+    var f: TawamiFabric;
+    tawami_fabric(3, &f);
+    var cloth = tawami_cloth(w, &a, &b, &c, 6, 5, &f);
+    if (free == 0) {
+        tawami_hold(w, 0);
+        tawami_hold(w, cloth);
+        tawami_hold(w, cloth + 6);
+    }
+    tawami_thick(w, 0, tawami_points(w), 0.002);
+    var places: f64[150];
+    for (var i = 0; i < 5; i = i + 1) {
+        for (var j = 0; j < 10; j = j + 1) {
+            var t: f64 = 0.6 * f64_from(j);
+            places[30 * i + 3 * j] = -0.3 + 0.04 * f64_from(i) + 0.03 * f64_sin(t);
+            places[30 * i + 3 * j + 1] = 0.5 - 0.004 * f64_from(i * j);
+            places[30 * i + 3 * j + 2] = 0.03 * f64_cos(t);
+        }
+    }
+    var lock: TawamiFibre;
+    tawami_fibre_hair(&lock, 333.0);
+    if (free == 0) {
+        tawami_hair(w, &places, 5, 9, &lock, 0.001);
+        return cloth;
+    }
+    for (var i = 0; i < 5; i = i + 1) { tawami_strand(w, &places + 240 * i, 9, &lock); }
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.skin = 0.01;
+    tawami_air(w, &air);
+    tawami_wind_at(w, 0.0, 1.0, 0.0, 0.5);
+    tawami_wind_at(w, 1.0, 4.0, 0.3, -1.0);
+    return cloth;
+}
+
+# The two worlds side by side.
+fn side_by_side(free) {
+    var a: TawamiWorld;
+    var b: TawamiWorld;
+    var cloth = things(&a, free);
+    things(&b, free);
+    tawami_threads(&b, 3);
+    var held: i64[3];
+    held[0] = 0;
+    held[1] = cloth;
+    held[2] = cloth + 6;
+    var home: f64[9];
+    for (var k = 0; k < 3; k = k + 1) { tawami_where(&a, held[k], &home + 24 * k); }
+    var worst: f64 = 0.0;
+    var far: f64 = 0.0;
+    for (var i = 1; i <= 360; i = i + 1) {
+        var s: f64[7];
+        walks(i, &s);
+        for (var k = 0; k < 3 && free == 0; k = k + 1) {
+            var to: f64[3];
+            outside(&s, &home + 24 * k, &to);
+            tawami_lead(&a, held[k], to[0], to[1], to[2]);
+        }
+        if (free == 0) { tawami_hair_lead(&a, 0, &s, &s + 24); }
+        tawami_carry(&b, &s, &s + 24);
+        if (i == 200) { b.fours = 0; }
+        tawami_frame(&a);
+        tawami_frame(&b);
+        for (var id = 0; id < tawami_points(&a); id = id + 1) {
+            var p: f64[3];
+            var q: f64[3];
+            var o: f64[3];
+            tawami_where(&a, id, &p);
+            tawami_where(&b, id, &q);
+            outside(&s, &q, &o);
+            for (var k = 0; k < 3; k = k + 1) {
+                worst = _tawami_more(worst, f64_abs(o[k] - p[k]));
+                far = _tawami_more(far, f64_abs(o[k]));
+            }
+        }
+        if (i % 90 == 0) { told("they differ by, m", worst); }
+    }
+    told("how far they have gone, m", far);
+    assert(worst < 0.000001, "for somebody outside they are the same");
+    assert(tawami_error(&a) == 0 && tawami_error(&b) == 0, "and both are well");
+    tawami_drop(&a);
+    tawami_drop(&b);
+    return 0;
+}
+
+# Runs them.
+fn main() {
+    alloc_init();
+    test_group("a carried world is one at rest in which all that is held is led");
+    side_by_side(0);
+    test_group("and what flies in the wind flies in it alike");
+    side_by_side(1);
+    return verdict();
+}
+var r = main();
+sys_exit_group(r);
