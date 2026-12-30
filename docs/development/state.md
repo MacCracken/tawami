@@ -49,7 +49,7 @@
 - **Phase 6.2 is done**: sand, as grains that are points of this library (`tawami_sand`, `tawami_grain`, [ADR 0035](../adr/0035-grains-are-points-of-this-library.md), [guide](../guides/sand.md)). 
 - **Phase 6.3 is done**: grains on cloth, in bags and on solids, each pushing the other. 
 - **Phase 6.4 is done**: grains that stick, by a strength ([ADR 0036](../adr/0036-what-has-touched-may-hold.md)), for wet sand and snow. With it M6 is done.
-- **Next**: 0.7.0, hair, which waits for nobody, or 0.6.0, in the engine, which waits for kiran's port. The maintainer says which.
+- **Next**: 0.6.0, hair (M8), which waits for nobody. In the engine (M7) is 0.7.0 now, after kiran's port. The maintainer changed the two around on 2026-12-30.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 

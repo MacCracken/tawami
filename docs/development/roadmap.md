@@ -14,8 +14,8 @@ keeps priority over all of this.
 | **0.3.0** | Soft solids | M4 | released 2026-12-29 |
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
-| **0.6.0** | In the engine | M7 | after kiran's port |
-| **0.7.0** | Hair | M8 | asked for on 2026-12-30; 8.1 to 8.4 wait for nothing but 0.5.0 |
+| **0.6.0** | Hair | M8 | next; 8.1 to 8.4 wait for nothing |
+| **0.7.0** | In the engine | M7 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -104,22 +104,11 @@ For games: grains are points of this library ([ADR 0035](../adr/0035-grains-are-
 
 Left out of it: grains that stick to bodies and cloth, and sand as heights over the ground.
 
-## 0.6.0 — In the engine
-
-It waits for kiran's port, and for S2 in soorat.
-
-*Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
-
-- [ ] **7.1 A component for kiran**, and impetus's bodies pushed back
-- [ ] **7.2 On the screen**: soorat draws a mesh that changes
-- [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan
-- [ ] **Release 0.6.0**
-
-## 0.7.0 — Hair
+## 0.6.0 — Hair
 
 Asked for by the maintainer on 2026-12-30, for games. Until then nobody had it: this roadmap had it out of scope, ayatsuri's pointed to kiran, and kiran's to a graphics
-card. The **movement** of hair is this library's, where it grows and how it is combed is ayatsuri's (its 0.7.0), and drawing it is soorat's (S7). It may come before 0.6.0:
-only 8.5 needs anybody else.
+card. The **movement** of hair is this library's, where it grows and how it is combed is ayatsuri's (its 0.7.0), and drawing it is soorat's (S7). It comes before the
+engine, by the maintainer's word of the same day, as only 8.5 needs anybody else. The phases keep the numbers they had, so 8.1 comes before 7.1.
 
 *Done when* a head with 300 leading strands, down to its shoulders, turns by 90° in half a second: no strand is in the head or the neck, none is longer than it was by more
 than 1 %, waves are still waves when it hangs again, and a frame takes 2 ms or less with eight threads, with the same bits as with one.
@@ -148,9 +137,20 @@ nobody can draw it.
 - [ ] **8.5 What is drawn.** Between the leading strands lie the many that are seen, 10,000 or more: each goes along with the three that lead around it, and is moved on
       without a rule of its own. Out come rows of f32 points with a thickness, for soorat (**S7**), and for a far figure fewer of them.
   - *Waits for* S7, and for ayatsuri's 8.1 where the roots are on a figure. Without S7 it can be tested by its numbers alone.
-- [ ] **Release 0.7.0**
+- [ ] **Release 0.6.0**
 
 Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur all over a body. Short fur is a matter of drawing.
+
+## 0.7.0 — In the engine
+
+It waits for kiran's port, and for S2 in soorat. Until 2026-12-30 it was 0.6.0, before hair.
+
+*Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
+
+- [ ] **7.1 A component for kiran**, and impetus's bodies pushed back
+- [ ] **7.2 On the screen**: soorat draws a mesh that changes
+- [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan
+- [ ] **Release 0.7.0**
 
 ## 0.9.0 — Hardening
 
@@ -177,7 +177,7 @@ Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur al
 
 ## Out of scope for 1.0
 
-- Hair one by one, 100,000 on a head: 0.7.0 moves some hundreds that lead the others. Sewing patterns, knitted cloth thread by thread
+- Hair one by one, 100,000 on a head: 0.6.0 moves some hundreds that lead the others. Sewing patterns, knitted cloth thread by thread
 - Rigid things that break into rigid pieces
 - Strength of buildings and machines
 - A graphics card, unless somebody needs more than M3 gives
