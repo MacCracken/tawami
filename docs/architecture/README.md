@@ -26,3 +26,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [016](016-what-a-kernel-counts-on.md) | What a kernel counts on | `src/fours.cyr` and `src/more.cyr`, the records it reads, and every list in fours |
 | [017](017-few-steps-make-a-solid-soft.md) | Few steps make a solid soft | solids, and `tawami_steps_wanted` |
 | [018](018-what-learns-slowly-drives.md) | What learns slowly drives | settling whatever can roll, and everything that learns |
+| [019](019-too-much-is-a-force.md) | Too much is a force | whatever yields, and every program that moves a sheet |

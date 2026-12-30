@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Sheets that stay bent** (`tawami_sheet`, `TawamiSheet`, `tawami_sheet_fabric`): metal, paper and plastic, with a density, Young's modulus, Poisson's ratio, a thickness and a yield strength ([ADR 0031](docs/adr/0031-a-sheet-remembers-its-bends.md), [guide](docs/guides/sheets.md)). A sheet is a cloth in everything else. A strip of steel that is bent too far springs back as far as Gardiner's formula says, within half a per cent. A strip that is pulled too far
+  stays longer by what the law says, and its volume stays the same.
+- `tawami_lead` takes a held point to a place evenly within a frame, and not at once as `tawami_move` does. A cloth that sleeps wakes when it is led.
+- `tawami_sheet_from_dravya` takes the numbers of a sheet from a material of dravya, in the second bundle. What is brittle always springs back.
+- An example, [four strips of metal](docs/examples/spring-back.cyr) that are bent and let go.
+- `tests/dent.fcyr`, the twelfth fuzzer: 50 random sheets that are thrown and crumpled. Nothing pulls harder than its law lets it, no energy is won, and threads change nothing.
+
 ## [0.3.0] - 2026-12-29
 
 Soft solids: jelly, foam and rubber in any closed shape, with the numbers of real materials. They fall, swing, rest, and touch bodies, cloth, ropes and each other. And threads and faces of cloth no longer dip into a body.

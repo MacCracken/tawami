@@ -61,6 +61,12 @@ fn _tawami_threads(f: *TawamiFabric, r: f64, a: *f64, c: *f64): i64 {
 # wide: the diagonals carry shear times the square of that ratio along the longer way, and when that is more than the
 # threads have, the fabric is refused.
 fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: *TawamiFabric): i64 {
+    return _tawami_lay_cloth(w, corner, side, down, m, n, f, 0);
+}
+
+# The same, or a sheet of the stuff `s`, when that isn't 0: then its threads and meshes can stay bent (src/bent.cyr).
+fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: *TawamiFabric,
+  s: *TawamiSheet): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (m < 1 || n < 1 || m > 2000 || n > 2000) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
     var far: f64 = 0.0;
@@ -92,7 +98,8 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
       || _tawami_buf_room(_tawami_bends(w), tawami_bends(w) + 2 * row * (n + 1), sizeof(TawamiBend)) == 0
       || _tawami_buf_room(_tawami_twists(w), tawami_twists(w) + m * n, sizeof(TawamiTwist)) == 0
       || _tawami_buf_room(_tawami_patches(w), tawami_patches(w) + 5 * row * (n + 1), sizeof(TawamiPatch)) == 0
-      || _tawami_buf_room(kept, kept.len + 1, sizeof(TawamiCloth)) == 0) {
+      || _tawami_buf_room(kept, kept.len + 1, sizeof(TawamiCloth)) == 0
+      || (s != 0 && _tawami_sheet_room(w, m, n) == 0)) {
         _tawami_fail(w, TAWAMI_ERR_MEMORY);
         return -1;
     }
@@ -113,6 +120,7 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
     }
     var slant: f64 = f64_sqrt(x * x + y * y);
     var brace: f64 = f.shear * slant * slant / (2.0 * x * y);
+    var spring = tawami_springs(w);
     for (var j = 0; j <= n; j = j + 1) {
         for (var i = 0; i <= m; i = i + 1) {
             var p = first + j * row + i;
@@ -132,6 +140,7 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
     # the energy B·κx² + C·κz² + 2·√(B·C)·κxz², over 2, for each square metre. Diagonals that pass each other by d in
     # a mesh of x by y mean a twist κxz of 2·d/(x·y).
     var twist: f64 = 8.0 * f64_sqrt(f.bend_along * f.bend_across) / (x * y);
+    if (s != 0) { _tawami_sheet_bends(w, first, m, n, spring, _tawami_plate(w, f, s, x, y, &threads), twist, s); }
     for (var j = 0; j <= n; j = j + 1) {
         for (var i = 0; i <= m; i = i + 1) {
             var p = first + j * row + i;
@@ -139,9 +148,9 @@ fn tawami_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, f: 
             var wide: f64 = x;
             if (j == 0 || j == n) { high = 0.5 * y; }
             if (i == 0 || i == m) { wide = 0.5 * x; }
-            if (i > 0 && i < m) { tawami_bend(w, p - 1, p, p + 1, f.bend_along * high); }
-            if (j > 0 && j < n) { tawami_bend(w, p - row, p, p + row, f.bend_across * wide); }
-            if (i < m && j < n) { _tawami_twist(w, p, p + 1, p + row, p + row + 1, twist); }
+            if (s == 0 && i > 0 && i < m) { tawami_bend(w, p - 1, p, p + 1, f.bend_along * high); }
+            if (s == 0 && j > 0 && j < n) { tawami_bend(w, p - row, p, p + row, f.bend_across * wide); }
+            if (s == 0 && i < m && j < n) { _tawami_twist(w, p, p + 1, p + row, p + row + 1, twist); }
             # Its surface: the threads, and two triangles in each mesh, cut one way in one and the other way in the
             # next.
             if (i < m) { _tawami_patch(w, p, p + 1, -1); }

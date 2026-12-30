@@ -60,11 +60,14 @@ fn _tawami_put(slot, h: *f64): i64 {
     return 0;
 }
 
-# Finds where the blocks of all springs, bends and twists go: 3, 6 and 10 words for each, in the order in which the
-# jobs below make them. 1, or 0 when memory is refused.
+# Finds where the blocks of all springs, bends, twists, creases and meshes go: 3, 6, 10, 15 and 10 words for each, in
+# the order in which the jobs below make them. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_slots_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
-    t.slots = fl_alloc(8 * (3 * tawami_springs(w) + 6 * tawami_bends(w) + 10 * tawami_twists(w)) + 8);
+    var creases: *TawamiBuf = _tawami_creases(w);
+    var meshes: *TawamiBuf = _tawami_meshes(w);
+    var many = 3 * tawami_springs(w) + 6 * tawami_bends(w) + 10 * tawami_twists(w);
+    t.slots = fl_alloc(8 * (many + 15 * creases.len + 10 * meshes.len) + 8);
     if (t.slots == 0) { return 0; }
     var slot: *i64 = _tawami_i64s(t.slots);
     for (var i = 0; i < tawami_springs(w); i = i + 1) {
@@ -74,9 +77,9 @@ fn _tawami_slots_ready(w: *TawamiWorld, t: *TawamiStill): i64 {
         slot[2] = _tawami_slot(t, s.a, s.b);
         slot = slot + 3;
     }
-    var ids: i64[4];
-    for (var i = 0; i < tawami_bends(w) + tawami_twists(w); i = i + 1) {
-        var many = _tawami_joined(w, t, tawami_springs(w) + i, &ids);
+    var ids: i64[5];
+    for (var i = tawami_springs(w); i < _tawami_inner(w); i = i + 1) {
+        many = _tawami_joined(w, t, i, &ids);
         for (var x = 0; x < many; x = x + 1) {
             for (var y = 0; y <= x; y = y + 1) {
                 slot[0] = _tawami_slot(t, ids[x], ids[y]);
@@ -285,6 +288,173 @@ fn _tawami_stiff_twists(w: *TawamiWorld, about, task): i64 {
     return 0;
 }
 
+# What there is to know about a rule of a sheet, for how stiff it is: a distance that comes from how two lines pass each
+# other, and for a crease from how long the first of them is as well.
+# - many: its points. on, by: how much each has of the direction of the first line, and of the second. from, to: which
+#   of them the first and the second line begin at.
+# - p, q: the two lines. off: how far the distance is from where it rests. soft: metres for each newton.
+# - d, u, dd, du, uu: how the distance grows with how far the lines pass each other, and with half of the length of the
+#   first, and how these change.
+struct TawamiLeaning {
+    many; on: f64[5]; by: f64[5]; from; to; p: f64[3]; q: f64[3]; off: f64; soft: f64;
+    d: f64; u: f64; dd: f64; du: f64; uu: f64;
+}
+
+# Adds how stiff such a rule is, where `slot` says. o: how its lines pass each other. With d for that, v for the part of
+# each point in it, m for how much its move along n turns n back (as for a twist), and e for the direction of the first
+# line, the second slope of d for the points i and j is
+#     -(v_i·m_j⊗n + v_j·n⊗m_i) - d·(m_i·m_j)·n⊗n,
+# and that of half of the length of the line on_i·on_j·(1 - e⊗e)/(2·length).
+fn _tawami_stiff_lean(slot: *i64, o: *TawamiPass, r: *TawamiLeaning): i64 {
+    var at: i64 = r;
+    var on: *f64 = _tawami_f64s(at + offsetof(TawamiLeaning, on));
+    var by: *f64 = _tawami_f64s(at + offsetof(TawamiLeaning, by));
+    var p: *f64 = _tawami_f64s(at + offsetof(TawamiLeaning, p));
+    var q: *f64 = _tawami_f64s(at + offsetof(TawamiLeaning, q));
+    var pp: f64 = _tawami_along(p, p);
+    var qq: f64 = _tawami_along(q, q);
+    var pq: f64 = _tawami_along(p, q);
+    var one: f64 = 1.0 / (pp * qq - pq * pq);
+    var long: f64 = f64_sqrt(pp);
+    var v: f64[5];
+    var m: f64[15];
+    for (var i = 0; i < r.many; i = i + 1) {
+        v[i] = f64_from(i == r.from) - f64_from(i == r.to) + o.t * on[i] - o.u * by[i];
+        for (var k = 0; k < 3; k = k + 1) {
+            m[3 * i + k] = (on[i] * (qq * p[k] - pq * q[k]) + by[i] * (pp * q[k] - pq * p[k])) * one;
+        }
+    }
+    var stiff: f64 = 1.0 / r.soft;
+    var n: *f64 = _tawami_f64s(o);
+    for (var x = 0; x < r.many; x = x + 1) {
+        var mx: *f64 = &m + 24 * x;
+        for (var y = 0; y <= x; y = y + 1) {
+            var my: *f64 = &m + 24 * y;
+            var ends: f64 = on[x] * on[y];
+            # What stands before n⊗n, n⊗e, e⊗n and e⊗e, and before the turns.
+            var nn: f64 = (r.d * r.d + r.off * r.dd) * v[x] * v[y] - r.off * r.d * o.apart * _tawami_along(mx, my);
+            var mixed: f64 = 0.5 * (r.d * r.u + r.off * r.du);
+            var ne: f64 = mixed * v[x] * on[y];
+            var en: f64 = mixed * on[x] * v[y];
+            var even: f64 = 0.5 * r.off * r.u * ends / long;
+            var ee: f64 = 0.25 * (r.u * r.u + r.off * r.uu) * ends - even;
+            var h: f64[9];
+            for (var a = 0; a < 3; a = a + 1) {
+                var e: f64 = p[a] / long;
+                for (var b = 0; b < 3; b = b + 1) {
+                    var g: f64 = p[b] / long;
+                    var sum: f64 = nn * n[a] * n[b] + ne * n[a] * g + en * e * n[b] + ee * e * g;
+                    if (a == b) { sum = sum + even; }
+                    sum = sum - r.off * r.d * (v[x] * my[a] * n[b] + v[y] * n[a] * mx[b]);
+                    h[3 * a + b] = stiff * sum;
+                }
+            }
+            _tawami_put(slot[0], &h);
+            slot = slot + 1;
+        }
+    }
+    return 0;
+}
+
+# How stiff the creases and meshes of a group are. A job.
+fn _tawami_stiff_bent(w: *TawamiWorld, about, task): i64 {
+    var g: *TawamiGroups = _tawami_as_groups(about);
+    var t: *TawamiStill = _tawami_as_still(g.still);
+    var place: *TawamiBuf = _tawami_place(w);
+    var creases: *TawamiBuf = _tawami_creases(w);
+    var slots = t.slots + 24 * tawami_springs(w) + 48 * tawami_bends(w) + 80 * tawami_twists(w);
+    var o: TawamiPass;
+    var r: TawamiLeaning;
+    var on: *f64 = &r + offsetof(TawamiLeaning, on);
+    var by: *f64 = &r + offsetof(TawamiLeaning, by);
+    var p: *f64 = &r + offsetof(TawamiLeaning, p);
+    var q: *f64 = &r + offsetof(TawamiLeaning, q);
+    memset(&r, 0, sizeof(TawamiLeaning));
+    r.many = 5;
+    r.from = 0;
+    r.to = 1;
+    on[0] = -1.0;
+    on[2] = 1.0;
+    var base = _tawami_crease_at(w, 0);
+    var end = _tawami_group(w, _TAWAMI_CREASES, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_CREASES, g.group + task); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
+        var s: *TawamiCrease = _tawami_as_creases(base + load64(i));
+        var play: *TawamiPlay = _tawami_crease_play(s);
+        _tawami_from_to(place, s.a, s.c, p);
+        _tawami_from_to(place, s.f, s.g, q);
+        for (var k = 0; k < 5; k = k + 1) { by[k] = 0.0; }
+        by[3] = -1.0;                                # at the edge of a sheet f or g is b, and has both parts
+        by[4] = 1.0;
+        if (s.f == s.b) {
+            by[1] = -1.0;
+            by[3] = 0.0;
+        }
+        if (s.g == s.b) {
+            by[1] = 1.0;
+            by[4] = 0.0;
+        }
+        var on_it: TawamiFour;
+        var b: *TawamiFour = _tawami_row(place, s.b);
+        on_it.x = b.x + q[0];
+        on_it.y = b.y + q[1];
+        on_it.z = b.z + q[2];
+        if (_tawami_pass(_tawami_row(place, s.a), b, &on_it, _tawami_row(place, s.c), &o) == 0) { continue; }
+        # The distance is l/3·(4·d/(h + u) + d/h), as _tawami_crease_lean has it. x: h·(h + u); y: h⁵.
+        var d: f64 = o.apart;
+        var u: f64 = 0.5 * f64_sqrt(_tawami_along(p, p));
+        var h: f64 = f64_sqrt(d * d + u * u);
+        var x: f64 = h * (h + u);
+        var by_d: f64 = d * (2.0 * h + u) / h;
+        var by_u: f64 = u * (2.0 * h + u) / h + h;
+        var y: f64 = h * h * (h * h) * h;
+        var l: f64 = s.long / 3.0;
+        var k: f64 = 4.0 * l / x;
+        r.d = u * (k + l * u / (h * h * h));
+        r.u = -d * (k + l * u / (h * h * h));
+        r.dd = -k * u * by_d / x - 3.0 * l * d * u * u / y;
+        r.du = k * (1.0 - u * by_u / x) + l * u * (2.0 * d * d - u * u) / y;
+        r.uu = k * d * by_u / x + l * d * (2.0 * u * u - d * d) / y;
+        r.off = l * d * (4.0 / (h + u) + 1.0 / h) - play.rest;
+        r.soft = s.soft;
+        _tawami_stiff_lean(_tawami_i64s(slots + 120 * (load64(i) / sizeof(TawamiCrease))), &o, &r);
+    }
+    slots = slots + 120 * creases.len;
+    memset(&r, 0, sizeof(TawamiLeaning));
+    r.many = 4;
+    r.from = 0;
+    r.to = 1;
+    r.d = 1.0;
+    on[0] = -1.0;
+    on[3] = 1.0;
+    by[1] = -1.0;
+    by[2] = 1.0;
+    base = _tawami_mesh_at(w, 0);
+    end = _tawami_group(w, _TAWAMI_MESHES, g.group + task + 1);
+    for (var i = _tawami_group(w, _TAWAMI_MESHES, g.group + task); i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
+        var s: *TawamiMesh = _tawami_as_meshes(base + load64(i));
+        var play: *TawamiPlay = _tawami_mesh_play(s);
+        var a: *TawamiFour = _tawami_row(place, s.a);
+        var b: *TawamiFour = _tawami_row(place, s.b);
+        if (_tawami_pass(a, b, _tawami_row(place, s.c), _tawami_row(place, s.d), &o) == 0) { continue; }
+        _tawami_from_to(place, s.a, s.d, p);
+        _tawami_from_to(place, s.b, s.c, q);
+        r.off = o.apart - play.rest;
+        r.soft = s.soft;
+        _tawami_stiff_lean(_tawami_i64s(slots + 80 * (load64(i) / sizeof(TawamiMesh))), &o, &r);
+    }
+    return 0;
+}
+
+# The way from point a to point b in `row`, into the three f64s at `out`.
+fn _tawami_from_to(row: *TawamiBuf, a, b, out: *f64): i64 {
+    var p: *f64 = _tawami_row(row, a);
+    var q: *f64 = _tawami_row(row, b);
+    for (var k = 0; k < 3; k = k + 1) { out[k] = q[k] - p[k]; }
+    return 0;
+}
+
 # How stiff the props are.
 fn _tawami_stiff_props(w: *TawamiWorld, t: *TawamiStill): i64 {
     var list: *TawamiBuf = _tawami_props(t);
@@ -328,6 +498,7 @@ fn _tawami_stiff(w: *TawamiWorld, t: *TawamiStill): i64 {
         _tawami_do(w, &_tawami_stiff_springs, &g, w.strips - seams);
         _tawami_do(w, &_tawami_stiff_bends, &g, w.strips - seams);
         _tawami_do(w, &_tawami_stiff_twists, &g, w.strips - seams);
+        _tawami_do(w, &_tawami_stiff_bent, &g, w.strips - seams);
     }
     return _tawami_stiff_props(w, t);
 }

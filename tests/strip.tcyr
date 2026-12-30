@@ -1,0 +1,229 @@
+# strip.tcyr — strips that are bent or pulled too far, and let go: what stays, against formulas. The first is the one of
+# the plan: steel, bent around an arc, springs back as far as Gardiner's formula says.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+# A sheet that begins at (0, 0, 0), `m` meshes long, along x (down = 0) or down (1), and `n` wide, along z, with square
+# meshes of l.
+fn sheet_of(w: *TawamiWorld, s: *TawamiSheet, m, n, l: f64, down): i64 {
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        c[k] = 0.0;
+        a[k] = 0.0;
+        b[k] = 0.0;
+    }
+    a[0] = l * f64_from(m);
+    if (down == 1) {
+        a[0] = 0.0;
+        a[1] = -l * f64_from(m);
+    }
+    b[2] = l * f64_from(n);
+    return tawami_sheet(w, &c, &a, &b, m, n, s);
+}
+
+# Leads column i of a strip of m by n to where it is when the strip is bent evenly, and its links, of length l, turn by
+# `turn` at each point.
+fn lead_column(w: *TawamiWorld, m, n, l: f64, turn: f64, i) {
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    for (var k = 0; k < i; k = k + 1) {
+        x = x + l * ganita_f64_cos_cr(turn * f64_from(k));
+        y = y + l * ganita_f64_sin_cr(turn * f64_from(k));
+    }
+    for (var j = 0; j <= n; j = j + 1) { tawami_lead(w, j * (m + 1) + i, x, y, l * f64_from(j)); }
+    return 0;
+}
+
+# By how much the links of a strip turn from the first to the last, from where they are.
+fn turned(w: *TawamiWorld, m): f64 {
+    var p: f64[3];
+    var q: f64[3];
+    tawami_where(w, m - 1, &p);
+    tawami_where(w, m, &q);
+    var a: f64 = ganita_f64_atan2_cr(q[1] - p[1], q[0] - p[0]);
+    return a;
+}
+
+# How much moment is in the creases along a strip, in the mean, over that at the first yield.
+fn moment(w: *TawamiWorld): f64 {
+    var sum: f64 = 0.0;
+    var all: f64 = 0.0;
+    var b: *TawamiBuf = _tawami_creases(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var s: *TawamiCrease = _tawami_crease_at(w, i);
+        var p: *TawamiPlay = _tawami_crease_play(s);
+        if (s.c - s.b != 1) { continue; }
+        sum = sum + s.force;
+        all = all + p.limit;
+    }
+    return sum / all;
+}
+
+# Steel A36, 5 mm thick and a metre long, held by its ends as in a vice, bent evenly around an arc, unbent until nothing
+# pulls any more, and let go. What stays is Gardiner's (1957) 1 - 3·z + 4·z³ of the bend, z being R·yields/(E·t).
+fn test_steel() {
+    test_group("a strip of steel springs back");
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        tawami_rate(&w, 60, 200);
+        tawami_drag(&w, 5.0);
+        var s: TawamiSheet;
+        s.density = 7850.0;
+        s.young = 200000000000.0;
+        s.poisson = 0.3;
+        s.thick = 0.005;
+        s.yields = 250000000.0;
+        s.harden = 0.0;
+        var m = 10;
+        var l: f64 = 0.1;
+        var bend: f64 = 0.4;                         # 1/m; it yields first at 0.5
+        if (kind == 1) { bend = 1.0; }
+        if (kind == 2) { bend = 4.0; }
+        sheet_of(&w, &s, m, 1, l, 0);
+        for (var j = 0; j < 2; j = j + 1) {
+            for (var i = 0; i < 2; i = i + 1) {
+                tawami_hold(&w, j * (m + 1) + i);
+                tawami_hold(&w, j * (m + 1) + m - i);
+            }
+        }
+        var frames = 60;
+        for (var i = 1; i <= frames; i = i + 1) {
+            var z: f64 = f64_from(i) / f64_from(frames);
+            z = z * z * (3.0 - 2.0 * z);             # slowly at both ends
+            lead_column(&w, m, 1, l, bend * l * z, m - 1);
+            lead_column(&w, m, 1, l, bend * l * z, m);
+            tawami_frame(&w);
+        }
+        tawami_settle(&w, 0.5);
+        var most: f64 = 0.0;
+        var many: *TawamiBuf = _tawami_creases(&w);
+        for (var i = 0; i < many.len; i = i + 1) {
+            var k: *TawamiCrease = _tawami_crease_at(&w, i);
+            var slope: f64[15];
+            if (k.c - k.b == 1) {
+                most = worse(most, 2.0 * _tawami_crease_lean(_tawami_place(&w), k, &slope) / (l * l) / bend + 1.0);
+            }
+        }
+        var z: f64 = 2.0 * s.yields / (s.young * s.thick) / bend;            # the bend at the first yield, over it
+        var law: f64 = 1.0 / z;
+        if (z < 1.0) { law = 1.5 - 0.5 * z * z; }
+        told("bent, 1/m", bend);
+        told("  off that where it is most so, over it", most);
+        told("  its moment, over that at the first yield", moment(&w));
+        told("    by the formula", law);
+        assert(most < 0.02, "it is bent evenly");
+        assert(f64_abs(moment(&w) - law) < 0.003, "with the moment of the formula");
+        var now: f64 = bend;
+        while (now > 0.0 && moment(&w) > 0.0) {
+            now = now - bend / 120.0;
+            lead_column(&w, m, 1, l, now * l, m - 1);
+            lead_column(&w, m, 1, l, now * l, m);
+            tawami_frame(&w);
+        }
+        for (var j = 0; j < 2; j = j + 1) {
+            tawami_let_go(&w, j * (m + 1) + m - 1);
+            tawami_let_go(&w, j * (m + 1) + m);
+        }
+        tawami_settle(&w, 2.0);
+        z = 0.5 * z;
+        law = 0.0;
+        if (z < 0.5) { law = bend * (1.0 - 3.0 * z + 4.0 * z * z * z); }
+        var left: f64 = turned(&w, m) / (l * f64_from(m - 1));
+        told("  what stays, 1/m", left);
+        told("    by Gardiner's formula", law);
+        assert(f64_abs(left - law) < 0.003 * bend, "it springs back as far as the formula says");
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# A soft strip hangs on long threads, so that it can become narrower, and has a weight at its end, with threads as long.
+# The pull grows to 1.8 times what it yields at, and goes. Under it every link is longer by what the law says, and what
+# was too much for it stays. By that the strip is narrower by a half of what it is longer: its volume is the same.
+fn test_pulled() {
+    test_group("a soft strip that is pulled");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 20);
+    var s: TawamiSheet;
+    s.density = 1000.0;
+    s.young = 1000000.0;
+    s.poisson = 0.3;
+    s.thick = 0.001;
+    s.yields = 1000.0;
+    s.harden = 0.2;
+    var m = 6;
+    var n = 2;
+    var l: f64 = 0.02;
+    var first = sheet_of(&w, &s, m, n, l, 1);
+    var mass: f64 = 0.5;
+    for (var j = 0; j <= n; j = j + 1) {
+        var part: f64 = 0.5;
+        if (j == 1) { part = 1.0; }
+        var hook = tawami_point(&w, 0.0, 5.0, l * f64_from(j), 1.0);
+        tawami_hold(&w, hook);
+        tawami_spring(&w, hook, first + j * (m + 1), 5.0, 0x7FF0000000000000);
+        var load = tawami_point(&w, 0.0, -l * f64_from(m) - 5.0, l * f64_from(j), 0.5 * part * mass);
+        tawami_spring(&w, load, first + j * (m + 1) + m, 5.0, 0x7FF0000000000000);
+    }
+    var wide: f64 = l * f64_from(n);
+    var g: f64 = 1.8 * s.yields * s.thick * wide / mass;
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = 1; i <= 360; i = i + 1) {
+            var z: f64 = f64_from(i) / 360.0;
+            z = z * z * (3.0 - 2.0 * z);             # slowly at both ends, or it swings, and yields to that as well
+            if (turn == 1) { z = 1.0 - z; }
+            tawami_gravity(&w, 0.0, -g * z, 0.0);
+            tawami_settle(&w, 1.0 / 60.0);
+        }
+        tawami_settle(&w, 4.0);
+        # From the second row to the last but one: at the ends the threads pull at single points.
+        var p: f64[3];
+        var q: f64[3];
+        var longer: f64 = 0.0;
+        for (var j = 0; j <= n; j = j + 1) {
+            tawami_where(&w, first + j * (m + 1) + 2, &p);
+            tawami_where(&w, first + j * (m + 1) + m - 2, &q);
+            var part: f64 = 0.25;
+            if (j == 1) { part = 0.5; }
+            longer = longer + part * (p[1] - q[1]);
+        }
+        longer = longer / (l * f64_from(m - 4)) - 1.0;
+        tawami_where(&w, first + m / 2, &p);
+        tawami_where(&w, first + n * (m + 1) + m / 2, &q);
+        var narrow: f64 = 1.0 - (q[2] - p[2]) / wide;
+        # Half of the strip's own weight hangs below its middle as well.
+        var stress: f64 = (mass + 0.5 * s.density * s.thick * wide * l * f64_from(m)) * g / (s.thick * wide);
+        var law: f64 = (stress - s.yields) / s.young * (1.0 / s.harden - 1.0);
+        if (turn == 0) { law = law + stress / s.young; }
+        told("it is longer by", longer);
+        told("  by the law", law);
+        assert(f64_abs(longer - law) < 0.003 * law, "as the law says");
+        if (turn == 1) {
+            told("  narrower by, over that", narrow / longer);
+            assert(f64_abs(narrow / longer - 0.5) < 0.005, "and its volume stays");
+        }
+    }
+    told("force that is left, N", tawami_unrest(&w));
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    test_steel();
+    test_pulled();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

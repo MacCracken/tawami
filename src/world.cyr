@@ -85,7 +85,11 @@ struct TawamiWorld {
     wide;                                            # how many points there were when `touches` was made
     # src/plan.cyr. plan: which rules are worked through together, in how many strips, and how many points and rules
     # there were when it was made.
-    plan: TawamiBuf; strips; plan_points; plan_springs; plan_bends; plan_twists; plan_cubes;
+    plan: TawamiBuf; strips; plan_points; plan_springs; plan_bends; plan_twists; plan_cubes; plan_creases;
+    plan_meshes;
+    # src/bent.cyr: what can stay bent, and what the meshes of each sheet have in common.
+    creases: TawamiBuf; meshes: TawamiBuf; plates: TawamiBuf;
+    leads: TawamiBuf;                                # who is led in the next frame, and where to (tawami_lead)
     fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
     crew; notes;                                     # src/crew.cyr: the threads, and what each task has to say
@@ -134,6 +138,14 @@ fn _tawami_springs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof
 fn _tawami_bends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, bends); }
 #inline
 fn _tawami_twists(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, twists); }
+#inline
+fn _tawami_creases(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, creases); }
+#inline
+fn _tawami_meshes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, meshes); }
+#inline
+fn _tawami_plates(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, plates); }
+#inline
+fn _tawami_leads(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, leads); }
 #inline
 fn _tawami_cloths(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, cloths); }
 #inline
@@ -268,6 +280,10 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_springs(w));
     _tawami_buf_drop(_tawami_bends(w));
     _tawami_buf_drop(_tawami_twists(w));
+    _tawami_buf_drop(_tawami_creases(w));
+    _tawami_buf_drop(_tawami_meshes(w));
+    _tawami_buf_drop(_tawami_plates(w));
+    _tawami_buf_drop(_tawami_leads(w));
     _tawami_buf_drop(_tawami_cloths(w));
     _tawami_buf_drop(_tawami_solids(w));
     _tawami_buf_drop(_tawami_cubes(w));
@@ -451,7 +467,7 @@ fn tawami_let_go(w: *TawamiWorld, id): i64 {
 }
 
 # Moves point `id` to (x, y, z), held or not. Its speed stays. It is there at once, and nobody looks what is in between:
-# to pull something along, move it a little for each frame. An error code.
+# to pull something along, tawami_lead is better. An error code.
 fn tawami_move(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     if (_tawami_has(w, id) == 0) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
@@ -460,6 +476,30 @@ fn tawami_move(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     p.y = y;
     p.z = z;
     w.horizon = 0.0;
+    return TAWAMI_ERR_NONE;
+}
+
+# Where a point is led.
+struct TawamiLead { id; x: f64; y: f64; z: f64; }
+
+#inline
+fn _tawami_as_leads(p): *TawamiLead { return p; }
+
+# Holds point `id` and leads it to (x, y, z), evenly and in a straight line within the next frame, be that one of
+# tawami_frame or of tawami_settle. So nothing is jerked, as it is by tawami_move, which goes all the way within one
+# small step: what can stay bent, does then. By the end of the frame it is there, and stays. When it is let go at once
+# it goes on with the speed that it had. An error code.
+fn tawami_lead(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
+    if (_tawami_has(w, id) == 0) { return w.error; }
+    if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    if (p.w > 0.0) { tawami_hold(w, id); }
+    var l: *TawamiLead = _tawami_as_leads(_tawami_buf_add(_tawami_leads(w), 1, sizeof(TawamiLead)));
+    if (l == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    l.id = id;
+    l.x = x;
+    l.y = y;
+    l.z = z;
     return TAWAMI_ERR_NONE;
 }
 

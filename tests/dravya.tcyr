@@ -30,6 +30,28 @@ fn test_numbers() {
     return 0;
 }
 
+# Sheets have the strengths as well. What breaks before it flows never stays bent.
+fn test_sheets() {
+    test_group("sheets of them");
+    assert_eq(offsetof(DravyaMaterial, yield_strength), 8 * _TAWAMI_DRAVYA_YIELDS, "the yield strength");
+    assert_eq(offsetof(DravyaMaterial, ultimate_tensile_strength), 8 * _TAWAMI_DRAVYA_BREAKS, "the other strength");
+    var m: DravyaMaterial;
+    var s: TawamiSheet;
+    dravya_material_steel(&m);
+    assert_eq(tawami_sheet_from_dravya(&s, &m, 0.002), TAWAMI_ERR_NONE, "steel");
+    assert(s.density == 7850.0 && s.young == 200000000000.0 && s.poisson == 0.3, "with its numbers");
+    assert(s.thick == 0.002 && s.yields == 250000000.0 && s.harden == 0.0, "and its strength");
+    dravya_material_glass(&m);
+    assert_eq(tawami_sheet_from_dravya(&s, &m, 0.004), TAWAMI_ERR_NONE, "glass");
+    assert(f64_is_finite(s.yields) == 0 && s.thick == 0.004, "always springs back");
+    dravya_material_rubber(&m);
+    assert_eq(tawami_sheet_from_dravya(&s, &m, 0.004), TAWAMI_ERR_NONE, "and so does rubber");
+    assert(f64_is_finite(s.yields) == 0 && s.density == 1091.0, "with its density");
+    assert_eq(tawami_sheet_from_dravya(&s, &m, 0.0), TAWAMI_ERR_STUFF, "nothing is made of no thickness");
+    assert(s.thick == 0.004, "and that changes nothing");
+    return 0;
+}
+
 # A cube of dravya's rubber is pulled to 0.6 to 3 times its length, free at its sides. dravya has the stress for rubber
 # that keeps its volume exactly, 2·C₁·(λ² - 1/λ); this rubber loses or wins a little.
 fn test_law() {
@@ -93,6 +115,7 @@ fn energy_of(w: *TawamiWorld, long: f64, wide: f64): f64 {
 fn main() {
     alloc_init();
     test_numbers();
+    test_sheets();
     test_law();
     return verdict();
 }

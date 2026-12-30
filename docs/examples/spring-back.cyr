@@ -1,0 +1,112 @@
+# spring-back.cyr — four strips of metal, each 5 mm thick and a metre long, are bent around the same round of one metre
+# and let go. How much of that stays, beside the formula of the textbooks.
+#
+#     cyrius deps --features stuff
+#     cyrius build --features stuff docs/examples/spring-back.cyr build/spring-back && build/spring-back
+#
+# In a project of your own, dravya 2.2.0 is in `cyrius.cyml`, and `include "lib/tawami-model.cyr"` takes the place of
+# the line below. More in docs/guides/sheets.md.
+
+include "dist/tawami-model.cyr"
+
+# Ten links of ten centimetres, one mesh wide.
+const LINKS = 10;
+
+# Leads the last two rows to where they are when every link turns by `turn` against the one before.
+fn lead_end(w: *TawamiWorld, turn: f64) {
+    var x: f64 = 0.0;
+    var y: f64 = 0.0;
+    for (var i = 0; i <= LINKS; i = i + 1) {
+        if (i >= LINKS - 1) {
+            tawami_lead(w, i, x, y, 0.0);
+            tawami_lead(w, LINKS + 1 + i, x, y, 0.1);
+        }
+        x = x + 0.1 * ganita_f64_cos_cr(turn * f64_from(i));
+        y = y + 0.1 * ganita_f64_sin_cr(turn * f64_from(i));
+    }
+    return 0;
+}
+
+# How far the last link has turned against the first, for each metre between them.
+fn bend_of(w: *TawamiWorld): f64 {
+    var p: f64[3];
+    var q: f64[3];
+    tawami_where(w, LINKS - 1, &p);
+    tawami_where(w, LINKS, &q);
+    var turn: f64 = ganita_f64_atan2_cr(q[1] - p[1], q[0] - p[0]);
+    return turn / (0.1 * f64_from(LINKS - 1));
+}
+
+# Bends a strip of `metal` to one metre around, and lets it go.
+fn strip(metal: *DravyaMaterial, name: cstring) {
+    var s: TawamiSheet;
+    if (tawami_sheet_from_dravya(&s, metal, 0.005) != TAWAMI_ERR_NONE) { return 1; }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_drag(&w, 5.0);
+    var at: f64[3];
+    var along: f64[3];
+    var down: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        at[k] = 0.0;
+        along[k] = 0.0;
+        down[k] = 0.0;
+    }
+    along[0] = 1.0;
+    down[2] = 0.1;
+    tawami_sheet(&w, &at, &along, &down, LINKS, 1, &s);
+    tawami_rate(&w, 60, tawami_steps_wanted(&w, 0.01));                      # metal is stiff: some 200
+    for (var i = 0; i < 2; i = i + 1) {
+        tawami_hold(&w, i);
+        tawami_hold(&w, LINKS + 1 + i);
+    }
+    # A second to bend it, slowly at both ends, and one to take its end back. It is let go when nothing pulls any more:
+    # else it would swing, and bend itself back.
+    for (var i = 1; i <= 60; i = i + 1) {
+        var z: f64 = f64_from(i) / 60.0;
+        lead_end(&w, 0.1 * z * z * (3.0 - 2.0 * z));
+        tawami_frame(&w);
+    }
+    var first: f64 = 2.0 * s.yields / (s.young * s.thick);                   # the bend at which its outside yields
+    var stays: f64 = 0.0;
+    var z: f64 = 0.5 * first;
+    if (first < 1.0) { stays = 1.0 - 3.0 * z + 4.0 * z * z * z; }
+    for (var i = 1; i <= 120; i = i + 1) {
+        lead_end(&w, 0.1 * (1.0 - (1.0 - stays) * f64_from(i) / 120.0));
+        tawami_frame(&w);
+    }
+    for (var i = LINKS - 1; i <= LINKS; i = i + 1) {
+        tawami_let_go(&w, i);
+        tawami_let_go(&w, LINKS + 1 + i);
+    }
+    tawami_settle(&w, 2.0);
+    print(name, strlen(name));
+    var is: f64 = 100.0 * bend_of(&w);
+    if (f64_abs(is) < 0.05) { is = 0.0; }            # and not -0.0
+    fmt_float(is, 1);
+    print(" % stays, by the formula ", 25);
+    fmt_float(100.0 * stays, 1);
+    println(" %");
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { println(tawami_error_text(tawami_error(&w))); }
+    tawami_drop(&w);
+    return 0;
+}
+
+# Steel for buildings, brass, soft copper and hard aluminium.
+fn main(): i64 {
+    alloc_init();
+    var metal: DravyaMaterial;
+    dravya_material_steel(&metal);
+    strip(&metal, "steel:     ");
+    dravya_material_brass(&metal);
+    strip(&metal, "brass:     ");
+    dravya_material_copper(&metal);
+    strip(&metal, "copper:    ");
+    dravya_material_aluminum(&metal);
+    strip(&metal, "aluminium: ");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

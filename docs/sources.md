@@ -44,6 +44,10 @@ The methods that tawami's code will follow. A function names its source in its c
 | Sums of polynomials over a triangle | Dunavant, *High Degree Efficient Symmetrical Gaussian Quadrature Rules for the Triangle*, International Journal for Numerical Methods in Engineering 21, 1985, the rule with six places; checked with 50 digits | 4.1 |
 | A ball between two plates | Hertz, *Über die Berührung fester elastischer Körper*, Journal für die reine und angewandte Mathematik 92, 1881. How the force on the other plate moves the place: Boussinesq's answer for a force on an elastic half-space, on the line of the force. Both as in Timoshenko and Goodier, *Theory of Elasticity*; put together here (`tests/soft-touch.tcyr`) | 4.3 |
 | Which way leads out of a solid, and more than one way that separates | ours ([ADR 0030](adr/0030-a-solid-touches-with-its-surface.md)) | 4.3 |
+| What stays of a bend | Gardiner, *The Springback of Metals*, Transactions of the ASME 79, 1957, pages 1 to 9; the moment behind it follows from fibres that are elastic up to a limit, and is worked out again in `tests/bent.tcyr` | 5.1 |
+| Bending to and fro | the rules that go by the names of Masing and Madelung, for a curve that is followed at twice its size after a turn. Their papers weren't looked up; the law is checked against a section of fibres, which knows none of these rules | 5.1 |
+| How a mesh of a sheet flows | the rule of von Mises for a plane; Simo and Taylor, *A return mapping algorithm for plane stress elastoplasticity*, International Journal for Numerical Methods in Engineering 22, 1986, pages 649 to 670. That its stiffness is taken with the masses is ours ([ADR 0031](adr/0031-a-sheet-remembers-its-bends.md)) | 5.1 |
+| The measure for a crease | ours: 4·tan(q/4) and sin(q/2), so that the first mistake of each goes against that of the other | 5.1 |
 | How a bar bends and twists, and a block hangs | Saint-Venant; Timoshenko and Goodier, *Theory of Elasticity*, section 102 | 4.1 |
 
 The [plan](development/plan.md#10-methods) has links, and the sources of the later milestones.

@@ -42,6 +42,25 @@ fn tawami_steps_wanted(w: *TawamiWorld, part: f64): i64 {
         var quick: f64 = 0.25 * (a.w + b.w + c.w + d.w) / (8.0 * s.soft);
         if (quick > most) { most = quick; }
     }
+    var many: *TawamiBuf = _tawami_creases(w);
+    for (var i = 0; i < many.len; i = i + 1) {
+        var s: *TawamiCrease = _tawami_crease_at(w, i);
+        var a: *TawamiFour = _tawami_row(row, s.a);
+        var b: *TawamiFour = _tawami_row(row, s.b);
+        var c: *TawamiFour = _tawami_row(row, s.c);
+        var quick: f64 = (0.25 * a.w + b.w + 0.25 * c.w) / (6.0 * s.soft);
+        if (quick > most) { most = quick; }
+    }
+    many = _tawami_meshes(w);
+    for (var i = 0; i < many.len; i = i + 1) {
+        var s: *TawamiMesh = _tawami_mesh_at(w, i);
+        var a: *TawamiFour = _tawami_row(row, s.a);
+        var b: *TawamiFour = _tawami_row(row, s.b);
+        var c: *TawamiFour = _tawami_row(row, s.c);
+        var d: *TawamiFour = _tawami_row(row, s.d);
+        var quick: f64 = 0.25 * (a.w + b.w + c.w + d.w) / (8.0 * s.soft);
+        if (quick > most) { most = quick; }
+    }
     # h² · most = part, and h is one over frames times steps.
     var want: f64 = f64_sqrt(most / part) / f64_from(w.frames);
     var long: f64 = f64_sqrt(tawami_too_long(w) / part) * f64_from(w.steps);

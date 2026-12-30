@@ -13,19 +13,23 @@
 # What is small is one strip, and then the rules are worked through as they were made. The plan depends on who is joined
 # to whom and on nothing else, least of all on how many threads there are.
 
-# The four sorts of rules, and how many they are. In each of them the points come first, two, three, four and eight of
-# them.
+# The six sorts of rules, and how many they are. In each of them the points come first: two, three, four, eight, five
+# and four of them. The last two are those of a sheet (src/bent.cyr).
 const _TAWAMI_SPRINGS = 0;
 const _TAWAMI_BENDS = 1;
 const _TAWAMI_TWISTS = 2;
 const _TAWAMI_CUBES = 3;
-const _TAWAMI_SORTS = 4;
+const _TAWAMI_CREASES = 4;
+const _TAWAMI_MESHES = 5;
+const _TAWAMI_SORTS = 6;
 
 # How much work a rule of each sort is, roughly, and how much a strip has at least: that of 125 points of a cloth.
 const _TAWAMI_SPRING_WORK = 2;
 const _TAWAMI_BEND_WORK = 4;
 const _TAWAMI_TWIST_WORK = 5;
 const _TAWAMI_CUBE_WORK = 40;
+const _TAWAMI_CREASE_WORK = 12;
+const _TAWAMI_MESH_WORK = 16;
 const _TAWAMI_STRIP_WORK = 2200;
 
 # The most strips. More than this many threads don't make it faster, and every seam is a place where a pull has to wait
@@ -71,6 +75,18 @@ fn _tawami_sort_of(w: *TawamiWorld, kind, s: *TawamiSort): i64 {
         s.size = sizeof(TawamiCube);
         s.points = 8;
         s.work = _TAWAMI_CUBE_WORK;
+    }
+    if (kind == _TAWAMI_CREASES) {
+        b = _tawami_creases(w);
+        s.size = sizeof(TawamiCrease);
+        s.points = 5;
+        s.work = _TAWAMI_CREASE_WORK;
+    }
+    if (kind == _TAWAMI_MESHES) {
+        b = _tawami_meshes(w);
+        s.size = sizeof(TawamiMesh);
+        s.points = 4;
+        s.work = _TAWAMI_MESH_WORK;
     }
     s.at = b.ptr;
     s.count = b.len;
@@ -236,6 +252,9 @@ fn _tawami_by_levels(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
     var n = r.n;
     var solid: *TawamiBuf = _tawami_cubes(w);
     var joined = 2 * tawami_springs(w) + 6 * tawami_bends(w) + 12 * tawami_twists(w) + 56 * solid.len;
+    var creases: *TawamiBuf = _tawami_creases(w);
+    var meshes: *TawamiBuf = _tawami_meshes(w);
+    joined = joined + 20 * creases.len + 12 * meshes.len;
     var work = fl_alloc(8 * (5 * n + 1 + joined));
     if (work == 0) { return 0; }
     var start: *i64 = _tawami_i64s(work);
@@ -451,8 +470,11 @@ fn _tawami_list(w: *TawamiWorld, r: *TawamiRowPlan): i64 {
 fn _tawami_lay_out(w: *TawamiWorld): i64 {
     var n = tawami_points(w);
     var solid: *TawamiBuf = _tawami_cubes(w);
+    var creases: *TawamiBuf = _tawami_creases(w);
+    var meshes: *TawamiBuf = _tawami_meshes(w);
     if (w.strips > 0 && w.plan_points == n && w.plan_springs == tawami_springs(w) && w.plan_cubes == solid.len
-      && w.plan_bends == tawami_bends(w) && w.plan_twists == tawami_twists(w)) {
+      && w.plan_bends == tawami_bends(w) && w.plan_twists == tawami_twists(w) && w.plan_creases == creases.len
+      && w.plan_meshes == meshes.len) {
         return 1;
     }
     w.strips = 0;
@@ -492,6 +514,8 @@ fn _tawami_lay_out(w: *TawamiWorld): i64 {
     w.plan_bends = tawami_bends(w);
     w.plan_twists = tawami_twists(w);
     w.plan_cubes = solid.len;
+    w.plan_creases = creases.len;
+    w.plan_meshes = meshes.len;
     return 1;
 }
 

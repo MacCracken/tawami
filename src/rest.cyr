@@ -65,6 +65,7 @@ fn _tawami_remember_some(w: *TawamiWorld, about, k): i64 {
       _tawami_bend_at(w, 0), fast);
     _tawami_by_fours(w, _TAWAMI_TWISTS, about + k, &_tawami_twist_remember_ones, &_tawami_twist_remember_fours,
       _tawami_twist_at(w, 0), fast);
+    _tawami_bent_remember(w, about + k);
     return _tawami_cubes_in(w, about + k, 1);
 }
 
@@ -129,6 +130,7 @@ fn _tawami_add_within(w: *TawamiWorld): i64 {
         }
     }
     _tawami_bend_forces(w, rows);
+    _tawami_bent_forces(w, rows);
     _tawami_cube_forces(w, rows);
     return 0;
 }
@@ -184,6 +186,6 @@ fn tawami_energy(w: *TawamiWorld): f64 {
             e = e + 0.5 * d * d / s.soft;
         }
     }
-    e = e + _tawami_bend_energy(w) + _tawami_cube_energy(w);
+    e = e + _tawami_bend_energy(w) + _tawami_bent_energy(w) + _tawami_cube_energy(w);
     return e;
 }

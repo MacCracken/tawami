@@ -226,7 +226,9 @@ fn _tawami_nap_lift(w: *TawamiWorld, up): i64 {
 fn _tawami_nap_rules(w: *TawamiWorld): i64 {
     var c: *TawamiBuf = _tawami_cubes(w);
     var o: *TawamiBuf = _tawami_riders(w);
-    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + c.len + tawami_patches(w) + o.len;
+    var k: *TawamiBuf = _tawami_creases(w);
+    var m: *TawamiBuf = _tawami_meshes(w);
+    return tawami_springs(w) + tawami_bends(w) + tawami_twists(w) + c.len + k.len + m.len + tawami_patches(w) + o.len;
 }
 fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
     if (r < tawami_springs(w)) {
@@ -259,6 +261,18 @@ fn _tawami_nap_joined(w: *TawamiWorld, r, ids: *i64): i64 {
         return 8;
     }
     r = r - cubes.len;
+    var creases: *TawamiBuf = _tawami_creases(w);
+    if (r < creases.len) {
+        memcpy(ids, creases.ptr + r * sizeof(TawamiCrease), 40);
+        return 5;
+    }
+    r = r - creases.len;
+    var meshes: *TawamiBuf = _tawami_meshes(w);
+    if (r < meshes.len) {
+        memcpy(ids, meshes.ptr + r * sizeof(TawamiMesh), 32);
+        return 4;
+    }
+    r = r - meshes.len;
     var buf: *TawamiBuf = _tawami_patches(w);
     if (r >= buf.len) {
         var o: *TawamiRider = _tawami_rider_at(w, r - buf.len);
@@ -337,10 +351,18 @@ fn _tawami_nap_ready(w: *TawamiWorld): i64 {
     return 1;
 }
 
-# At the beginning of a frame: points that are held and have been moved wake whoever hangs on them. How many of them
-# there are.
+# At the beginning of a frame: points that are held and have been moved, or are led, wake whoever hangs on them. How
+# many of them there are.
 fn _tawami_nap_look(w: *TawamiWorld): i64 {
     var moved = 0;
+    var leads: *TawamiBuf = _tawami_leads(w);
+    var l: *TawamiLead = _tawami_as_leads(leads.ptr);
+    for (var i = leads.len; i > 0; i = i - 1) {      # who is led counts as moved, as soon as it is to go anywhere
+        var at: *TawamiFour = _tawami_row(_tawami_place(w), l.id);
+        var was: *TawamiFour = _tawami_row(_tawami_naps(w), l.id);
+        if (at.x != l.x || at.y != l.y || at.z != l.z) { was.x = at.x + 1.0; }
+        l = l + 1;
+    }
     var p: *TawamiFour = _tawami_row(_tawami_place(w), 0);
     var n: *TawamiFour = _tawami_row(_tawami_naps(w), 0);
     for (var left = w.nap_points; left > 0; left = left - 1) {
@@ -537,23 +559,19 @@ fn _tawami_nap_off(w: *TawamiWorld): i64 {
 fn _tawami_group_up(w: *TawamiWorld, g): i64 {
     var before = 0;
     for (var kind = 0; kind < _TAWAMI_SORTS; kind = kind + 1) {
-        var size = sizeof(TawamiSpring);
-        if (kind == _TAWAMI_BENDS) { size = sizeof(TawamiBend); }
-        if (kind == _TAWAMI_TWISTS) { size = sizeof(TawamiTwist); }
-        if (kind == _TAWAMI_CUBES) { size = sizeof(TawamiCube); }
+        var s: TawamiSort;
+        _tawami_sort_of(w, kind, &s);
         var end = _tawami_group(w, kind, g + 1);
         for (var at = _tawami_group(w, kind, g); at < end; at = at + 8) {
             var ids: i64[9];
-            var many = _tawami_nap_joined(w, before + load64(at) / size, &ids);
+            var many = _tawami_nap_joined(w, before + load64(at) / s.size, &ids);
             var up = 1;
             for (var k = 0; k < many; k = k + 1) {
                 if (_tawami_naps_at(w, ids[k]) == 1) { up = 0; }
             }
             if (up == 1) { return 1; }
         }
-        if (kind == _TAWAMI_SPRINGS) { before = tawami_springs(w); }
-        if (kind == _TAWAMI_BENDS) { before = before + tawami_bends(w); }
-        if (kind == _TAWAMI_TWISTS) { before = before + tawami_twists(w); }
+        before = before + s.count;
     }
     return 0;
 }

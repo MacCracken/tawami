@@ -317,6 +317,44 @@ fn _tawami_calm_some(w: *TawamiWorld, about, k): i64 {
     return 0;
 }
 
+# Gives whoever is led the speed that this takes, within `count` small steps: who looks ahead has to know.
+fn _tawami_lead_speed(w: *TawamiWorld, count): i64 {
+    var b: *TawamiBuf = _tawami_leads(w);
+    var l: *TawamiLead = _tawami_as_leads(b.ptr);
+    var back: f64 = 1.0 / (f64_from(count) * w.small);
+    for (var i = b.len; i > 0; i = i - 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), l.id);
+        var v: *TawamiFour = _tawami_row(_tawami_speed(w), l.id);
+        v.x = (l.x - p.x) * back;
+        v.y = (l.y - p.y) * back;
+        v.z = (l.z - p.z) * back;
+        l = l + 1;
+    }
+    return 0;
+}
+
+# Leads on whoever is led (tawami_lead), with `left` small steps to go in this frame, the coming one included.
+fn _tawami_lead_on(w: *TawamiWorld, left): i64 {
+    var b: *TawamiBuf = _tawami_leads(w);
+    var l: *TawamiLead = _tawami_as_leads(b.ptr);
+    var part: f64 = 1.0 / f64_from(left);
+    for (var i = b.len; i > 0; i = i - 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), l.id);
+        if (left > 1) {
+            p.x = p.x + part * (l.x - p.x);
+            p.y = p.y + part * (l.y - p.y);
+            p.z = p.z + part * (l.z - p.z);
+        } else {
+            p.x = l.x;
+            p.y = l.y;
+            p.z = l.z;
+        }
+        l = l + 1;
+    }
+    if (left == 1) { b.len = 0; }
+    return 0;
+}
+
 # 1 when every point still is somewhere.
 #must_use
 fn _tawami_all_there(w: *TawamiWorld): i64 {
@@ -372,6 +410,8 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     _tawami_riders_ready(w);
     var riders: *TawamiBuf = _tawami_riders(w);
     var solids: *TawamiBuf = _tawami_solids(w);
+    var leads: *TawamiBuf = _tawami_leads(w);
+    if (leads.len > 0) { _tawami_lead_speed(w, count); }
     var rides = riders.len > 0;
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
@@ -413,6 +453,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         }
         if (w.each == 1 && _tawami_close_remember(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         _tawami_for_two(w, &_tawami_fall, &_tawami_fall_unmark, _TAWAMI_AHEAD_UNMARKED, touch | w.each);
+        if (leads.len > 0) { _tawami_lead_on(w, count - i); }
         # Threads and faces meet the bodies both before and after the rules (note 009).
         var pressing = 0;
         if (touch == 1) { pressing = _tawami_skin(w, 0); }

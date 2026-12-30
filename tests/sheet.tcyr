@@ -1,0 +1,396 @@
+# sheet.tcyr — sheets as a whole (src/sheet.cyr): what one can be made of, how it sinks, folds and twists, its exact
+# rest, who leads it, and that threads change nothing. The laws are in tests/bent.tcyr, and strips against formulas in
+# tests/strip.tcyr.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+
+# Plastic, 1 mm thick and rather soft.
+fn plastic(s: *TawamiSheet) {
+    s.density = 1000.0;
+    s.young = 100000000.0;
+    s.poisson = 0.3;
+    s.thick = 0.001;
+    s.yields = 1000000.0;
+    s.harden = 0.0;
+    return 0;
+}
+
+# A sheet of m × n square meshes of l, lying flat, whose first corner is at (0, y, 0): its first point.
+fn flat(w: *TawamiWorld, s: *TawamiSheet, m, n, l: f64, y: f64): i64 {
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        c[k] = 0.0;
+        a[k] = 0.0;
+        b[k] = 0.0;
+    }
+    c[1] = y;
+    a[0] = l * f64_from(m);
+    b[2] = l * f64_from(n);
+    return tawami_sheet(w, &c, &a, &b, m, n, s);
+}
+
+# What no sheet can be made of.
+fn test_refused() {
+    test_group("what no sheet is made of");
+    for (var kind = 0; kind < 9; kind = kind + 1) {
+        var w: TawamiWorld;
+        var s: TawamiSheet;
+        tawami_init(&w);
+        plastic(&s);
+        if (kind == 0) { s.density = 0.0; }
+        if (kind == 1) { s.young = -1.0; }
+        if (kind == 2) { s.poisson = 0.6; }
+        if (kind == 3) { s.thick = 0x7FF8000000000000; }
+        if (kind == 4) { s.yields = 0.0; }
+        if (kind == 5) { s.yields = 0x7FF8000000000000; }
+        if (kind == 6) { s.harden = 1.0; }
+        if (kind == 7) { s.harden = -0.1; }
+        var first = flat(&w, &s, 3, 3, 0.01, 0.0);
+        if (kind < 8) {
+            assert_eq(first, -1, "refused");
+            assert_eq(tawami_error(&w), TAWAMI_ERR_FABRIC, "as a fabric is");
+            assert_eq(tawami_points(&w), 0, "and nothing is left of it");
+        } else {
+            assert_eq(first, 0, "this one is good");
+            assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+        }
+        tawami_drop(&w);
+    }
+    var s: TawamiSheet;
+    var f: TawamiFabric;
+    plastic(&s);
+    s.yields = 0x7FF0000000000000;
+    assert_eq(tawami_sheet_fabric(&f, &s), 1, "it may never yield");
+    assert(f64_abs(f.mass - 1.0) < 0.000000000001 && f64_abs(f.along - 100000.0) < 0.000001, "1 kg and 100 kN");
+    assert(f64_abs(f.bend_along - 0.1 / 12.0) < 0.000000000001, "E·t³/12");
+    return 0;
+}
+
+# Holds the first two columns of a sheet of m × n meshes.
+fn clamp(w: *TawamiWorld, first, m, n) {
+    for (var j = 0; j <= n; j = j + 1) {
+        tawami_hold(w, first + j * (m + 1));
+        tawami_hold(w, first + j * (m + 1) + 1);
+    }
+    return 0;
+}
+
+# A sheet that sticks out sinks as a beam does, by q·L⁴/(8·E·I), with a mistake that goes with the square of its links.
+# It is brought to its exact rest.
+fn test_beam() {
+    test_group("a sheet that sticks out");
+    var before: f64 = 0.0;
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        var m = 9 + 8 * turn;                        # 8 or 16 links beyond the clamp
+        var w: TawamiWorld;
+        var s: TawamiSheet;
+        tawami_init(&w);
+        plastic(&s);
+        s.young = 1000000000.0;
+        var l: f64 = 0.08 / f64_from(m - 1);
+        var first = flat(&w, &s, m, 2, l, 0.0);
+        clamp(&w, first, m, 2);
+        tawami_gravity(&w, 0.0, -0.1, 0.0);
+        tawami_settle(&w, 0.5);
+        var left: f64 = tawami_rest(&w);
+        var p: f64[3];
+        tawami_where(&w, first + 2 * m + 1, &p);     # the middle of its end
+        # Two rows hold as a clamp does that ends in the middle between them.
+        var long: f64 = 0.08 + 0.5 * l;
+        var law: f64 = s.density * s.thick * 0.1 * (long * long) * (long * long)
+        / (8.0 * s.young * s.thick * s.thick * s.thick / 12.0);
+        var off: f64 = -p[1] / law - 1.0;
+        told("it sinks by, m", -p[1]);
+        told("  off the beam's, over it", off);
+        told("  force that is left, N", left);
+        assert(left < 0.0000000001, "at rest");
+        if (turn == 1) { assert(f64_abs(off) < 0.3 * f64_abs(before) && f64_abs(off) < 0.01, "and nearer with more"); }
+        before = off;
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# The angle of the fold at column i of a sheet, m meshes wide, in its first row.
+fn fold(w: *TawamiWorld, i): f64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    tawami_where(w, i - 1, &a);
+    tawami_where(w, i, &b);
+    tawami_where(w, i + 1, &c);
+    var x: f64 = b[0] - a[0];
+    var y: f64 = b[1] - a[1];
+    var u: f64 = c[0] - b[0];
+    var v: f64 = c[1] - b[1];
+    var q: f64 = ganita_f64_atan2_cr(x * v - y * u, x * u + y * v);
+    return q;
+}
+
+# A sheet is folded over and pressed shut, and let go. It opens again by what is springy in the crease, and no further:
+# the angle is the one at which its crease has no force. Then it is brought to its exact rest, which bends nothing.
+fn test_fold() {
+    test_group("a fold");
+    var w: TawamiWorld;
+    var s: TawamiSheet;
+    tawami_init(&w);
+    plastic(&s);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 40);
+    tawami_drag(&w, 5.0);
+    var l: f64 = 0.01;
+    var m = 4;
+    flat(&w, &s, m, 2, l, 0.0);
+    for (var j = 0; j <= 2; j = j + 1) { for (var i = 0; i <= m; i = i + 1) { tawami_hold(&w, j * (m + 1) + i); } }
+    # The right half turns about its middle by 170 degrees.
+    for (var k = 1; k <= 60; k = k + 1) {
+        var q: f64 = 2.96705972839036 * f64_from(k) / 60.0;
+        for (var j = 0; j <= 2; j = j + 1) {
+            for (var i = 3; i <= m; i = i + 1) {
+                var r: f64 = l * f64_from(i - 2);
+                tawami_lead(&w, j * (m + 1) + i, 2.0 * l + r * ganita_f64_cos_cr(q), r * ganita_f64_sin_cr(q),
+                  l * f64_from(j));
+            }
+        }
+        tawami_frame(&w);
+    }
+    var shut: f64 = fold(&w, 2);
+    # One end stays held, and the other goes back until nothing pulls, slowly.
+    var c: *TawamiCrease = _tawami_crease_at(&w, 1);                         # that of the first row in the middle
+    assert_eq(c.b, 2, "the crease in the middle");
+    var p: *TawamiPlay = _tawami_crease_play(c);
+    var stays: f64 = p.rest;
+    var slope: f64[15];
+    for (var j = 0; j <= 2; j = j + 1) { for (var i = 3; i <= m; i = i + 1) { tawami_let_go(&w, j * (m + 1) + i); } }
+    tawami_settle(&w, 3.0);
+    var left: f64 = tawami_rest(&w);
+    var open: f64 = fold(&w, 2);
+    told("shut, rad", shut);
+    told("  open again, rad", open);
+    told("  force that is left, N", left);
+    told("  the crease rested at, m", stays);
+    told("  and now, let go at once, at", p.rest);
+    told("    and is at", _tawami_crease_lean(_tawami_place(&w), c, &slope));
+    assert(left < 0.0000000001, "at rest");
+    assert(open < shut - 0.05 && open > 2.5, "it opens a little");
+    assert(p.rest * stays > 0.0 && f64_abs(p.rest - stays) < 0.05 * f64_abs(stays), "and stays folded");
+    # The three creases of the fold rest at slightly different angles, and hold each other.
+    var is: f64 = _tawami_crease_lean(_tawami_place(&w), c, &slope);
+    assert(f64_abs(p.rest - is) < 0.001 * f64_abs(p.rest), "it is where it rests");
+
+    for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+    var again: f64 = fold(&w, 2);
+    assert(f64_abs(again - open) < 0.000000001, "and there it stays");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# A small square is twisted: two corners go up, and two go down. All its meshes are twisted alike. What stays is
+# Gardiner's part again, as shear in a section goes like pull; it only begins at 1/√3 of that.
+fn test_twist() {
+    test_group("a square that is twisted");
+    var w: TawamiWorld;
+    var s: TawamiSheet;
+    tawami_init(&w);
+    plastic(&s);
+    s.yields = 100000.0;                             # so little that its middle isn't stretched by the twist
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 200);
+    tawami_drag(&w, 5.0);
+    var n = 2;                                       # small for its thickness, for the same reason
+    var l: f64 = 0.004;
+    flat(&w, &s, n, n, l, 0.0);
+    var row = n + 1;
+    # y = k·x·z about the middle, and k = 3 times what a mesh yields at first.
+    var first: f64 = 2.0 * s.yields / (f64_sqrt(3.0) * s.young * s.thick);
+    var bend: f64 = 3.0 * first;
+    var k: f64 = 0.0;
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = 1; i <= 90; i = i + 1) {
+            k = bend * f64_from(i) / 90.0;
+            if (turn == 1) { k = bend * (1.0 - f64_from(i) / 90.0); }
+            for (var a = 0; a < 4; a = a + 1) {
+                var x: f64 = 0.5 * l * f64_from(n);
+                var z: f64 = x;
+                if ((a & 1) == 0) { x = -x; }
+                if (a < 2) { z = -z; }
+                var id = (a & 1) * n + (a / 2) * n * row;
+                tawami_lead(&w, id, x + 0.5 * l * f64_from(n), k * x * z, z + 0.5 * l * f64_from(n));
+            }
+            tawami_settle(&w, 1.0 / 60.0);
+            var m: *TawamiMesh = _tawami_mesh_at(&w, 1);
+            if (turn == 1 && mesh_pulls(m) < 0.02) { break; }
+            if (turn == 1 || i < 90) { continue; }
+            tawami_settle(&w, 1.0);
+            told("the force in a mesh, over that at the first yield", mesh_pulls(m));
+            told("  by the law", 1.5 - 0.5 / 9.0);
+            assert(f64_abs(mesh_pulls(m) - 1.5 + 0.5 / 9.0) < 0.002, "as the law says");
+        }
+    }
+    for (var i = 0; i < tawami_points(&w); i = i + 1) { tawami_let_go(&w, i); }
+    tawami_settle(&w, 2.0);
+    var m: *TawamiMesh = _tawami_mesh_at(&w, 1);
+    var slope: f64[12];
+    var left: f64 = f64_abs(2.0 * _tawami_mesh_lean(_tawami_place(&w), m, &slope) / (l * l));
+    var law: f64 = bend * (1.0 - 0.5 + 4.0 / 216.0);
+    told("twisted, 1/m", bend);
+    told("  what stays", left);
+    told("  by the formula", law);
+    assert(f64_abs(left - law) < 0.01 * law, "as the formula says");
+    tawami_drop(&w);
+    return 0;
+}
+
+# The force of a mesh against its twist, over that at the first yield.
+fn mesh_pulls(m: *TawamiMesh): f64 {
+    var p: *TawamiPlay = _tawami_mesh_play(m);
+    var x: f64 = f64_abs(m.force) / p.limit;
+    return x;
+}
+
+# A point that is led is where it should be all the way, and goes on when it is let go; a cloth that sleeps wakes.
+fn test_led() {
+    test_group("a point that is led");
+    var w: TawamiWorld;
+    var s: TawamiSheet;
+    tawami_init(&w);
+    plastic(&s);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    var id = tawami_point(&w, 1.0, 2.0, 3.0, 1.0);
+    assert_eq(tawami_lead(&w, id, 1.6, 2.0, 2.7), TAWAMI_ERR_NONE, "led");
+    tawami_frame(&w);
+    var p: f64[3];
+    var v: f64[3];
+    tawami_where(&w, id, &p);
+    tawami_how_fast(&w, id, &v);
+    assert(p[0] == 1.6 && p[1] == 2.0 && p[2] == 2.7, "it is there");
+    assert(f64_abs(v[0] - 36.0) < 0.000000001 && f64_abs(v[2] + 18.0) < 0.000000001, "with the speed that this took");
+    tawami_frame(&w);
+    tawami_where(&w, id, &p);
+    tawami_how_fast(&w, id, &v);
+    assert(p[0] == 1.6 && v[0] == 0.0, "and there it stays");
+    tawami_lead(&w, id, 1.7, 2.0, 2.7);
+    tawami_frame(&w);
+    tawami_let_go(&w, id);
+    tawami_frame(&w);
+    tawami_where(&w, id, &p);
+    assert(f64_abs(p[0] - 1.8) < 0.000000001, "let go, it goes on");
+    assert_eq(tawami_lead(&w, 7, 0.0, 0.0, 0.0), TAWAMI_ERR_POINT, "nobody is there");
+    tawami_drop(&w);
+
+    tawami_init(&w);
+    var first = flat(&w, &s, 5, 5, 0.02, 0.0);
+    tawami_hold(&w, first);
+    tawami_hold(&w, first + 5);
+    tawami_drag(&w, 5.0);
+    tawami_sleep(&w, 0.001);
+    tawami_settle(&w, 4.0);
+    assert(tawami_rest(&w) < 0.0000000001, "at rest");
+    for (var i = 0; i < 90; i = i + 1) { tawami_frame(&w); }
+    assert_eq(tawami_asleep(&w, first + 20), 1, "it sleeps");
+    tawami_where(&w, first, &p);
+    tawami_lead(&w, first, p[0], p[1], p[2]);
+    tawami_frame(&w);
+    assert_eq(tawami_asleep(&w, first + 20), 1, "it still does when it is led nowhere");
+    tawami_lead(&w, first, p[0], p[1] + 0.002, p[2]);
+    tawami_frame(&w);
+    assert_eq(tawami_asleep(&w, first + 20), 0, "and wakes when it is led on");
+    tawami_drop(&w);
+    return 0;
+}
+
+# The energy of motion and of height, and what is in its creases. What the springs seem to have while it moves is
+# mostly how far one pass is off for such stiff ones.
+fn moving(w: *TawamiWorld): f64 {
+    var e: f64 = _tawami_bent_energy(w);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        e = e + v[3] * (0.5 * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + 9.81 * p[1]);
+    }
+    return e;
+}
+
+# A crumpling sheet: thrown at a ball and a floor, by some threads. The places of its points, mixed into one number.
+fn crash(threads, fours, energy: *f64): i64 {
+    var w: TawamiWorld;
+    var s: TawamiSheet;
+    tawami_init(&w);
+    plastic(&s);
+    s.yields = 300000.0;
+    if (fours == 0) { w.fours = 0; }
+    tawami_threads(&w, threads);
+    var a: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        up[k] = f64_from(k == 1);
+    }
+    tawami_floor(&w, &a, &up, 0.3);
+    a[0] = 0.11;
+    a[1] = 0.05;
+    a[2] = 0.1;
+    tawami_ball(&w, &a, 0.05, 0.3);
+    var first = flat(&w, &s, 16, 16, 0.0125, 0.102);
+    tawami_each_other(&w, 0.3);
+    for (var i = first; i < first + 289; i = i + 1) { tawami_push(&w, i, 0.0, -4.0, 0.0); }
+    energy[0] = moving(&w);
+    for (var i = 0; i < 24; i = i + 1) { tawami_frame(&w); }
+    energy[1] = moving(&w);
+    var mix = 1469598103934665603;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: *i64 = _tawami_row(_tawami_place(&w), i);
+        for (var k = 0; k < 3; k = k + 1) { mix = (mix ^ p[k]) * 1099511628211; }
+    }
+    # How far it is from flat: the largest crease that stays.
+    energy[2] = 0.0;
+    var b: *TawamiBuf = _tawami_creases(&w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var p: *TawamiPlay = _tawami_crease_play(_tawami_crease_at(&w, i));
+        energy[2] = worse(energy[2], p.rest);
+    }
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    tawami_drop(&w);
+    return mix;
+}
+
+# It comes out the same with any number of threads, and without kernels.
+fn test_same() {
+    test_group("a sheet that is thrown at a ball");
+    var e: f64[3];
+    var one = crash(1, 1, &e);
+    told("energy before, J", e[0]);
+    told("  and after", e[1]);
+    told("the largest crease that stays, m", e[2]);
+    assert(e[1] < e[0], "nothing is won");
+    assert(e[2] > 0.0005, "and it stays bent");
+    assert_eq(crash(3, 1, &e), one, "the same with three threads");
+    assert_eq(crash(1, 0, &e), one, "and without kernels");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    for (var i = 0; i < 9; i = i + 1) { next(); }
+    test_refused();
+    test_beam();
+    test_fold();
+    test_twist();
+    test_led();
+    test_same();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

@@ -305,8 +305,60 @@ fn jelly_that_touches() {
 }
 
 # Runs the benchmarks.
+# A sheet of copper of 32 × 32 points, as large as the cloth, held at two corners: while it only springs, and while it
+# is dropped on its corner and crumples.
+fn sheets() {
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            c[k] = 0.0;
+            a[k] = 0.0;
+            b[k] = 0.0;
+        }
+        a[0] = 0.9;
+        b[2] = 0.9;
+        var w: TawamiWorld;
+        var s: TawamiSheet;
+        tawami_init(&w);
+        s.density = 8910.0;
+        s.young = 117000000000.0;
+        s.poisson = 0.346;
+        s.thick = 0.0001;
+        s.yields = 69000000.0;
+        s.harden = 0.01;
+        if (kind == 2) {
+            c[1] = 0.05;
+            a[0] = 0.64;
+            a[1] = 0.64;
+        }
+        var first = tawami_sheet(&w, &c, &a, &b, 31, 31, &s);
+        if (kind == 2) {
+            var up: f64[3];
+            c[1] = 0.0;
+            up[0] = 0.0;
+            up[1] = 1.0;
+            up[2] = 0.0;
+            tawami_floor(&w, &c, &up, 0.3);
+            for (var i = 0; i < 1024; i = i + 1) { tawami_push(&w, first + i, 0.0, -5.0, 0.0); }
+            frames("sheet/copper_32x32_dropped_on_its_edge", &w, 30);
+        } else {
+            tawami_hold(&w, first);
+            tawami_hold(&w, first + 31);
+            if (kind == 0) { frames("sheet/copper_32x32", &w, 30); }
+            if (kind == 1) { frames_by_eight("sheet/copper_32x32_by_8_threads", &w, 30); }
+        }
+        if (tawami_error(&w) != TAWAMI_ERR_NONE) { println(tawami_error_text(tawami_error(&w))); }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# All of them.
 fn main(): i64 {
     alloc_init();
+    sheets();
     var w: TawamiWorld;
     cloth(&w, 32);
     frames("frame/cloth_32x32", &w, 10);

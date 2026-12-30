@@ -82,7 +82,7 @@ source.
 
 *Done when* a steel strip that is bent too far springs back as far as the formula says, and a cloth tears where it is pulled hardest.
 
-- [ ] **5.1 What stays bent**, at dravya's limits.
+- [ ] **5.1 What stays bent**, at dravya's limits. Sheets are done (2026-12-29): `tawami_sheet`, for metal, paper and plastic ([ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)). A strip of steel springs back as far as the formula says. Solids that keep a dent are next.
 - [ ] **5.2 What parts**: cloth along its threads, then solids.
 - [ ] **Release 0.4.0**
 

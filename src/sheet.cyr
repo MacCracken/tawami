@@ -1,0 +1,164 @@
+# sheet.cyr — a sheet of metal, paper or plastic: a cloth that stays bent, drawn out or twisted when that was too much
+# for it (src/bent.cyr, ADR 0031).
+
+# What a sheet is made of, the same all over and in all directions.
+# - density: kg in a cubic metre. young: its stiffness, Pa. poisson: from 0 to 0.5, from which its shear follows. thick:
+#   in metres.
+# - yields: the pull at which it begins to stay longer, Pa (its yield strength). It may be infinite
+#   (0x7FF0000000000000), for a sheet that always springs back.
+# - harden: how stiff it still is once it flows, as a part of `young`, from 0 to below 1. 0 for one that just flows;
+#   metals have 0.01 to 0.1.
+struct TawamiSheet { density: f64; young: f64; poisson: f64; thick: f64; yields: f64; harden: f64; }
+
+# The address `p` as a pointer to one.
+#inline
+fn _tawami_as_sheet(p): *TawamiSheet { return p; }
+
+# 1 when a sheet can be made of this.
+#must_use
+fn _tawami_sheet_fits(s: *TawamiSheet): i64 {
+    if (_tawami_plain(s.density) == 0 || _tawami_plain(s.young) == 0 || _tawami_plain(s.thick) == 0) { return 0; }
+    if (!(s.poisson >= 0.0 && s.poisson <= 0.5) || !(s.harden >= 0.0 && s.harden < 1.0)) { return 0; }
+    return s.yields > 0.0;
+}
+
+# The numbers of a fabric that acts as this sheet does while it springs back, into `f`: 1, or 0 when it is no good.
+# Each thread bends as a strip of its own width does, E·t³/12 for a metre. A sheet that is much wider than what bends it
+# resists more, by 1/(1 - poisson²), as it can't become narrower.
+#must_use
+fn tawami_sheet_fabric(f: *TawamiFabric, s: *TawamiSheet): i64 {
+    if (_tawami_sheet_fits(s) == 0) { return 0; }
+    f.mass = s.density * s.thick;
+    f.along = s.young * s.thick;
+    f.across = f.along;
+    f.shear = 0.5 * f.along / (1.0 + s.poisson);
+    f.bend_along = f.along * s.thick * s.thick / 12.0;
+    f.bend_across = f.bend_along;
+    return _tawami_plain(f.mass) & _tawami_plain(f.shear) & _tawami_plain(f.bend_along);
+}
+
+# Adds a sheet: like tawami_cloth in everything, corner, sides, meshes and the order of its points, but made of `s`. It
+# keeps half of its thickness away from what it touches. The number of its first point, or -1. What it is once it has
+# been bent, tawami_settle and tawami_frame find; tawami_rest takes it as it is by then, and bends nothing for good.
+fn tawami_sheet(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, s: *TawamiSheet): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    var f: TawamiFabric;
+    if (tawami_sheet_fabric(&f, s) == 0) { _tawami_fail(w, TAWAMI_ERR_FABRIC); return -1; }
+    var first = _tawami_lay_cloth(w, corner, side, down, m, n, &f, s);
+    if (first >= 0 && tawami_thick(w, first, (m + 1) * (n + 1), 0.5 * s.thick) != TAWAMI_ERR_NONE) { return -1; }
+    return first;
+}
+
+# The plate of a sheet whose meshes are x by y, with threads of the stiffness at `threads`: its number, or -1.
+fn _tawami_plate(w: *TawamiWorld, f: *TawamiFabric, s: *TawamiSheet, x: f64, y: f64, threads: *f64): i64 {
+    var b: *TawamiBuf = _tawami_plates(w);
+    var p: *TawamiPlate = _tawami_as_plates(_tawami_buf_add(b, 1, sizeof(TawamiPlate)));
+    if (p == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    p.x = x;
+    p.y = y;
+    p.slant = f64_sqrt(x * x + y * y);
+    p.along = threads[0];
+    p.across = threads[1];
+    p.limit = s.yields * s.thick;
+    p.harden = f.along * s.harden / (1.0 - s.harden);
+    return b.len - 1;
+}
+
+# Adds a crease at point b, on a thread that has a before b and c behind it, `wide` metres wide, with l between them. f
+# and g: the neighbours of b along the other thread, one of which is b itself at the edge.
+fn _tawami_crease(w: *TawamiWorld, a, b, c, f, g, wide: f64, l: f64, s: *TawamiSheet): i64 {
+    var k: *TawamiCrease = _tawami_as_creases(_tawami_buf_add(_tawami_creases(w), 1, sizeof(TawamiCrease)));
+    if (k == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    k.a = a;
+    k.b = b;
+    k.c = c;
+    k.f = f;
+    k.g = g;
+    k.long = l;
+    # As in tawami_bend, for two sides that are equal. Its outer fibres yield at a moment of yields·wide·t²/6, and the
+    # force on the middle point is that times 2/l.
+    var stiff: f64 = s.young * wide * s.thick * s.thick * s.thick / 12.0;
+    k.soft = l * l * l / (4.0 * stiff);
+    k.knows = 0.0;
+    k.force = 0.0;
+    _tawami_play_new(_tawami_crease_play(k), s.yields * wide * s.thick * s.thick / (3.0 * l), s.harden);
+    if (!(k.soft > 0.0) || f64_is_finite(k.soft) == 0) { return _tawami_fail(w, TAWAMI_ERR_BEND); }
+    return TAWAMI_ERR_NONE;
+}
+
+# Adds a mesh with its first corner at a, the next at b, and c and d in the next row. springs: the numbers of its six,
+# as TawamiMesh has them. twist: how it resists that, in N/m.
+fn _tawami_mesh(w: *TawamiWorld, a, b, c, d, springs: *i64, plate, twist: f64, s: *TawamiSheet): i64 {
+    var k: *TawamiMesh = _tawami_as_meshes(_tawami_buf_add(_tawami_meshes(w), 1, sizeof(TawamiMesh)));
+    if (k == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    memset(k, 0, sizeof(TawamiMesh));
+    k.a = a;
+    k.b = b;
+    k.c = c;
+    k.d = d;
+    k.top = springs[0];
+    k.bottom = springs[1];
+    k.left = springs[2];
+    k.right = springs[3];
+    k.one = springs[4];
+    k.two = springs[5];
+    k.plate = plate;
+    k.soft = 1.0 / twist;
+    # Shear yields at 1/√3 of the pull, and the force between the diagonals is four times the moment for each metre.
+    var limit: f64 = 4.0 * s.yields * s.thick * s.thick / (6.0 * f64_sqrt(3.0));
+    _tawami_play_new(_tawami_mesh_play(k), limit, s.harden);
+    if (!(k.soft > 0.0) || f64_is_finite(k.soft) == 0) { return _tawami_fail(w, TAWAMI_ERR_BEND); }
+    return TAWAMI_ERR_NONE;
+}
+
+# Room for all creases and meshes of a sheet of m by n: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_sheet_room(w: *TawamiWorld, m, n): i64 {
+    var a: *TawamiBuf = _tawami_creases(w);
+    var b: *TawamiBuf = _tawami_meshes(w);
+    return _tawami_buf_room(a, a.len + 2 * (m + 1) * (n + 1), sizeof(TawamiCrease))
+    & _tawami_buf_room(b, b.len + m * n, sizeof(TawamiMesh));
+}
+
+# Where the springs of a cloth of m by n meshes stand that begin at point i of row j, in the order in which
+# _tawami_lay_cloth makes them: the thread along the row, the one to the next row, and the two diagonals, as far as
+# there are such.
+#must_use
+fn _tawami_springs_from(m, n, i, j): i64 {
+    if (j == n) { return n * (4 * m + 1) + i; }
+    return j * (4 * m + 1) + 4 * i;
+}
+
+# Adds what can stay bent in a sheet of m by n meshes, whose first point is `first`, and whose first spring is `spring`.
+fn _tawami_sheet_bends(w: *TawamiWorld, first, m, n, spring, plate, twist: f64, s: *TawamiSheet): i64 {
+    if (plate < 0) { return 0; }
+    var p: *TawamiPlate = _tawami_plate_at(w, plate);
+    var x: f64 = p.x;
+    var y: f64 = p.y;
+    var row = m + 1;
+    for (var j = 0; j <= n; j = j + 1) {
+        for (var i = 0; i <= m; i = i + 1) {
+            var b = first + j * row + i;
+            var high: f64 = y;
+            var wide: f64 = x;
+            if (j == 0 || j == n) { high = 0.5 * y; }
+            if (i == 0 || i == m) { wide = 0.5 * x; }
+            if (i > 0 && i < m) {
+                _tawami_crease(w, b - 1, b, b + 1, b - row * (j > 0), b + row * (j < n), high, x, s);
+            }
+            if (j > 0 && j < n) { _tawami_crease(w, b - row, b, b + row, b - (i > 0), b + (i < m), wide, y, s); }
+            if (i < m && j < n) {
+                var its: i64[6];
+                var at = spring + _tawami_springs_from(m, n, i, j);
+                its[0] = at;
+                its[1] = spring + _tawami_springs_from(m, n, i, j + 1);
+                its[2] = at + 1;
+                its[3] = spring + _tawami_springs_from(m, n, i + 1, j) + (i + 1 < m);
+                its[4] = at + 2;
+                its[5] = at + 3;
+                _tawami_mesh(w, b, b + 1, b + row, b + row + 1, &its, plate, twist, s);
+            }
+        }
+    }
+    return 0;
+}

@@ -1,11 +1,13 @@
-# dravya.cyr — what a soft solid is made of, from the materials of dravya: density, Young's modulus and Poisson's ratio,
-# each of which has its source there.
+# dravya.cyr — what a soft solid or a sheet is made of, from the materials of dravya: density, Young's modulus,
+# Poisson's ratio and strengths, each of which has its source there.
 #
 # `material` is a *DravyaMaterial of dravya 2.2.0; no type here says so, because then the second bundle wouldn't compile
 # without dravya, as with katachi (ADR 0016). tests/dravya.tcyr checks that its numbers are where they are read here.
 
 const _TAWAMI_DRAVYA_YOUNG = 3;                      # the words of a DravyaMaterial
 const _TAWAMI_DRAVYA_POISSON = 4;
+const _TAWAMI_DRAVYA_YIELDS = 5;
+const _TAWAMI_DRAVYA_BREAKS = 6;
 const _TAWAMI_DRAVYA_DENSITY = 7;
 
 # Fills `stuff` with the numbers of a material, such as the one that dravya_material_rubber makes. TAWAMI_ERR_STUFF, and
@@ -23,5 +25,29 @@ fn tawami_from_dravya(stuff: *TawamiStuff, material): i64 {
     stuff.density = s.density;
     stuff.young = s.young;
     stuff.poisson = s.poisson;
+    return TAWAMI_ERR_NONE;
+}
+
+# Fills `sheet` with the numbers of a material, for a sheet `thick` metres thick. It flows at its yield strength and
+# doesn't harden, as dravya has no number for that: a metal then bends a little too easily when it is bent far.
+# TAWAMI_ERR_STUFF, and `sheet` as it was, when none can be made of it.
+#
+# What is brittle, as glass is, or tears before it flows, as rubber does, has the same strength twice in dravya. It
+# always springs back here.
+#must_use
+fn tawami_sheet_from_dravya(sheet: *TawamiSheet, material, thick: f64): i64 {
+    var its: *f64 = _tawami_f64s(material);
+    var s: TawamiSheet;
+    s.density = its[_TAWAMI_DRAVYA_DENSITY];
+    s.young = its[_TAWAMI_DRAVYA_YOUNG];
+    s.poisson = its[_TAWAMI_DRAVYA_POISSON];
+    s.thick = thick;
+    s.yields = its[_TAWAMI_DRAVYA_YIELDS];
+    if (!(its[_TAWAMI_DRAVYA_BREAKS] > s.yields)) { s.yields = 0x7FF0000000000000; }
+    s.harden = 0.0;
+    if (_tawami_sheet_fits(&s) == 0) { return TAWAMI_ERR_STUFF; }
+    var from: *f64 = _tawami_f64s(&s);
+    var to: *f64 = _tawami_f64s(sheet);
+    for (var i = 0; i < 6; i = i + 1) { to[i] = from[i]; }
     return TAWAMI_ERR_NONE;
 }

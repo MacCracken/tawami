@@ -1,0 +1,323 @@
+# bent.tcyr — the rules of what stays bent (src/bent.cyr), one by one: the law of a section against one made of fibres,
+# slopes and stiffness against differences of the energy, and the flow of a mesh against the rule of von Mises.
+
+include "src/lib.cyr"
+include "src/order.cyr"
+include "src/factor.cyr"
+include "src/prop.cyr"
+include "src/stiff.cyr"
+include "src/still.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+
+# How many fibres half of a section has here.
+const FIBRES = 600;
+
+# The moment of a section of fibres, over that at the first yield, when it is bent to x times what bends it to there.
+# Each fibre is elastic up to its limit and remembers by how much it is longer since. A second calculation: it knows
+# nothing of turns.
+fn section(x: f64, longer: *f64): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < FIBRES; i = i + 1) {
+        var z: f64 = (f64_from(i) + 0.5) / f64_from(FIBRES);
+        var e: f64 = z * x - longer[i];
+        if (e > 1.0) {
+            longer[i] = longer[i] + e - 1.0;
+            e = 1.0;
+        }
+        if (e < -1.0) {
+            longer[i] = longer[i] + e + 1.0;
+            e = -1.0;
+        }
+        sum = sum + e * z;
+    }
+    return 3.0 * sum / f64_from(FIBRES);
+}
+
+# A distance is pushed to and fro at random, by masses of any size, and has to pull as the fibres do where it ends.
+fn test_law() {
+    test_group("to and fro, beside a section of fibres");
+    var p: TawamiPlay;
+    var longer: f64[FIBRES];
+    var off: f64 = 0.0;
+    var deep = 0;
+    for (var t = 0; t < 24; t = t + 1) {
+        var harden: f64 = 0.0;
+        if (t % 3 == 2) { harden = 0.05; }
+        _tawami_play_new(&p, 2.0, harden);
+        for (var i = 0; i < FIBRES; i = i + 1) { longer[i] = 0.0; }
+        for (var k = 0; k < 40; k = k + 1) {
+            var ease: f64 = 0.5 * ganita_f64_exp_cr(6.0 * part());
+            var free: f64 = 14.0 * part();
+            if (k % 3 == 0) { free = 3.0 * part(); }
+            var s: f64[2];                           # what it knows, and its force; the first yield is at 1 m
+            s[0] = 0.0;
+            s[1] = 0.0;
+            var at: f64 = free + ease * _tawami_play_more(&p, free, ease, 0.5, 1.0, 0.0, &s);
+            var law: f64 = harden * at + (1.0 - harden) * section(at, &longer);
+            off = worse(off, -0.5 * s[1] - law);
+            if (p.many > deep) { deep = p.many; }
+        }
+    }
+    told("off the fibres, over the first yield, at most", off);
+    told("  turns remembered at most", f64_from(deep));
+    assert(off < 0.00001, "as the fibres do");
+    assert(deep >= 4, "with turns within turns");
+    return 0;
+}
+
+# What is left when a section is bent once and let go: Gardiner (1957), 1 - 3·z + 4·z³ of the bend, z being half of the
+# first yield over it.
+fn test_once() {
+    test_group("bent once and let go");
+    var off: f64 = 0.0;
+    for (var i = 1; i < 20; i = i + 1) {
+        var bend: f64 = 1.0 + 0.5 * f64_from(i);
+        var p: TawamiPlay;
+        _tawami_play_new(&p, 3.0, 0.0);
+        var s: f64[2];
+        s[0] = 0.0;
+        s[1] = 0.0;
+        _tawami_play_more(&p, 0.1 * bend, 0.0, 0.1 / 3.0, 1.0, 0.0, &s);     # the first yield is at 0.1 m
+        var z: f64 = 0.5 / bend;
+        off = worse(off, p.rest - 0.1 * bend * (1.0 - 3.0 * z + 4.0 * z * z * z));
+    }
+    told("off Gardiner's formula, m", off);
+    assert(off < 0.000000000000001, "Gardiner's formula");
+    return 0;
+}
+
+# A sheet of 4 × 3 meshes whose points and rests are at random.
+fn crumpled(w: *TawamiWorld) {
+    var s: TawamiSheet;
+    s.density = 1000.0;
+    s.young = 1000000.0;
+    s.poisson = 0.3;
+    s.thick = 0.01;
+    s.yields = 1000.0;
+    s.harden = 0.0;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        c[k] = 0.0;
+        a[k] = 0.0;
+        b[k] = 0.0;
+    }
+    a[0] = 0.4;
+    b[2] = 0.3;
+    tawami_init(w);
+    tawami_sheet(w, &c, &a, &b, 4, 3, &s);
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), i);
+        tawami_move(w, i, p.x + 0.04 * part(), p.y + 0.04 * part(), p.z + 0.04 * part());
+    }
+    var many: *TawamiBuf = _tawami_creases(w);
+    for (var i = 0; i < many.len; i = i + 1) {
+        var p: *TawamiPlay = _tawami_crease_play(_tawami_crease_at(w, i));
+        p.rest = 0.02 * part();
+    }
+    many = _tawami_meshes(w);
+    for (var i = 0; i < many.len; i = i + 1) {
+        var p: *TawamiPlay = _tawami_mesh_play(_tawami_mesh_at(w, i));
+        p.rest = 0.02 * part();
+    }
+    return 0;
+}
+
+# The forces of creases and meshes are the slope of their energy, and make nothing move or turn by itself; and how they
+# change is what the exact rest takes for it.
+fn test_slopes() {
+    test_group("forces and stiffness");
+    var w: TawamiWorld;
+    crumpled(&w);
+    var many: *TawamiBuf = _tawami_creases(&w);
+    assert_eq(many.len, 22, "a crease wherever a thread goes on");
+    many = _tawami_meshes(&w);
+    assert_eq(many.len, 12, "and every mesh");
+    var n = tawami_points(&w);
+    var up: TawamiBuf;
+    var down: TawamiBuf;
+    var now: TawamiBuf;
+    memset(&up, 0, sizeof(TawamiBuf));
+    memset(&down, 0, sizeof(TawamiBuf));
+    memset(&now, 0, sizeof(TawamiBuf));
+    var fine = _tawami_buf_room(&up, n, 32) & _tawami_buf_room(&down, n, 32) & _tawami_buf_room(&now, n, 32);
+    assert_eq(fine, 1, "room");
+    memset(now.ptr, 0, 32 * n);
+    _tawami_bent_forces(&w, &now);
+    var size: f64 = 0.0;
+    var off: f64 = 0.0;
+    var sum: f64[6];
+    for (var k = 0; k < 6; k = k + 1) { sum[k] = 0.0; }
+    var e: f64 = 0.0000005;
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(&w), i);
+        var f: *f64 = _tawami_row(&now, i);
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = p[k];
+            p[k] = x + e;
+            var more: f64 = _tawami_bent_energy(&w);
+            p[k] = x - e;
+            var less: f64 = _tawami_bent_energy(&w);
+            p[k] = x;
+            size = worse(size, f[k]);
+            off = worse(off, (less - more) / (2.0 * e) - f[k]);
+            sum[k] = sum[k] + f[k];
+            sum[3 + k] = sum[3 + k] + p[(k + 1) % 3] * f[(k + 2) % 3] - p[(k + 2) % 3] * f[(k + 1) % 3];
+        }
+    }
+    var left: f64 = 0.0;
+    for (var k = 0; k < 6; k = k + 1) { left = worse(left, sum[k]); }
+    told("the largest force, N", size);
+    told("  off the slope of the energy", off);
+    told("  what they add up to, with their moments", left);
+    assert(size > 1.0 && off < 0.00000001 * size, "the slope of the energy");
+    assert(left < 0.00000000000001 * size, "and nothing moves or turns by itself");
+
+    # The springs don't count here.
+    for (var i = 0; i < tawami_springs(&w); i = i + 1) {
+        var s: *TawamiSpring = _tawami_spring_at(&w, i);
+        s.soft = 1000000000000000.0;
+        s.length = 0.0;
+    }
+    tawami_hold(&w, 0);
+    var t: TawamiStill;
+    memset(&t, 0, sizeof(TawamiStill));
+    assert_eq(_tawami_lay_out(&w), 1, "a plan");
+    assert_eq(_tawami_still_ready(&w, &t), 1, "a system");
+    _tawami_stiff(&w, &t);
+    size = 0.0;
+    off = 0.0;
+    for (var j = 1; j < n; j = j + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(&w), j);
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = p[k];
+            memset(up.ptr, 0, 32 * n);
+            memset(down.ptr, 0, 32 * n);
+            p[k] = x + e;
+            _tawami_bent_forces(&w, &up);
+            p[k] = x - e;
+            _tawami_bent_forces(&w, &down);
+            p[k] = x;
+            for (var i = 1; i < n; i = i + 1) {
+                var slot = _tawami_slot(&t, i, j);
+                var f: *f64 = _tawami_row(&up, i);
+                var g: *f64 = _tawami_row(&down, i);
+                for (var r = 0; r < 3; r = r + 1) {
+                    var h: f64 = 0.0;
+                    if (slot > 0) {
+                        var b: *f64 = _tawami_f64s(slot & (0 - 2));
+                        h = b[3 * r + k];
+                        if ((slot & 1) == 1) { h = b[3 * k + r]; }
+                    }
+                    var d: f64 = (g[r] - f[r]) / (2.0 * e);
+                    size = worse(size, d);
+                    off = worse(off, h - d);
+                }
+            }
+        }
+    }
+    told("the largest stiffness, N/m", size);
+    told("  off how the forces change", off);
+    assert(size > 10.0 && off < 0.0000001 * size, "how the forces change");
+    _tawami_still_drop(&t);
+    _tawami_buf_drop(&up);
+    _tawami_buf_drop(&down);
+    _tawami_buf_drop(&now);
+    tawami_drop(&w);
+    return 0;
+}
+
+# One mesh whose springs pull at random flows to the limit, and gets longer in the direction in which the rule of von
+# Mises leans there: (2x - y, 2y - x, 6z). So its thickness makes up for it, and its volume stays.
+fn test_flow() {
+    test_group("a mesh flows");
+    var s: TawamiSheet;
+    s.density = 1000.0;
+    s.young = 1000000.0;
+    s.poisson = 0.3;
+    s.thick = 0.001;
+    s.yields = 10000.0;
+    var c: f64[3];
+    var a: f64[3];
+    var b: f64[3];
+    var over: f64 = 0.0;
+    var off: f64 = 0.0;
+    var hard: f64 = 0.0;
+    var flowed = 0;
+    for (var turn = 0; turn < 200; turn = turn + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            c[k] = 0.0;
+            a[k] = 0.0;
+            b[k] = 0.0;
+        }
+        a[0] = 0.02 + 0.004 * part();
+        b[2] = 0.02;
+        s.harden = 0.0;
+        if (turn % 2 == 1) { s.harden = 0.1; }
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_sheet(&w, &c, &a, &b, 1, 1, &s);
+        var m: *TawamiMesh = _tawami_mesh_at(&w, 0);
+        var p: *TawamiPlate = _tawami_plate_at(&w, 0);
+        var long: f64[6];
+        for (var i = 0; i < 6; i = i + 1) {
+            var g: *TawamiSpring = _tawami_spring_at(&w, i);
+            g.force = 0.3 * part();
+            long[i] = g.length;
+        }
+        var n: f64[3];
+        _tawami_mesh_pull(&w, m, p, &n);
+        if (_tawami_mises(n[0], n[1], n[2]) > p.limit * p.limit) {
+            flowed = flowed + 1;
+            _tawami_mesh_flow(&w, m, p, &n);
+            _tawami_mesh_pull(&w, m, p, &n);
+            var x: f64 = n[0] - m.back_x;
+            var y: f64 = n[1] - m.back_y;
+            var z: f64 = n[2] - m.back_xy;
+            over = worse(over, f64_sqrt(_tawami_mises(x, y, z)) / p.limit - 1.0);
+            for (var i = 0; i < 6; i = i + 1) {
+                var g: *TawamiSpring = _tawami_spring_at(&w, i);
+                long[i] = g.length - long[i];
+            }
+            # Its threads: what they say of both strains; and its diagonals: of these and of shear.
+            var ex: f64 = 0.5 * (long[0] + long[5]) / p.x;
+            var ey: f64 = 0.5 * (long[1] + long[4]) / p.y;
+            var ez: f64 = (long[2] - long[3]) * p.slant / (2.0 * p.x * p.y);
+            var lx: f64 = 2.0 * x - y;
+            var ly: f64 = 2.0 * y - x;
+            var lz: f64 = 6.0 * z;
+            var q: f64 = (ex * lx + ey * ly + ez * lz) / (lx * lx + ly * ly + lz * lz);
+            var size: f64 = q * f64_sqrt(lx * lx + ly * ly + lz * lz);
+            assert(q > 0.0, "it gives way, and doesn't pull on");
+            off = worse(worse(worse(off, (ex - q * lx) / size), (ey - q * ly) / size), (ez - q * lz) / size);
+            # Where it hardens the limit moves by 2/3 of that times this flow, in the same direction as the pull.
+            hard = worse(hard, (m.back_x - 2.0 * q * p.harden * x) / p.limit);
+        }
+        tawami_drop(&w);
+    }
+    told("of 200 meshes over the limit", f64_from(flowed));
+    told("  off the limit afterwards, over it", over);
+    told("  off the direction of the flow, over it", off);
+    told("  off where the limit has gone, over it", hard);
+    assert(flowed > 60, "enough of them");
+    assert(over < 0.00000000001, "on the limit");
+    assert(off < 0.00000000001, "in the direction of the rule");
+    assert(hard < 0.00000000001, "and the limit goes along");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    for (var i = 0; i < 9; i = i + 1) { next(); }
+    test_law();
+    test_once();
+    test_slopes();
+    test_flow();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

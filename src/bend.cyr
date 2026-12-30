@@ -265,12 +265,13 @@ fn _tawami_flatten_ones(w: *TawamiWorld, from, end): i64 {
     return 0;
 }
 
-# The bends of a group, then its twists, and the cubes of solids. A job.
+# The bends of a group, then its twists, what can stay bent, and the cubes of solids. A job.
 fn _tawami_bend_some(w: *TawamiWorld, about, k): i64 {
     _tawami_by_fours(w, _TAWAMI_BENDS, about + k, &_tawami_straighten_ones, &_tawami_straighten_fours,
       _tawami_bend_at(w, 0), 0);
     _tawami_by_fours(w, _TAWAMI_TWISTS, about + k, &_tawami_flatten_ones, &_tawami_flatten_fours,
       _tawami_twist_at(w, 0), 0);
+    _tawami_bent_in(w, about + k);
     return _tawami_cubes_in(w, about + k, 0);
 }
 

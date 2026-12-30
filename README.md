@@ -46,7 +46,7 @@ var pull: f64 = tawami_tension(&w, 0);                          # newtons
 
 The [whole program](docs/examples/chain.cyr) prints how deep the chain hangs. It agrees with the laws of statics in every digit it shows. A [second one](docs/examples/cloth.cyr) hangs up a
 cloth, lets one corner go, and asks how many small steps that takes. A [third](docs/examples/rest.cyr) is for models: it finds the exact place of a cloth in wrinkles. A [fourth](docs/examples/table.cyr) drops a
-cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, and in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice.
+cloth on a round table, and a [fifth](docs/examples/model.cyr) makes a model of that ([guide](docs/guides/a-cloth-in-a-model.md)). In a [sixth](docs/examples/napkin.cyr) a napkin falls on a tablecloth, the [seventh](docs/examples/stool.cyr) is the stool above, with a coarser cloth, in the [eighth](docs/examples/flag.cyr) a flag hangs in a breeze and flies in a wind, in the [ninth](docs/examples/rubber.cyr) a cord of rubber carries twenty kilograms, in the [tenth](docs/examples/vice.cyr) a ball of jelly is in a vice, and the [eleventh](docs/examples/spring-back.cyr) bends four strips of metal and lets them go.
 
 ## Fabrics
 
@@ -87,6 +87,18 @@ tawami_solid_surface(&w, solid, &places);                       # where the corn
 ```
 
 They fall, swing and come to rest, lie on bodies, on cloths and on each other, and rub ([guide](docs/guides/soft-solids.md)). A block slides on a slope as Coulomb's law says to nine digits, and a ball in a vice needs Hertz's force within 2 % ([ADR 0030](docs/adr/0030-a-solid-touches-with-its-surface.md)). What rubber and other stuffs are like comes from [dravya](https://github.com/MacCracken/dravya). A block that is pulled, pressed or hangs is as long as the formulas say ([ADR 0029](docs/adr/0029-rubbers-law-cube-by-cube.md)).
+
+## Sheets
+
+```cyrius
+var metal: DravyaMaterial;
+dravya_material_copper(&metal);
+var s: TawamiSheet;
+var bad = tawami_sheet_from_dravya(&s, &metal, 0.0002);         # copper, 0.2 mm thick
+var sheet = tawami_sheet(&w, &corner, &side, &down, 30, 20, &s);
+```
+
+Metal, paper and plastic spring back while they are bent a little, and stay bent when it was too much ([guide](docs/guides/sheets.md)). A strip of steel that is bent around a metre keeps 31 % of that, as the formula of the textbooks says ([ADR 0031](docs/adr/0031-a-sheet-remembers-its-bends.md)).
 
 ## Sleep
 
