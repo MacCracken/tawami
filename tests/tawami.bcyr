@@ -355,10 +355,36 @@ fn sheets() {
     return 0;
 }
 
+# A ball of clay of 300 cubes, which yields: lying on a floor, and hitting it.
+fn clay() {
+    var w: TawamiWorld;
+    var a: f64[3];
+    var up: f64[3];
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = 0.0;
+            up[k] = f64_from(k == 1);
+        }
+        tawami_init(&w);
+        tawami_floor(&w, &a, &up, 0.4);
+        jelly_ball(&w, 0.0, 0.051);
+        tawami_solid_yields(&w, 0, 3000.0, 0.0);
+        if (kind == 0) { frames("clay/ball_of_300_cubes_on_a_floor", &w, 3); }
+        if (kind == 1) { frames_by_eight("clay/ball_of_300_cubes_on_a_floor_by_8_threads", &w, 3); }
+        if (kind == 2) {
+            for (var i = 0; i < tawami_solid_points(&w, 0); i = i + 1) { tawami_push(&w, i, 0.0, -4.0, 0.0); }
+            frames("clay/ball_of_300_cubes_that_hits_a_floor", &w, 1);
+        }
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
 # All of them.
 fn main(): i64 {
     alloc_init();
     sheets();
+    clay();
     var w: TawamiWorld;
     cloth(&w, 32);
     frames("frame/cloth_32x32", &w, 10);

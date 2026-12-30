@@ -1,0 +1,101 @@
+# dent-bar.tcyr — a bar of a solid that keeps a dent (src/dent.cyr) is bent and let go: what stays, beside a section of
+# fibres.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+
+# A box as a solid, of stuff with this stiffness, that yields at `yields`.
+fn block(w: *TawamiWorld, h: *Shape, x: f64, y: f64, z: f64, size: f64, yields: f64, harden: f64): i64 {
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, x, y, z, 0);
+    var m: *TawamiStuff = stuff();
+    m.young = 1000000.0;
+    m.poisson = 0.3;
+    var id = tawami_solid(w, s, size, m);
+    tawami_solid_yields(w, id, yields, harden);
+    return id;
+}
+
+# The bend of a bar between its sections at x and x2, 1/m, from how these are turned. was: where its points were.
+fn bend_of(w: *TawamiWorld, was: *f64, x: f64, x2: f64): f64 {
+    var q: f64[2];
+    for (var e = 0; e < 2; e = e + 1) {
+        var here: f64 = x;
+        if (e == 1) { here = x2; }
+        var a: f64 = 0.0;
+        var b: f64 = 0.0;
+        for (var i = 0; i < tawami_points(w); i = i + 1) {
+            if (f64_abs(was[3 * i] - here) > 0.001) { continue; }
+            var p: *f64 = _tawami_row(_tawami_place(w), i);
+            a = a - (was[3 * i + 1] - 0.02) * p[0];
+            b = b + (was[3 * i + 1] - 0.02) * p[1];
+        }
+        q[e] = ganita_f64_atan2_cr(a, b);
+    }
+    var c: f64 = (q[1] - q[0]) / (x2 - x);
+    return c;
+}
+
+# A bar two cubes thick is bent around an arc by its ends, and unbent to where nothing should pull any more. What stays
+# is what a section of fibres keeps, with a part of the stiffness left when it flows: 1 - harden of Gardiner's.
+fn test_bar() {
+    test_group("a bar that is bent");
+    var h: *Shape = new_shape();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_rate(&w, 60, 40);
+    var harden: f64 = 0.1;
+    var id = block(&w, h, 0.24, 0.04, 0.02, 0.02, 10000.0, harden);
+    var n = tawami_points(&w);
+    var was: *f64 = _tawami_f64s(fl_alloc(24 * n));
+    for (var i = 0; i < n; i = i + 1) { tawami_where(&w, i, was + 3 * i); }
+    var goal: f64 = 2.0;                             # 1/m; it yields first at 0.5
+    var had: f64 = 0.0;
+    var law: f64 = 0.0;
+    for (var turn = 0; turn < 2; turn = turn + 1) {
+        for (var i = 1; i <= 45; i = i + 1) {
+            var z: f64 = f64_from(i) / 45.0;
+            z = z * z * (3.0 - 2.0 * z);
+            var bend: f64 = goal * z;
+            if (turn == 1) { bend = goal * (1.0 - (1.0 - law / had) * z); }
+            for (var k = 0; k < n; k = k + 1) {
+                var x: f64 = was[3 * k];
+                if (x > 0.03 && x < 0.21) { continue; }
+                var y: f64 = was[3 * k + 1] - 0.02;
+                var r: f64 = 1.0 / bend - y;
+                tawami_lead(&w, k, r * ganita_f64_sin_cr(bend * x), 1.0 / bend - r * ganita_f64_cos_cr(bend * x),
+                  was[3 * k + 2]);
+            }
+            tawami_settle(&w, 1.0 / 60.0);
+        }
+        if (turn == 1) { break; }
+        tawami_settle(&w, 0.5);
+        had = bend_of(&w, was, 0.06, 0.18);
+        var z: f64 = 0.25 / had;
+        law = (1.0 - harden) * had * (1.0 - 3.0 * z + 4.0 * z * z * z);
+    }
+    for (var k = 0; k < n; k = k + 1) { if (was[3 * k] > 0.12) { tawami_let_go(&w, k); } }
+    tawami_settle(&w, 1.0);
+    var left: f64 = bend_of(&w, was, 0.06, 0.18);
+    told("bent, 1/m", had);
+    told("  what stays", left);
+    told("  by the formula", law);
+    assert(f64_abs(left - law) < 0.03 * law, "as a section of fibres does");
+    fl_free(was);
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# That one.
+fn main(): i64 {
+    alloc_init();
+    test_bar();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

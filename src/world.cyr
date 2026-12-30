@@ -89,6 +89,7 @@ struct TawamiWorld {
     plan_meshes;
     # src/bent.cyr: what can stay bent, and what the meshes of each sheet have in common.
     creases: TawamiBuf; meshes: TawamiBuf; plates: TawamiBuf;
+    dents: TawamiBuf;                                # src/dent.cyr: the forms of cubes that can stay deformed
     leads: TawamiBuf;                                # who is led in the next frame, and where to (tawami_lead)
     fours;                                           # 1 when src/fours.cyr runs here. A test may set it to 0
     desks: TawamiBuf;                                # four desks for kernels, of whoever calls (src/plan.cyr)
@@ -144,6 +145,8 @@ fn _tawami_creases(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof
 fn _tawami_meshes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, meshes); }
 #inline
 fn _tawami_plates(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, plates); }
+#inline
+fn _tawami_dents(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, dents); }
 #inline
 fn _tawami_leads(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, leads); }
 #inline
@@ -284,6 +287,7 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_meshes(w));
     _tawami_buf_drop(_tawami_plates(w));
     _tawami_buf_drop(_tawami_leads(w));
+    _tawami_buf_drop(_tawami_dents(w));
     _tawami_buf_drop(_tawami_cloths(w));
     _tawami_buf_drop(_tawami_solids(w));
     _tawami_buf_drop(_tawami_cubes(w));

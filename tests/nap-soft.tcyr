@@ -52,7 +52,8 @@ fn test_sleep() {
         tawami_floor(&w, &a, &up, 0.5);
         var first = thing(&w, kind & 1, 0.0, 0.0201);
         var second = -1;
-        if (kind >= 2) { second = thing(&w, 1 - (kind & 1), 0.0, 0.0605 + 0.0099 * f64_from(kind & 1)); }
+        # Half a millimetre beside the middle: a block that is balanced on a lump to the last bit rocks for ten seconds.
+        if (kind >= 2) { second = thing(&w, 1 - (kind & 1), 0.0005, 0.0605 + 0.0099 * f64_from(kind & 1)); }
         tawami_each_other(&w, 0.5);
         tawami_sleep(&w, 0.001);
         tawami_settle(&w, 2.0);

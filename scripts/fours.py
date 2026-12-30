@@ -136,6 +136,11 @@ class Kernel:
         self.raw('cmp eax, 15')
         self.raw(f'jne {label}')
 
+    def unless_none(self, mask, label):
+        self.node('vmovmskpd eax, {1}', [mask])
+        self.raw('test eax, eax')
+        self.raw(f'jnz {label}')
+
     # ── registers ──
     def assemble(self):
         nodes = self.nodes
@@ -2077,17 +2082,21 @@ one at `from`. desk: most, four times, `to`, `out`, and that number.""",
 # ── solids ──
 
 # Where the numbers of a cube are, as words of TawamiCube (src/solid.cyr).
-CUBE = dict(x=9, yz=12, shear=20, per=24, firm=28, knows=40, light=58, ease=66, axes=69, cross=78)
+CUBE = dict(x=9, yz=12, shear=20, dent=23, per=24, firm=28, knows=40, light=58, ease=66, axes=69, cross=78)
+# And those of the form that it has taken on, as words of TawamiDent (src/dent.cyr).
+DENT = dict(a=0, rest=9, back=21, limit=27, tough=29, most=30)
 BUCKLES = (3, 6, 5, 7)
 CUBE_NUMBERS = ('zero', 'one', 'sign', 'half', 'eighth', 'tenth', 'flat', 'three', 'fifth', 'hundredth', 'thin', 'much', 'learn')
+DENT_NUMBERS = ('low', 'high', 'thrice', 'two', 'most_form', 'four_thirds', 'two_thirds')
 
 
 class Cubes(Rules):
     """A loop over fours of cubes in a list, as src/rubber.cyr does them one by one, operation by operation."""
-    def __init__(self, name, about, others=()):
-        Kernel.__init__(self, name, ('rsi', 'rdi', 'rdx'), CUBE_NUMBERS, ('to', 'cubes', 'speeds'))
+    def __init__(self, name, about, dented=False):
+        Kernel.__init__(self, name, ('rsi', 'rdi', 'rdx'), CUBE_NUMBERS + DENT_NUMBERS, ('to', 'cubes', 'speeds'))
         self.names, self.about, self.back = ('from', 'places', 'desk'), about, False
-        for n in CUBE_NUMBERS: setattr(self, n, self.number(n))
+        self.dented = dented
+        for n in CUBE_NUMBERS + DENT_NUMBERS: setattr(self, n, self.number(n))
         self.raw(f'cmp rsi, {self.word("to")}')
         self.raw('jae 9f')
         for i, r in enumerate(RECORDS):
@@ -2099,6 +2108,17 @@ class Cubes(Rules):
         """`many` f64s of the record from `name` on."""
         out = []
         for at in range(start, many, 4): out += self.fields(8 * (CUBE[name] + at), want=min(4, many - at))
+        return out
+
+    def own(self, name, many):
+        """`many` f64s of the forms that these cubes have, from `name` on."""
+        out = []
+        for at in range(0, many, 4):
+            rows = []
+            for r in RECORDS:
+                self.raw(f'mov rax, [{r}+{8 * CUBE["dent"]}]')
+                rows.append(self.load(f'[rax+{8 * (DENT[name] + at)}]'))
+            out += self.turn(*rows, want=min(4, many - at))
         return out
 
     # _tawami_to_patterns and _tawami_from_patterns
@@ -2134,11 +2154,15 @@ class Cubes(Rules):
             f[3 + c] = k.per[1] * (x[2] + k.mx * x[3] + k.mz * x[6] + k.zx * x[7])
             f[6 + c] = k.per[2] * (x[4] + k.mx * x[5] + k.my * x[6] + k.xy * x[7])
             for m, b in enumerate(BUCKLES): q[3 * m + c] = k.eighth * x[b]
+        if k.dented:                                   # against the form that they have
+            k.a = k.own('a', 9)
+            f = k.columns_by(f, k.a, False)
         return f, q
 
     def push(self, tf, tq, rows, base):
         """_tawami_cube_push, for points whose rows are in `rows`."""
         k = self
+        if k.dented: tf = k.columns_by(tf, k.a, True)
         out = [list(r) for r in rows]
         for c in range(3):
             a, b, d = k.per[0] * tf[c], k.per[1] * tf[3 + c], k.per[2] * tf[6 + c]
@@ -2225,10 +2249,10 @@ class Cubes(Rules):
     def two_of(self, a): return a + a                  # as 2.0 * a, bit by bit
 
 
-def cube_hold(learns):
-    k = Cubes('_tawami_cube_hold_' + ('learn' if learns else 'fours'), f"""
-_tawami_cube_hold_ones, four cubes at a time{', which learn as well' if learns else ', while nothing is learned'}. desk: 0, 1, -0, 1/2, 1/8, 0.1, 0.05, 3.001, 0.05 once more, 0.01,
-0.005, h² and how much is learned, four times each; `to`, the first cube, and the row of speeds.""")
+def cube_hold(learns, dented=False):
+    k = Cubes(('_tawami_dent' if dented else '_tawami_cube') + '_hold_' + ('learn' if learns else 'fours'), f"""
+_tawami_cube_hold_ones, four cubes at a time{', which learn as well' if learns else ', while nothing is learned'}{'; all of them have a form of their own' if dented else ''}. desk: 0, 1, -0, 1/2, 1/8, 0.1, 0.05, 3.001, 0.05 once more, 0.01,
+0.005, h² and how much is learned, and seven for forms (src/dent.cyr), four times each; `to`, the first cube, and the row of speeds.""", dented)
     f, q = k.form()
     shear, grow, shrink = k.of('shear', 3)
     k.shear = shear
@@ -2283,6 +2307,7 @@ _tawami_cube_hold_ones, four cubes at a time{', which learn as well' if learns e
             new[3 + n] = k.pick(volume > k.flat, knows[3 + n] + k.learn * k.half * both / volume, knows[3 + n])
     # the ways to buckle
     firm, light, cross = k.of('firm', 12), k.of('light', 8), k.of('cross', 12)
+    rest = k.own('rest', 12) if dented else None
     spin, tq = [k.zero] * 3, []
     for m in range(4):
         x = []
@@ -2295,6 +2320,7 @@ _tawami_cube_hold_ones, four cubes at a time{', which learn as well' if learns e
         for i in range(3):
             at = 3 * m + i
             t.append((firm[at] * k.dot(x, turned[3 * i:3 * i + 3]) - knows[6 + at]) / (k.one + firm[at] * light[0]))
+            if dented: t[i] = t[i] - firm[at] * rest[at] / (k.one + firm[at] * light[0])
             if learns: new[6 + at] = knows[6 + at] + k.learn * t[i]
         tq += k.together(t, turned)
         spin = k.add_cross(tq[3 * m:3 * m + 3], q[3 * m:3 * m + 3], spin)
@@ -2383,9 +2409,9 @@ has moved at most; then `to`.""", ('from', 'places', 'was', 'desk'), ('zero', 's
     return k.finish()
 
 
-def cube_remember():
-    k = Cubes('_tawami_cube_remember_fours', """
-_tawami_cube_remember_ones, four cubes at a time. desk: as that of _tawami_cube_hold_fours, but with h in place of h².""")
+def cube_remember(dented=False):
+    k = Cubes(('_tawami_dent' if dented else '_tawami_cube') + '_remember_fours', f"""
+_tawami_cube_remember_ones, four cubes at a time{'; all of them have a form of their own' if dented else ''}. desk: as that of _tawami_cube_hold_fours, but with h in place of h².""", dented)
     f, q = k.form()
     knows = k.of('knows', 18)
     volume, j = k.slope(f)
@@ -2398,6 +2424,50 @@ _tawami_cube_remember_ones, four cubes at a time. desk: as that of _tawami_cube_
     tf = k.turn_by(f, r, spin, tf)
     k.raw(f'mov rcx, {k.word("speeds")}')
     k.push(tf, tq, [k.rows(8 * i, 'rcx') for i in range(8)], 'rcx')
+    return k.finish()
+
+
+def dent_calm():
+    k = Cubes('_tawami_dent_calm_fours', """
+Goes past fours of cubes with a form of their own as long as none of these has to give way: up to the first four that
+_tawami_dents_flow_ones has to look at. desk: as that of _tawami_cube_hold_fours.""", True)
+    f, q = k.form()
+    shear, grow, shrink = k.of('shear', 3)
+    firm = k.of('firm', 12)
+    back, (limit,), (tough,), most, rest = k.own('back', 6), k.own('limit', 1), k.own('tough', 1), k.own('most', 12), k.own('rest', 12)
+    volume, j = k.slope(f)
+    r = k.turned(f, j, volume)
+    # _tawami_dent_pull, with _tawami_cube_press
+    well = (volume > k.low) & (volume < k.high)
+    x = k.more(volume, k.tenth)
+    swell = grow + shrink / (x * x)
+    press = grow * x - shrink / x + swell * (volume - x)
+    much = shear / volume
+    s = [much * k.dot(f[3 * a:3 * a + 3], f[3 * a:3 * a + 3]) + press for a in range(3)]
+    for a in range(3):
+        b, c = (a + 1) % 3, (a + 2) % 3
+        s.append(much * k.dot(f[3 * b:3 * b + 3], f[3 * c:3 * c + 3]))
+    # _tawami_dent_over, and _tawami_dent_near
+    mean = (s[0] + s[1] + s[2]) / k.thrice
+    size = k.zero
+    for a in range(3):
+        x, y = s[a] - mean - back[a], s[3 + a] - back[3 + a]
+        size = size + x * x + k.two * y * y
+    # _tawami_dent_far
+    volume, j = k.slope(k.a)
+    one = two = k.zero
+    for i in range(9): one, two = one + k.a[i] * k.a[i], two + j[i] * j[i]
+    flows = well & (size > limit * limit) & (one <= k.most_form) & (two <= k.most_form)
+    near = k.sqrt(size) / limit
+    near = k.pick(near > k.one, k.one, near) & well
+    # _tawami_dent_room
+    x = k.two * (k.one - near)
+    room = k.pick(x > k.one, k.one - k.four_thirds * near, k.more(x - k.two_thirds * x * x, k.hundredth))
+    # _tawami_dent_buckles
+    for i in range(12):
+        far = firm[i] * (k.dot(q[i // 3 * 3:i // 3 * 3 + 3], r[i % 3 * 3:i % 3 * 3 + 3]) - rest[i]) - tough * firm[i] * rest[i]
+        flows = flows | (k.without(far, k.sign) - room * most[i] > k.zero)
+    k.unless_none(flows, '9f')
     return k.finish()
 
 
@@ -2426,7 +2496,8 @@ HEAD = """# fours.cyr — the hottest loops, four things at a time, as machine c
 """
 
 
-SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carry, ride_turn)
+SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carry, ride_turn, lambda: cube_hold(False, True),
+          lambda: cube_hold(True, True), lambda: cube_remember(True), dent_calm)
 
 MORE = """# more.cyr — the kernels of soft solids: four cubes at a time, as machine code for processors with AVX2 (ADR 0026).
 #

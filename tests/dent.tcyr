@@ -1,0 +1,300 @@
+# dent.tcyr — solids that keep a dent (src/dent.cyr): their forces against the energy, one cube that is pressed against
+# the law, a lump that falls, and that kernels and threads change nothing. A bar that is bent is in tests/dent-bar.tcyr.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/soft.cyr"
+
+# A box as a solid, of stuff with this stiffness, that yields at `yields`.
+fn block(w: *TawamiWorld, h: *Shape, x: f64, y: f64, z: f64, size: f64, yields: f64, harden: f64): i64 {
+    var s: *TawamiShape = begin(h);
+    add_box(s, 0.0, 0.0, 0.0, x, y, z, 0);
+    var m: *TawamiStuff = stuff();
+    m.young = 1000000.0;
+    m.poisson = 0.3;
+    var id = tawami_solid(w, s, size, m);
+    tawami_solid_yields(w, id, yields, harden);
+    return id;
+}
+
+# What can't be, and that every solid keeps its own form when there are more of them.
+fn test_asked() {
+    test_group("who yields");
+    var h: *Shape = new_shape();
+    for (var kind = 0; kind < 5; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var id = block(&w, h, 0.02, 0.02, 0.02, 0.01, 1000.0, 0.0);
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "this one can");
+        var bad = TAWAMI_ERR_STUFF;
+        var got = TAWAMI_ERR_NONE;
+        if (kind == 0) { got = tawami_solid_yields(&w, id, 0.0, 0.0); }
+        if (kind == 1) { got = tawami_solid_yields(&w, id, 0x7FF8000000000000, 0.0); }
+        if (kind == 2) { got = tawami_solid_yields(&w, id, 1000.0, 1.0); }
+        if (kind == 3) { got = tawami_solid_yields(&w, id, 1000.0, -0.5); }
+        if (kind == 4) {
+            got = tawami_solid_yields(&w, id + 1, 1000.0, 0.0);
+            bad = TAWAMI_ERR_SOLID;
+        }
+        assert_eq(got, bad, "and this can't be");
+        tawami_drop(&w);
+    }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var ids: i64[6];
+    var cubes: *TawamiBuf = _tawami_cubes(&w);
+    for (var i = 0; i < 6; i = i + 1) {
+        ids[i] = block(&w, h, 0.04, 0.02, 0.02, 0.01, 1000.0 * f64_from(i + 1), 0.0);
+        var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + 16 * i;
+        store64(c.dent + offsetof(TawamiDent, flows), f64_from(i));
+    }
+    var fine = 1;
+    for (var i = 0; i < 6; i = i + 1) {
+        for (var k = 0; k < 16; k = k + 1) {
+            var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + 16 * i + k;
+            var d: *TawamiDent = _tawami_as_dents(c.dent);
+            var limit: f64 = f64_sqrt(2.0 / 3.0) * 1000.0 * f64_from(i + 1) * 0.000001;
+            if (!(f64_abs(d.limit - limit) < 0.000000001 * limit)) { fine = 0; }
+        }
+        if (f64_abs(tawami_solid_flowed(&w, ids[i]) - 0.0625 * f64_from(i)) > 0.000000000001) { fine = 0; }
+    }
+    assert_eq(fine, 1, "each of six solids has its own, though they moved in memory");
+    assert(tawami_solid_flowed(&w, 1) == 0.0 && tawami_solid_flowed(&w, -1) == 0.0, "and nobody else");
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# Cubes that are pushed about and have any form of their own: their forces are the slope of their energy, and make
+# nothing move or turn by itself.
+fn test_slopes() {
+    test_group("forces of cubes with a form of their own");
+    var h: *Shape = new_shape();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var id = block(&w, h, 0.03, 0.02, 0.02, 0.01, 1000.0, 0.0);
+    var n = tawami_points(&w);
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(&w), i);
+        tawami_move(&w, i, p.x + 0.002 * part(), p.y + 0.002 * part(), p.z + 0.002 * part());
+    }
+    var cubes: *TawamiBuf = _tawami_cubes(&w);
+    for (var i = 0; i < cubes.len; i = i + 1) {
+        var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + i;
+        var a: *f64 = _tawami_f64s(c.dent);
+        var rest: *f64 = _tawami_f64s(c.dent + offsetof(TawamiDent, rest));
+        for (var k = 0; k < 9; k = k + 1) { a[k] = a[k] + 0.2 * part(); }
+        for (var k = 0; k < 12; k = k + 1) { rest[k] = 0.0005 * part(); }
+    }
+    var now: TawamiBuf;
+    memset(&now, 0, sizeof(TawamiBuf));
+    assert_eq(_tawami_buf_room(&now, n, 32), 1, "room");
+    memset(now.ptr, 0, 32 * n);
+    _tawami_cube_forces(&w, &now);
+    var size: f64 = 0.0;
+    var off: f64 = 0.0;
+    var sum: f64[6];
+    for (var k = 0; k < 6; k = k + 1) { sum[k] = 0.0; }
+    var e: f64 = 0.0000001;
+    for (var i = 0; i < n; i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(&w), i);
+        var f: *f64 = _tawami_row(&now, i);
+        for (var k = 0; k < 3; k = k + 1) {
+            var x: f64 = p[k];
+            p[k] = x + e;
+            var more: f64 = _tawami_cube_energy(&w);
+            p[k] = x - e;
+            var less: f64 = _tawami_cube_energy(&w);
+            p[k] = x;
+            size = worse(size, f[k]);
+            off = worse(off, (less - more) / (2.0 * e) - f[k]);
+            sum[k] = sum[k] + f[k];
+            sum[3 + k] = sum[3 + k] + p[(k + 1) % 3] * f[(k + 2) % 3] - p[(k + 2) % 3] * f[(k + 1) % 3];
+        }
+    }
+    var left: f64 = 0.0;
+    for (var k = 0; k < 6; k = k + 1) { left = worse(left, sum[k]); }
+    told("the largest force, N", size);
+    told("  off the slope of the energy", off);
+    told("  what they add up to, with their moments", left);
+    assert(size > 1.0 && off < 0.00000001 * size, "the slope of the energy");
+    assert(left < 0.0000000000001 * size, "and nothing moves or turns by itself");
+    _tawami_buf_drop(&now);
+    tawami_drop(&w);
+    fl_free(h);
+    return 0;
+}
+
+# One cube between a smooth floor and a weight that grows and goes again. The stress is the load over the area as it is
+# by then, and what has flowed is a logarithm of the height; both go into each other, and are found by turns.
+fn test_pressed() {
+    test_group("a cube that is pressed");
+    var h: *Shape = new_shape();
+    for (var kind = 0; kind < 3; kind = kind + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 80);
+        var harden: f64 = 0.2;
+        var load: f64 = 15000.0;                     # for a square metre as it was
+        if (kind == 0) { load = 8000.0; }
+        if (kind == 2) { load = 30000.0; }
+        var id = block(&w, h, 0.02, 0.02, 0.02, 0.02, 10000.0, harden);
+        ground(&w);
+        var mass: f64 = 0.5;
+        var g: f64 = load * 0.0004 / mass;
+        for (var i = id; i < id + 8; i = i + 1) {
+            var p: *TawamiFour = _tawami_row(_tawami_place(&w), i);
+            var v: *TawamiFour = _tawami_row(_tawami_speed(&w), i);
+            if (p.y > 0.01) {
+                v.w = 0.25 * mass;
+                p.w = 1.0 / v.w;
+            }
+        }
+        for (var turn = 0; turn < 2; turn = turn + 1) {
+            for (var i = 1; i <= 180; i = i + 1) {
+                var z: f64 = f64_from(i) / 180.0;
+                z = z * z * (3.0 - 2.0 * z);
+                if (turn == 1) { z = 1.0 - z; }
+                tawami_gravity(&w, 0.0, -g * z, 0.0);
+                tawami_settle(&w, 1.0 / 60.0);
+            }
+            tawami_settle(&w, 1.0);
+            # By the law: e has flowed, and the cube is wider by a half of that, and by what is springy.
+            var tough: f64 = 1000000.0 * harden / (1.0 - harden);
+            var e: f64 = 0.0;
+            var springy: f64 = 0.0;
+            for (var k = 0; k < 200; k = k + 1) {
+                var stress: f64 = load * ganita_f64_exp_cr(-e - 0.6 * springy);
+                springy = 0.5 * springy + 0.5 * stress / 1000000.0;
+                e = 0.5 * e + 0.5 * _tawami_more(stress - 10000.0, 0.0) / tough;
+            }
+            # When it was much, the limit has moved beyond nothing, and it flows back until that is at the limit.
+            if (turn == 1) {
+                springy = 0.0;
+                e = _tawami_less(e, 10000.0 / tough);
+            }
+            var high: f64 = _tawami_more(height(&w, id + 7), height(&w, id + 2)) / 0.02;
+            var law: f64 = ganita_f64_exp_cr(-e - springy);
+            told("as high as it was, times", high);
+            told("  by the law", law);
+            assert(f64_abs(high - law) < 0.0005, "as the law says");
+            var volume: f64 = 1.0;
+            for (var k = 0; k < 3; k = k + 1) {
+                var a: f64[3];
+                var b: f64[3];
+                tawami_where(&w, id, &a);
+                tawami_where(&w, id + 7, &b);
+                volume = volume * (b[k] - a[k]) / 0.02;
+            }
+            if (turn == 1) { assert(f64_abs(volume - 1.0) < 0.0002, "and its volume is what it was"); }
+        }
+        told("force that is left, N", tawami_unrest(&w));
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+        tawami_drop(&w);
+    }
+    fl_free(h);
+    return 0;
+}
+
+# A smooth floor at height 0.
+fn ground(w: *TawamiWorld) {
+    var a: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        up[k] = f64_from(k == 1);
+    }
+    tawami_floor(w, &a, &up, 0.0);
+    return 0;
+}
+
+# A lump of clay and one of jelly fall on a floor and a ball. One stays as flat as it has become, and the other doesn't.
+# The places of all points, mixed into one number.
+fn dropped(threads, fours, flat: *f64): i64 {
+    var h: *Shape = new_shape();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    w.fours = w.fours & fours;
+    tawami_threads(&w, threads);
+    ground(&w);
+    var far: f64[40];
+    for (var k = 0; k < 40; k = k + 1) { far[k] = 0.05; }
+    for (var i = 0; i < 2; i = i + 1) {
+        var s: *TawamiShape = begin(h);
+        add_ball(s, 8, 4, &far);
+        var m: *TawamiStuff = stuff();
+        m.young = 300000.0;
+        m.poisson = 0.4;
+        var id = tawami_solid(&w, s, 0.025, m);
+        if (i == 0) { tawami_solid_yields(&w, id, 3000.0, 0.0); }
+        var at: f64[3];
+        var side: f64[3];
+        var up: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            at[k] = 0.0;
+            side[k] = f64_from(k == 0);
+            up[k] = f64_from(k == 1);
+        }
+        at[0] = 0.2 * f64_from(i);
+        at[1] = 0.06;
+        tawami_solid_put(&w, id, &at, &side, &up);
+        for (var k = id; k < id + tawami_solid_points(&w, id); k = k + 1) { tawami_push(&w, k, 0.0, -3.0, 0.0); }
+        flat[2 + i] = f64_from(id);
+    }
+    for (var i = 0; i < 12; i = i + 1) { tawami_frame(&w); }
+    tawami_settle(&w, 0.1);
+    for (var i = 0; i < 2; i = i + 1) {
+        var id = f64_to(flat[2 + i]);
+        var low: f64 = 1.0;
+        var high: f64 = -1.0;
+        var places: *f64 = _tawami_f64s(fl_alloc(24 * tawami_solid_corners(&w, id)));
+        tawami_solid_surface(&w, id, places);
+        for (var k = 0; k < tawami_solid_corners(&w, id); k = k + 1) {
+            if (places[3 * k + 1] < low) { low = places[3 * k + 1]; }
+            if (places[3 * k + 1] > high) { high = places[3 * k + 1]; }
+        }
+        fl_free(places);
+        flat[i] = (high - low) / 0.1;
+        flat[2 + i] = tawami_solid_flowed(&w, id);
+    }
+    var mix = 1469598103934665603;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: *i64 = _tawami_row(_tawami_place(&w), i);
+        for (var k = 0; k < 3; k = k + 1) { mix = (mix ^ p[k]) * 1099511628211; }
+    }
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "no error");
+    tawami_drop(&w);
+    fl_free(h);
+    return mix;
+}
+
+# It comes out the same with any number of threads and without kernels, though only one of the two solids has these.
+fn test_dropped() {
+    test_group("clay and jelly that fall");
+    var flat: f64[4];
+    var one = dropped(1, 1, &flat);
+    told("the clay is as high as it was, times", flat[0]);
+    told("  it has flowed by", flat[2]);
+    told("the jelly", flat[1]);
+    assert(flat[0] < 0.9 && flat[2] > 0.05, "the clay is flat");
+    assert(flat[1] > 0.95 && flat[3] == 0.0, "the jelly is round");
+    assert_eq(dropped(3, 1, &flat), one, "the same with three threads");
+    assert_eq(dropped(1, 0, &flat), one, "and without kernels");
+    return 0;
+}
+
+# All of them.
+fn main(): i64 {
+    alloc_init();
+    for (var i = 0; i < 9; i = i + 1) { next(); }
+    test_asked();
+    test_slopes();
+    test_pressed();
+    test_dropped();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

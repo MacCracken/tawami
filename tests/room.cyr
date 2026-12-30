@@ -1,6 +1,6 @@
 # room.cyr — a small room with everything in it: a floor, a ball, a table and a box, a rope, two cloths and three soft
 # solids, of which two have corners that ride. It moves and settles. Beside it are five piles of cloth, and a cloth
-# that hangs goes to its exact rest. Together they take all 82 kernels of 0.3.0 (ADR 0026). The gate runs all of it
+# that hangs goes to its exact rest. Together they take all 86 kernels of 0.4.0 (ADR 0026). The gate runs all of it
 # twice, once on a processor without AVX2, where no kernel may run, and both have to print the same.
 
 include "lib/float_text.cyr"
@@ -76,6 +76,7 @@ fn room(threads) {
     put3(&b, 1.0, 0.0, 0.0);
     put3(&up, 0.0, 1.0, 0.0);
     tawami_solid_put(&w, lump, &a, &b, &up);
+    tawami_solid_yields(&w, lump, 100.0, 0.1);       # of clay, and the others of jelly
     s = begin(h);                                    # and one more on the floor
     for (var k = 0; k < 40; k = k + 1) { far[k] = 0.02; }
     add_ball(s, 8, 4, &far);

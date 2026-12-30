@@ -10,7 +10,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `tawami_lead` takes a held point to a place evenly within a frame, and not at once as `tawami_move` does. A cloth that sleeps wakes when it is led.
 - `tawami_sheet_from_dravya` takes the numbers of a sheet from a material of dravya, in the second bundle. What is brittle always springs back.
 - An example, [four strips of metal](docs/examples/spring-back.cyr) that are bent and let go.
-- `tests/dent.fcyr`, the twelfth fuzzer: 50 random sheets that are thrown and crumpled. Nothing pulls harder than its law lets it, no energy is won, and threads change nothing.
+- `tests/dent.fcyr`, the twelfth fuzzer: 49 random sheets that are thrown and crumpled. Nothing pulls harder than its law lets it, no energy is won, and threads change nothing.
+- **Solids that keep a dent** (`tawami_solid_yields`): clay, wax, dough and soft metals, with a yield strength and how stiff they still are while they flow ([ADR 0032](docs/adr/0032-a-cube-takes-on-a-form.md), [guide](docs/guides/soft-solids.md#what-keeps-a-dent)). A block that is pressed to three times its limit is as high as the law says within 4 in 10,000, with the weight on it and without. A bar four cubes thick that is bent too far keeps what it should within 1 %.
+- `tawami_solid_flowed` says how much a solid has flowed, for a game that wants to tell a scratch from a wreck.
+- An example, [three lumps](docs/examples/clay.cyr) of jelly, clay and soft clay that fall from a metre.
+- Four kernels for cubes with forms of their own. A ball of clay of 300 cubes on a floor takes 14 ms for a frame of 20 small steps with one thread and 8 with eight. Without kernels it is 71.
+- `tests/clay.fcyr`, the thirteenth fuzzer: 40 random worlds with lumps that yield, are thrown and hit each other. No energy is won, motion stays, and threads and kernels change nothing.
+
+### Fixed
+- **A lump that hits something hard no longer blows up for a moment.** In 0.3.0 one or two of 1,000 lumps that hit a floor with 3 to 8 m/s did, as corners of their lattice weighed next to nothing beside others. Now no point weighs less than a fiftieth of one within the solid, and of 2,000 lumps none does.
+- **Lumps come all the way to rest.** On the middle one of 48 random lumps on a floor a force of 6e-4 of its weight was left. It is 2e-13 now.
+
+### Changed
+- **Solids whose surface cuts through cubes move by other digits than in 0.3.0**, for the same reason. Their weight and its middle are still those of the shape. The products that tell how they turn about a slanted axis are off by up to 0.6 %. Boxes, cloths and ropes move as they did.
 
 ## [0.3.0] - 2026-12-29
 

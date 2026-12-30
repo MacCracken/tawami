@@ -300,8 +300,8 @@ fn test_search() {
 # Four cubes of one solid each, partly filled: _tawami_cubes_in, with and without learning, and what gives them their
 # speed after settling, 10,000 times each. The cubes are bent, stretched, pressed flat or turned inside out, and some of
 # their points are held.
-fn test_cubes() {
-    test_group("cubes of solids");
+fn test_cubes(formed) {
+    if (formed == 0) { test_group("cubes of solids"); } else { test_group("cubes that have forms of their own"); }
     var w: TawamiWorld;
     tawami_init(&w);
     var h: *Shape = new_shape();
@@ -318,7 +318,9 @@ fn test_cubes() {
         }
         var m: *TawamiStuff = stuff();
         m.poisson = 0.15 * f64_from(i);
-        points = points + tawami_solid_points(&w, tawami_solid(&w, s, 2.0, m));
+        var id = tawami_solid(&w, s, 2.0, m);
+        points = points + tawami_solid_points(&w, id);
+        if (formed == 1) { tawami_solid_yields(&w, id, 6000.0, 0.1 * f64_from(i)); }
     }
     var cubes: *TawamiBuf = _tawami_cubes(&w);
     assert_eq(cubes.len, 4, "four cubes");
@@ -326,14 +328,19 @@ fn test_cubes() {
     assert_eq(_tawami_lay_out(&w), 1, "a plan");
     assert_eq(_tawami_group(&w, _TAWAMI_CUBES, 1) - _tawami_group(&w, _TAWAMI_CUBES, 0), 32, "in one four");
     w.small = 0.0005;
-    var room = 2 * 1024 + 4 * sizeof(TawamiCube);
+    var forms: *TawamiBuf = _tawami_dents(&w);
+    var bytes = forms.len * sizeof(TawamiDent);
+    var room = 2 * 1024 + 4 * sizeof(TawamiCube) + bytes;
+    var cube_end = 2048 + 4 * sizeof(TawamiCube);
+    var called = 0;                                  # how often some of the four had to give way
     var before = fl_alloc(room);
     var after = fl_alloc(room);
     var has = w.fours;
     var wrong = 0;
     var flat = 0;
-    for (var kind = 0; kind < 3; kind = kind + 1) {
-        for (var turn = 0; turn < 10000; turn = turn + 1) {
+    var turns = 10000 - 6000 * formed;
+    for (var kind = 0; kind < 3 + formed; kind = kind + 1) {
+        for (var turn = 0; turn < turns; turn = turn + 1) {
             w.teach = 0.0;
             if (kind == 1) { w.teach = any(0.0, 0.2); }
             for (var i = 0; i < 4; i = i + 1) {
@@ -362,6 +369,12 @@ fn test_cubes() {
                 var k: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, knows));
                 # Never -0, as what is learned is a sum that began with 0.
                 for (var n = 0; n < 18; n = n + 1) { k[n] = 0.0 + any(-10000.0, 10000.0) * f64_from(luck(3)); }
+                if (formed == 1) {                   # not far from a cube, or from what it is now
+                    var own: *f64 = _tawami_f64s(c.dent);
+                    for (var n = 0; n < 27; n = n + 1) { own[n] = 0.1 * any(-1.0, 1.0) * f64_from(luck(4) > 0); }
+                    for (var n = 0; n < 9; n = n + 4) { own[n] = own[n] + 1.0; }
+                    for (var n = 21; n < 27; n = n + 1) { own[n] = 5000.0 * own[n]; }
+                }
                 var j: f64[9];
                 var f: f64[9];
                 var q: f64[12];
@@ -371,21 +384,26 @@ fn test_cubes() {
             _tawami_cubes_ready(&w);
             memcpy(before, _tawami_row(_tawami_place(&w), 0), 1024);
             memcpy(before + 1024, _tawami_row(_tawami_speed(&w), 0), 1024);
-            memcpy(before + 2048, cubes.ptr, room - 2048);
+            memcpy(before + 2048, cubes.ptr, cube_end - 2048);
+            memcpy(before + cube_end, forms.ptr, bytes);
             for (var way = 0; way < 2; way = way + 1) {
                 w.fours = way * has;
                 memcpy(_tawami_row(_tawami_place(&w), 0), before, 1024);
                 memcpy(_tawami_row(_tawami_speed(&w), 0), before + 1024, 1024);
-                memcpy(cubes.ptr, before + 2048, room - 2048);
-                _tawami_cubes_in(&w, 0, kind == 2);
+                memcpy(cubes.ptr, before + 2048, cube_end - 2048);
+                memcpy(forms.ptr, before + cube_end, bytes);
+                if (kind == 3) { _tawami_dents_flow_some(&w, 0, 0); } else { _tawami_cubes_in(&w, 0, kind == 2); }
                 if (way == 1) { continue; }
                 memcpy(after, _tawami_row(_tawami_place(&w), 0), 1024);
                 memcpy(after + 1024, _tawami_row(_tawami_speed(&w), 0), 1024);
-                memcpy(after + 2048, cubes.ptr, room - 2048);
+                memcpy(after + 2048, cubes.ptr, cube_end - 2048);
+                memcpy(after + cube_end, forms.ptr, bytes);
+                if (kind == 3 && differ(forms.ptr, before + cube_end, bytes) >= 0) { called = called + 1; }
             }
             var x = differ(_tawami_row(_tawami_place(&w), 0), after, 1024);
             if (x < 0) { x = differ(_tawami_row(_tawami_speed(&w), 0), after + 1024, 1024); }
-            if (x < 0) { x = differ(cubes.ptr, after + 2048, room - 2048); }
+            if (x < 0) { x = differ(cubes.ptr, after + 2048, cube_end - 2048); }
+            if (x < 0 && formed == 1) { x = differ(forms.ptr, after + cube_end, bytes); }
             if (x >= 0) {
                 if (wrong < 8) {
                     told("a difference in turn", f64_from(turn));
@@ -398,7 +416,11 @@ fn test_cubes() {
     w.fours = has;
     told("cubes that were flat or inside out", f64_from(flat));
     assert_eq(wrong, 0, "every word is the same");
-    assert(flat > 1000 && flat < 60000, "and some, but not most, of them are crushed");
+    assert(flat > 1000 - 500 * formed && flat < 60000 - 28000 * formed, "and some, but not most, of them are crushed");
+    if (formed == 1) {
+        told("fours of which some had to give way, of 4000", f64_from(called));
+        assert(called > 400 && called < 3600, "and so did some, but not all, of the fours");
+    }
     fl_free(before);
     fl_free(after);
     fl_free(h);
@@ -513,7 +535,8 @@ fn main() {
     test_part();
     test_look();
     test_search();
-    test_cubes();
+    test_cubes(0);
+    test_cubes(1);
     test_riders();
     return verdict();
 }

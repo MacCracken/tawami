@@ -51,6 +51,7 @@ A sheet of 32 × 32 points takes 14 ms for a frame of 20 small steps with one th
 
 - What stays of a bend, along either thread, for any way of bending to and fro: as a section of fibres has it that are elastic up to a limit. A strip of steel springs back as the formula says within half a per cent.
 - What stays of a pull: by the rule of von Mises, and the volume stays the same.
+- **It is never drawn out by more than a half**, nor pressed to less than two thirds. After that it is springy. Real metal has torn by then.
 - **Bending and pull don't know of each other.** Tight and bent at once, it yields too late.
 - **A wide sheet is stiffer than a strip**, by 1/(1 - poisson²), as it can't become narrower. Here every thread is a strip. For a wide one take `young` that much larger, and `yields` by 2/√3.
 - Against pure twist it is too stiff, by 1 + poisson.

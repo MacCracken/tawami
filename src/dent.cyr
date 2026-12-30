@@ -1,0 +1,326 @@
+# dent.cyr — what keeps a dent: solids whose cubes stay deformed when it was too much for them (ADR 0032).
+#
+# Such a cube remembers a form of its own, and its law (src/rubber.cyr) goes by how it is deformed against that. With F
+# for how it is deformed against the lattice, and A for the way back from its own form, that is F·A. When it flows A
+# changes, and the volume of its form never does.
+#
+# At the beginning of each small step every such cube asks how it is deformed where its points are. When its stress is
+# more than it can take, by the rule of von Mises, its form goes along until it isn't. As no point moves by that, it
+# only ever takes energy away. A sheet has to ask its forces instead (src/bent.cyr), because metal is so stiff that
+# its lengths say nothing after one pass. What solids are made of here is soft enough for its places to be right.
+#
+# The four ways to buckle carry what bends within one cube. They have a limit as well, and the nearer the cube as a
+# whole is to its own, the less is left for them: a bar that is bent all through can't take more, whatever its cubes
+# are.
+
+# What a cube remembers. a: the way back from its form, three columns. rest: where each way to buckle rests, in rows
+# of three for the four patterns. back: by how much its limit has moved, where the stuff hardens (xx, yy, zz, yz, zx,
+# xy). limit: the yield strength times √(2/3), and harden: 2/3 of how fast it moves, both times the volume. most: the
+# largest slope of each way to buckle, and tough: how fast that moves, over how much it resists. flows: how much it
+# has flowed in all, for whoever wants to know.
+struct TawamiDent {
+    a: f64[9]; rest: f64[12]; back: f64[6]; limit: f64; harden: f64; tough: f64; most: f64[12]; flows: f64;
+}
+
+# The address `p` as a pointer to such records.
+#inline
+fn _tawami_as_dents(p): *TawamiDent { return p; }
+
+# The row of f64s that begins `at` bytes into one.
+#inline
+fn _tawami_dent_row(d: *TawamiDent, at): *f64 {
+    var p: i64 = d;
+    return p + at;
+}
+
+# From now on solid `solid` stays deformed where it is pulled, pressed or sheared too much. yields: at which pull it
+# begins to, in Pa: its yield strength. harden: how stiff it still is once it flows, as a part of Young's modulus,
+# from 0 to below 1. Soft metals, clay, wax and dough do that. An error code: TAWAMI_ERR_SOLID when there is no such
+# solid, TAWAMI_ERR_STUFF when a number is no good. Asked again, it changes the numbers, and the form stays.
+fn tawami_solid_yields(w: *TawamiWorld, solid, yields: f64, harden: f64): i64 {
+    if (w.error != TAWAMI_ERR_NONE) { return w.error; }
+    var n: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (n == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
+    if (!(yields > 0.0) || f64_is_finite(yields) == 0 || !(harden >= 0.0 && harden < 1.0)) {
+        return _tawami_fail(w, TAWAMI_ERR_STUFF);
+    }
+    var b: *TawamiBuf = _tawami_dents(w);
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + n.cube;
+    if (c.dent == 0) {
+        # The records may move when there are more of them, and every cube knows where its own is.
+        var before = b.ptr;
+        var d: *TawamiDent = _tawami_as_dents(_tawami_buf_add(b, n.cubes, sizeof(TawamiDent)));
+        if (d == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        var all: *TawamiCube = _tawami_as_cubes(cubes.ptr);
+        for (var i = 0; i < cubes.len; i = i + 1) {
+            if (all.dent != 0) { all.dent = all.dent - before + b.ptr; }
+            all = all + 1;
+        }
+        memset(d, 0, n.cubes * sizeof(TawamiDent));
+        for (var i = 0; i < n.cubes; i = i + 1) {
+            var a: *f64 = _tawami_dent_row(d, 0);
+            a[0] = 1.0;
+            a[4] = 1.0;
+            a[8] = 1.0;
+            var one: *TawamiCube = c + i;
+            one.dent = d;
+            d = d + 1;
+        }
+    }
+    var side: f64[3];
+    side[0] = n.long;
+    side[1] = n.high;
+    side[2] = n.deep;
+    for (var i = 0; i < n.cubes; i = i + 1) {
+        var one: *TawamiCube = c + i;
+        var d: *TawamiDent = _tawami_as_dents(one.dent);
+        # G times the volume is c.shear, and Young's modulus is that times (3·λ + 2·G)/(λ + G).
+        var volume: f64 = one.part * n.long * n.high * n.deep;
+        var young: f64 = one.shear * (6.0 * one.grow + 2.0 * one.shear) / (2.0 * one.grow + one.shear);
+        d.limit = f64_sqrt(2.0 / 3.0) * yields * volume;
+        d.tough = harden / (1.0 - harden);
+        d.harden = 2.0 / 3.0 * young * d.tough;
+        # A cube that is bent until all of it flows has the limit in one half and its opposite in the other: that is
+        # yields·volume over the side along which its corners go.
+        var most: *f64 = _tawami_dent_row(d, offsetof(TawamiDent, most));
+        for (var j = 0; j < 12; j = j + 1) { most[j] = yields * volume / side[j % 3]; }
+    }
+    return TAWAMI_ERR_NONE;
+}
+
+# How much a solid has flowed since tawami_solid_yields, in the mean over its volume: 0.1 when it was pulled a tenth
+# longer than what is springy in it, once. To and fro counts twice. 0 when there is no such solid, or it never yields.
+#must_use
+fn tawami_solid_flowed(w: *TawamiWorld, solid): f64 {
+    if (solid < 0 || solid >= tawami_points(w)) { return 0.0; }
+    var n: *TawamiSolid = _tawami_solid_of(w, solid);
+    if (n == 0) { return 0.0; }
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    var c: *TawamiCube = _tawami_as_cubes(cubes.ptr) + n.cube;
+    var sum: f64 = 0.0;
+    var all: f64 = 0.0;
+    for (var i = 0; i < n.cubes; i = i + 1) {
+        if (c.dent != 0) {
+            var d: *TawamiDent = _tawami_as_dents(c.dent);
+            sum = sum + c.part * d.flows;
+        }
+        all = all + c.part;
+        c = c + 1;
+    }
+    return sum / all;
+}
+
+# The stress in a cube where its points are now, times the volume that it had, in the directions of its own form: xx,
+# yy, zz, yz, zx, xy at `x`. f: how it is deformed against that. By the law it is G·f'f + the pressure times the
+# volume of f, all over that volume: the force for each square metre as they are now. 1, or 0 when the cube is
+# crushed, blown up or inside out: then that says nothing.
+fn _tawami_dent_pull(c: *TawamiCube, f: *f64, x: *f64): i64 {
+    var j: f64[9];
+    var volume: f64 = _tawami_cube_slope(f, &j);
+    if (!(volume > 0.4 && volume < 2.5)) { return 0; }
+    var swell: f64 = 0.0;
+    var press: f64 = _tawami_cube_press(c, volume, &swell);
+    var firm: f64 = c.shear / volume;
+    for (var a = 0; a < 3; a = a + 1) {
+        x[a] = firm * _tawami_along(f + 3 * a, f + 3 * a) + press;
+        x[3 + a] = firm * _tawami_along(f + 3 * ((a + 1) % 3), f + 3 * ((a + 2) % 3));
+    }
+    return 1;
+}
+
+# How far the stress `x` of a cube is over its limit: 0 when it isn't. Then `x` is the direction of that, of length 1:
+# the stress less its mean, and less by how much the limit has moved.
+fn _tawami_dent_over(d: *TawamiDent, x: *f64): f64 {
+    var back: *f64 = _tawami_dent_row(d, offsetof(TawamiDent, back));
+    var mean: f64 = (x[0] + x[1] + x[2]) / 3.0;
+    var size: f64 = 0.0;
+    for (var a = 0; a < 3; a = a + 1) {
+        x[a] = x[a] - mean - back[a];
+        x[3 + a] = x[3 + a] - back[3 + a];
+        size = size + x[a] * x[a] + 2.0 * x[3 + a] * x[3 + a];
+    }
+    if (!(size > d.limit * d.limit)) { return 0.0; }
+    size = f64_sqrt(size);
+    for (var k = 0; k < 6; k = k + 1) { x[k] = x[k] / size; }
+    return size - d.limit;
+}
+
+# Lets a cube flow when its stress is over the limit where its points are now. f: how it is deformed against its form;
+# it follows. 1 when it has flowed.
+#
+# With f'f for how it is deformed, squared, the stress less its mean is G·f'f over the volume of f, less its mean. So
+# with n for the direction of what is too much, a flow p·n takes 2·p·G·(the mean of f'f)/volume from it. As the points
+# stay where they are, this only ever takes energy away.
+fn _tawami_dent_flow(c: *TawamiCube, f: *f64): i64 {
+    var d: *TawamiDent = _tawami_as_dents(c.dent);
+    var j: f64[9];
+    var x: f64[6];
+    if (_tawami_dent_pull(c, f, &x) == 0) { return 0; }
+    var volume: f64 = _tawami_cube_slope(f, &j);
+    var less: f64 = _tawami_dent_over(d, &x);
+    if (less == 0.0 || _tawami_dent_far(d) == 1) { return 0; }
+    var size: f64 = (_tawami_along(f, f) + _tawami_along(f + 3, f + 3) + _tawami_along(f + 6, f + 6)) / 3.0;
+    var springy: f64 = 0.5 * volume / (c.shear * size);
+    less = less / (1.0 + d.harden * springy);
+    var back: *f64 = _tawami_dent_row(d, offsetof(TawamiDent, back));
+    for (var k = 0; k < 6; k = k + 1) { back[k] = back[k] + d.harden * springy * less * x[k]; }
+    var most: f64 = _tawami_less(springy * less, 0.2);                       # no more than a fifth in one small step
+    d.flows = d.flows + f64_sqrt(2.0 / 3.0) * most;
+    var n: f64[9];
+    n[0] = x[0];
+    n[1] = x[5];
+    n[2] = x[4];
+    n[3] = x[5];
+    n[4] = x[1];
+    n[5] = x[3];
+    n[6] = x[4];
+    n[7] = x[3];
+    n[8] = x[2];
+    # The form changes by 1 - p + p²/2, p being the flow, made to keep its volume.
+    var by: f64[9];
+    _tawami_columns_by(&n, &n, 0, &by);
+    for (var k = 0; k < 9; k = k + 1) {
+        by[k] = 0.5 * most * most * by[k] - most * n[k];
+        if (k % 4 == 0) { by[k] = by[k] + 1.0; }
+    }
+    volume = _tawami_cube_slope(&by, &j);
+    var y: f64 = 1.0;                                # its cube root, by Newton's way
+    for (var i = 0; i < 6; i = i + 1) { y = y - (y * y * y - volume) / (3.0 * y * y); }
+    for (var k = 0; k < 9; k = k + 1) { by[k] = by[k] / y; }
+    var a: *f64 = _tawami_dent_row(d, 0);
+    var was: f64[9];
+    for (var k = 0; k < 9; k = k + 1) { was[k] = a[k]; }
+    _tawami_columns_by(&was, &by, 0, a);
+    for (var k = 0; k < 9; k = k + 1) { was[k] = f[k]; }
+    _tawami_columns_by(&was, &by, 0, f);
+    return 1;
+}
+
+# 1 when the form of a cube is so far from a cube that it may not flow on: when it is some 1.8 times as long as it
+# was, or half as high. Beyond that it is springy, as if it never yielded. A lattice goes along with its stuff, and
+# cubes that are flat as cards push their neighbours about. By the sums of squares of the form and of the way back
+# from it, which are 3 for a cube.
+#must_use
+fn _tawami_dent_far(d: *TawamiDent): i64 {
+    var a: *f64 = _tawami_dent_row(d, 0);
+    var j: f64[9];
+    _tawami_cube_slope(a, &j);
+    var one: f64 = 0.0;
+    var two: f64 = 0.0;
+    for (var k = 0; k < 9; k = k + 1) {
+        one = one + a[k] * a[k];
+        two = two + j[k] * j[k];
+    }
+    if (one > 5.0 || two > 5.0) { return 1; }
+    return 0;
+}
+
+# How near a cube as a whole is to its limit where its points are now, from 0 to 1. f: how it is deformed against its
+# form.
+#must_use
+fn _tawami_dent_near(c: *TawamiCube, f: *f64): f64 {
+    var d: *TawamiDent = _tawami_as_dents(c.dent);
+    var back: *f64 = _tawami_dent_row(d, offsetof(TawamiDent, back));
+    var x: f64[6];
+    if (_tawami_dent_pull(c, f, &x) == 0) { return 0.0; }
+    var mean: f64 = (x[0] + x[1] + x[2]) / 3.0;
+    var sum: f64 = 0.0;
+    for (var a = 0; a < 3; a = a + 1) {
+        var s: f64 = x[a] - mean - back[a];
+        var t: f64 = x[3 + a] - back[3 + a];
+        sum = sum + s * s + 2.0 * t * t;
+    }
+    sum = f64_sqrt(sum) / d.limit;
+    if (sum > 1.0) { return 1.0; }
+    return sum;
+}
+
+# How much a cube can still take that is bent within itself, over what it could if nothing else were asked of it, when
+# it is `near` as near to its limit as a whole.
+#
+# Think of a bar two cubes thick that is bent. Its outer fibres are at the limit, and with s for how much of each cube
+# is still elastic, the mean stress in a cube is 1 - s/2, and what bends the cube itself is s - 2/3·s². That is taken
+# here for s up to 1. Below that it is a straight line to 1. A little is always left, so that no corner is loose. The
+# cube as a whole gives way only at its own limit, and not a little before. So two cubes keep a sixth too little of a
+# bend that is twice what they yield at first, and 1 % too little at four times. With four cubes both are within 1 %.
+#must_use
+fn _tawami_dent_room(near: f64): f64 {
+    var s: f64 = 2.0 * (1.0 - near);
+    if (s > 1.0) { return 1.0 - 4.0 / 3.0 * near; }
+    return _tawami_more(s - 2.0 / 3.0 * s * s, 0.01);
+}
+
+# Lets the ways to buckle of a cube give way where they are over what is left of their limit (_tawami_dent_room). f
+# and q: how it is deformed, and how far its corners go to and fro. r: how it is turned. Where the stuff hardens, a
+# limit has moved by as much as its way has given way.
+fn _tawami_dent_buckles(c: *TawamiCube, f: *f64, q: *f64, r: *f64): i64 {
+    var d: *TawamiDent = _tawami_as_dents(c.dent);
+    var firm: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, firm));
+    var rest: *f64 = _tawami_dent_row(d, offsetof(TawamiDent, rest));
+    var most: *f64 = _tawami_dent_row(d, offsetof(TawamiDent, most));
+    var per: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, per));
+    var room: f64 = _tawami_dent_room(_tawami_dent_near(c, f));
+    for (var i = 0; i < 12; i = i + 1) {
+        var all: f64 = firm[i] * (_tawami_along(q + i / 3 * 3, r + i % 3 * 3) - rest[i]) - d.tough * firm[i] * rest[i];
+        var over: f64 = f64_abs(all) - room * most[i];
+        if (!(over > 0.0)) { continue; }
+        over = over / (firm[i] * (1.0 + d.tough));
+        if (all < 0.0) { over = -over; }
+        var end: f64 = 0.025 / per[i % 3];           # a tenth of its side
+        rest[i] = _tawami_more(_tawami_less(rest[i] + over, end), -end);
+    }
+    return 0;
+}
+
+# The cubes in a list from `from` to `end` (src/plan.cyr) take on another form, where their stress is over the limit.
+fn _tawami_dents_flow_ones(w: *TawamiWorld, from, end): i64 {
+    var b: *TawamiBuf = _tawami_cubes(w);
+    var place: *TawamiBuf = _tawami_place(w);
+    for (var i = from; i < end; i = i + 8) {
+        if ((load64(i) & _TAWAMI_AGAIN) != 0) { continue; }
+        var c: *TawamiCube = _tawami_as_cubes(b.ptr + load64(i));
+        if (c.dent == 0) { continue; }
+        var f: f64[9];
+        var q: f64[12];
+        var j: f64[9];
+        var r: f64[9];
+        _tawami_cube_form(c, place.ptr, &f, &q);
+        if (_tawami_dent_flow(c, &f) == 1) { _tawami_cube_ready(w, c); }     # it moves in other ways now
+        var volume: f64 = _tawami_cube_slope(&f, &j);
+        _tawami_cube_turned(&f, &j, volume, &r);
+        _tawami_dent_buckles(c, &f, &q, &r);
+    }
+    return 0;
+}
+
+# The same for a group, at the beginning of a small step. That is when all points are where the last step has left them,
+# and before they fall on. As a cube changes nothing but its own form, all groups can do so at the same time. A job.
+#
+# The force within a small step isn't cut off at the limit (note 020). A cube that is hit so hard has to stop what hits
+# it, and what only pushes back so much lets itself be turned inside out. So with few small steps a blow is stopped a
+# little harder than the stuff could.
+fn _tawami_dents_flow_some(w: *TawamiWorld, about, g): i64 {
+    var from = _tawami_group(w, _TAWAMI_CUBES, g);
+    var end = _tawami_group(w, _TAWAMI_CUBES, g + 1);
+    if (from == end) { return 0; }
+    if (w.fours == 0) { return _tawami_dents_flow_ones(w, from, end); }
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_cubes_desk(w, &room, 0.0, end);
+    var place: *TawamiBuf = _tawami_place(w);
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    while (from < end) {
+        var many = _tawami_formed(cubes.ptr, from);
+        var to = from + 32;
+        while (to < end && _tawami_formed(cubes.ptr, to) == many) { to = to + 32; }
+        if (many > 0 && many < 4) { _tawami_dents_flow_ones(w, from, to); }
+        desk[_TAWAMI_CUBES_TO] = to;
+        while (many == 4 && from < to) {             # past those that are calm
+            from = _tawami_dent_calm_fours(from, place.ptr, desk);
+            if (from < to) { _tawami_dents_flow_ones(w, from, from + 32); }
+            from = from + 32;
+        }
+        from = to;
+    }
+    return 0;
+}

@@ -29,7 +29,7 @@ In a flat pad that sticks to two plates, tetrahedra that each keep their volume 
 this can be done so that bending comes out right is known since Belytschko and Bindeman (1993); the two numbers are ours, from the trial.
 
 **A shape cuts through its cubes, and each counts with what is filled of it.** For that part the volume, the middle and the moments up to the third degree are worked out exactly, but for rounding: the triangles of the surface are cut along the sides of the cubes, and polynomials are summed over the pieces. No place is ever asked whether it is inside, so there is nothing that could be decided
-wrongly. The points share the mass by it.
+wrongly. The points share the mass by it. (Since 0.4.0 none weighs less than a fiftieth of one within the solid, and the others weigh that much less. The mass and its middle are still those of the shape, its products within 0.6 %: [ADR 0032](0032-a-cube-takes-on-a-form.md).)
 
 **The surface has corners of its own**, each at its place in a cube, at the same part of the way between the eight points wherever these go. It needn't be fine where the shape is flat, nor coarse where the cubes are.
 

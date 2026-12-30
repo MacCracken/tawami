@@ -39,8 +39,12 @@ fn filled(what: cstring, s: *TawamiShape, size: f64, far: f64) {
     told("  points", f64_from(tawami_solid_points(&w, solid)));
     var wrong: f64 = apart(&own, &cubes, 11, own[0], far);
     assert(wrong < 0.00000000001, "what is filled has the volume, the middle and the moments of the shape");
+    wrong = apart(&own, &points, 4, own[0], far);
+    assert(wrong < 0.00000000001, "the points weigh as much, with the same middle");
+    # No point weighs less than a fiftieth of a full one, and the others give that up, so these are only nearly so.
     wrong = apart(&own, &points, 8, own[0], far);
-    assert(wrong < 0.00000001, "the points weigh as much, with the same middle and the same products");
+    told("  off its products, over them", wrong);
+    assert(wrong < 0.02, "and nearly the same products");
     assert(f64_abs(tawami_solid_volume(&w, solid) - own[0]) < 0.000000000001 * own[0], "and it says so");
     var most: f64 = 0.0;                             # the surface at rest is the shape
     var to: *f64 = _tawami_f64s(fl_alloc(24 * s.corners));

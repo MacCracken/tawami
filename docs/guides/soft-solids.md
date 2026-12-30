@@ -1,6 +1,6 @@
 # Soft solids
 
-Jelly, foam and rubber in any closed shape. The [cord](../examples/rubber.cyr) and the [ball in a vice](../examples/vice.cyr) are whole programs.
+Jelly, foam and rubber in any closed shape. The [cord](../examples/rubber.cyr), the [ball in a vice](../examples/vice.cyr) and the [lumps of clay](../examples/clay.cyr) are whole programs.
 
 ## A solid in a game
 
@@ -51,6 +51,28 @@ What touches is the shape's surface, cut so finely that no side is longer than o
 - **Take no finer surface than you need.** One with sides about as long as the cubes is right. Each side and face is looked at when something is near, and that is most of what contact costs.
 - **What two hard blows leave of a spin** is a tenth to a quarter too little.
 - **Wind blows past it.** Only cloth and rope feel the air.
+
+## What keeps a dent
+
+Clay, wax, dough and soft metal stay deformed when it was too much for them:
+
+```cyrius
+var lump = tawami_solid(&w, &shape, 0.02, &stuff);
+tawami_solid_yields(&w, lump, 20000.0, 0.0);             # from 20 kPa on, and then with no more
+...
+var much: f64 = tawami_solid_flowed(&w, lump);           # 0.1: as if it had been pulled a tenth longer, once
+```
+
+- **The first number is the yield strength**, in Pa: at which pull or pressure the stuff begins to flow. A material of dravya has it as `yield_strength`. The smaller it is beside `young`, the less springs back.
+- **The second is how stiff it still is while it flows**, as a part of `young`, from 0 to below 1. Take 0 for clay, and a few hundredths for most metals.
+- **It can be asked for at any time**, also with other numbers later: wax that gets warm. With a strength that nothing reaches, such as 1e12, the solid is springy again, in the form that it has by then.
+- **Yielding goes by shape, not by volume** (the rule of von Mises). What is pressed from all sides keeps nothing of it.
+- **Weights and blows leave the dent they should**, and what springs back is right as well. A pressed block is within 0.04 % of its formula. A bar that is bent keeps what it should within 1 % with four cubes across. With two it is 1 % too little when it was bent far, and 15 % when it was bent just beyond the limit.
+- **A cube is never drawn out to more than some 1.8 times its length, nor pressed to less than half.** After that it is springy. So a lump doesn't become a cake.
+- **Take enough small steps** ([below](#how-many-small-steps)): with too few it flows too much.
+- **It takes some two and a half times as long** as jelly.
+
+The surface goes along with the cubes, so a dent has to be some cubes wide to show. A finger's print in a lump of ten centimetres wants cubes of half a centimetre, and that is 8,000 of them.
 
 ## How large the cubes should be
 

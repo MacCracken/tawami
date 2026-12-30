@@ -9,7 +9,7 @@
 # everything where there is no AVX2.
 
 # How many words the desk of a kernel has, where its numbers lie four times each, and what it puts aside.
-const _TAWAMI_DESK = 668;
+const _TAWAMI_DESK = 732;
 
 # _tawami_pull, four springs at a time.
 fn _tawami_pull_fours(from, places, others, desk): i64 {

@@ -113,8 +113,18 @@ fn _tawami_from_patterns(x: *f64): i64 {
 fn _tawami_buckle(m): i64 { return 3 + 3 * (m == 1) + 2 * (m == 2) + 4 * (m == 3); }
 
 # How cube c is deformed where its points are in `row`: F, as three columns of three f64s at `f`, what its sides along
-# x, y and z have become; and at `q` how far its corners go to and fro in the four patterns, three f64s for each.
+# x, y and z have become; and at `q` how far its corners go to and fro in the four patterns, three f64s for each. A cube
+# that has a form of its own is deformed against that.
 fn _tawami_cube_form(c: *TawamiCube, row, f: *f64, q: *f64): i64 {
+    _tawami_cube_form_raw(c, row, f, q);
+    if (c.dent == 0) { return 0; }
+    var was: f64[9];
+    for (var k = 0; k < 9; k = k + 1) { was[k] = f[k]; }
+    return _tawami_columns_by(&was, _tawami_f64s(c.dent), 0, f);
+}
+
+# The same against the lattice, whatever form it has.
+fn _tawami_cube_form_raw(c: *TawamiCube, row, f: *f64, q: *f64): i64 {
     var ids: *i64 = _tawami_cube_row(c, 0);
     var x: f64[8];
     var per: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, per));
@@ -149,6 +159,11 @@ fn _tawami_cube_push(w: *TawamiWorld, c: *TawamiCube, row, tf: *f64, tq: *f64, m
     var place: *TawamiBuf = _tawami_place(w);
     var per: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, per));
     var x: f64[8];
+    var mine: f64[9];
+    if (c.dent != 0) {                               # from its own form back to the lattice
+        _tawami_columns_by(tf, c.dent, 1, &mine);
+        tf = &mine;
+    }
     for (var k = 0; k < 3; k = k + 1) {
         var a: f64 = per[0] * tf[k];
         var b: f64 = per[1] * tf[3 + k];
@@ -289,46 +304,59 @@ fn _tawami_axes_of(s: *f64, ease: *f64, axes: *f64): i64 {
     return 0;
 }
 
-# Makes some cubes ready for small steps of this length: how their points weigh now, in patterns, and what follows from
-# it. A point that is held weighs without end. A job.
+# Makes a cube ready for small steps of this length: how its points weigh now, in patterns, and what follows from it. A
+# point that is held weighs without end.
+fn _tawami_cube_ready(w: *TawamiWorld, c: *TawamiCube): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var hh: f64 = w.small * w.small;
+    var ids: *i64 = _tawami_cube_row(c, 0);
+    var per: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, per));
+    var light: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, light));
+    var cross: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, cross));
+    var loose: f64[6];                           # how easily F moves: xx, yy, zz, yz, zx, xy
+    var x_of: f64[3];
+    for (var j = 0; j < 6; j = j + 1) { loose[j] = 0.0; }
+    for (var j = 0; j < 12; j = j + 1) { cross[j] = 0.0; }
+    for (var p = 0; p < 8; p = p + 1) {
+        var mass: f64 = load64(place.ptr + (ids[p] << 5) + 24);                         # 1 over it
+        light[p] = hh * mass;
+        var x: f64 = _tawami_side_of(p, 0);
+        var y: f64 = _tawami_side_of(p, 1);
+        var z: f64 = _tawami_side_of(p, 2);
+        var g: f64[3];                           # how much of this point is in each column of F
+        g[0] = per[0] * x * (1.0 + c.y * y + c.z * z + c.yz * y * z);
+        g[1] = per[1] * y * (1.0 + c.x * x + c.z * z + c.zx * z * x);
+        g[2] = per[2] * z * (1.0 + c.x * x + c.y * y + c.xy * x * y);
+        if (c.dent != 0) {
+            var a: *f64 = _tawami_f64s(c.dent);
+            x_of[0] = g[0] * a[0] + g[1] * a[1] + g[2] * a[2];
+            x_of[1] = g[0] * a[3] + g[1] * a[4] + g[2] * a[5];
+            x_of[2] = g[0] * a[6] + g[1] * a[7] + g[2] * a[8];
+            for (var j = 0; j < 3; j = j + 1) { g[j] = x_of[j]; }
+        }
+        for (var j = 0; j < 3; j = j + 1) {
+            loose[j] = loose[j] + light[p] * g[j] * g[j];
+            loose[3 + j] = loose[3 + j] + light[p] * g[(j + 1) % 3] * g[(j + 2) % 3];
+            cross[j] = cross[j] + 0.125 * light[p] * x * y * g[j];
+            cross[3 + j] = cross[3 + j] + 0.125 * light[p] * y * z * g[j];
+            cross[6 + j] = cross[6 + j] + 0.125 * light[p] * z * x * g[j];
+            cross[9 + j] = cross[9 + j] + 0.125 * light[p] * x * y * z * g[j];
+        }
+    }
+    _tawami_to_patterns(light);
+    for (var p = 0; p < 8; p = p + 1) { light[p] = light[p] / 64.0; }
+    _tawami_axes_of(&loose, _tawami_cube_row(c, offsetof(TawamiCube, ease)),
+      _tawami_cube_row(c, offsetof(TawamiCube, axes)));
+    return 0;
+}
+
+# The same for some cubes. A job.
 fn _tawami_cubes_ready_some(w: *TawamiWorld, about, k): i64 {
     var b: *TawamiBuf = _tawami_cubes(w);
-    var place: *TawamiBuf = _tawami_place(w);
     var tasks = _tawami_tasks(b.len, _TAWAMI_CUBES_FEW);
-    var hh: f64 = w.small * w.small;
     var end = _tawami_part_of(b.len, tasks, k + 1);
     for (var i = _tawami_part_of(b.len, tasks, k); i < end; i = i + 1) {
-        var c: *TawamiCube = _tawami_as_cubes(b.ptr) + i;
-        var ids: *i64 = _tawami_cube_row(c, 0);
-        var per: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, per));
-        var light: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, light));
-        var cross: *f64 = _tawami_cube_row(c, offsetof(TawamiCube, cross));
-        var loose: f64[6];                           # how easily F moves: xx, yy, zz, yz, zx, xy
-        for (var j = 0; j < 6; j = j + 1) { loose[j] = 0.0; }
-        for (var j = 0; j < 12; j = j + 1) { cross[j] = 0.0; }
-        for (var p = 0; p < 8; p = p + 1) {
-            var mass: f64 = load64(place.ptr + (ids[p] << 5) + 24);                         # 1 over it
-            light[p] = hh * mass;
-            var x: f64 = _tawami_side_of(p, 0);
-            var y: f64 = _tawami_side_of(p, 1);
-            var z: f64 = _tawami_side_of(p, 2);
-            var g: f64[3];                           # how much of this point is in each column of F
-            g[0] = per[0] * x * (1.0 + c.y * y + c.z * z + c.yz * y * z);
-            g[1] = per[1] * y * (1.0 + c.x * x + c.z * z + c.zx * z * x);
-            g[2] = per[2] * z * (1.0 + c.x * x + c.y * y + c.xy * x * y);
-            for (var j = 0; j < 3; j = j + 1) {
-                loose[j] = loose[j] + light[p] * g[j] * g[j];
-                loose[3 + j] = loose[3 + j] + light[p] * g[(j + 1) % 3] * g[(j + 2) % 3];
-                cross[j] = cross[j] + 0.125 * light[p] * x * y * g[j];
-                cross[3 + j] = cross[3 + j] + 0.125 * light[p] * y * z * g[j];
-                cross[6 + j] = cross[6 + j] + 0.125 * light[p] * z * x * g[j];
-                cross[9 + j] = cross[9 + j] + 0.125 * light[p] * x * y * z * g[j];
-            }
-        }
-        _tawami_to_patterns(light);
-        for (var p = 0; p < 8; p = p + 1) { light[p] = light[p] / 64.0; }
-        _tawami_axes_of(&loose, _tawami_cube_row(c, offsetof(TawamiCube, ease)),
-          _tawami_cube_row(c, offsetof(TawamiCube, axes)));
+        _tawami_cube_ready(w, _tawami_as_cubes(b.ptr) + i);
     }
     return 0;
 }
@@ -647,25 +675,12 @@ fn _tawami_solve_three(m: *f64, b: *f64, x: *f64): i64 {
     return 1;
 }
 
-# The cubes of group g hold their points together (remember = 0), or give them the speed that they know of (1): with
-# kernels, where there are any (src/more.cyr). Four that hold one that is crushed are left to the loops above.
-fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
-    var from = _tawami_group(w, _TAWAMI_CUBES, g);
-    var end = _tawami_group(w, _TAWAMI_CUBES, g + 1);
-    if (from == end) { return 0; }
-    var ones = &_tawami_cube_hold_ones;
-    if (remember == 1) { ones = &_tawami_cube_remember_ones; }
-    if (w.fours == 0) { return fncall3(ones, w, from, end); }
-    var kernel = &_tawami_cube_hold_fours;
-    if (w.teach_cubes > 0.0) { kernel = &_tawami_cube_hold_learn; }
-    var much: f64 = w.small * w.small;
-    if (remember == 1) {
-        kernel = &_tawami_cube_remember_fours;
-        much = w.small;
-    }
-    var room: i64[_TAWAMI_DESK + 8];
-    var desk: *i64 = _tawami_desk_at(&room);
-    var x: f64[13];                                  # what the kernels name in CUBE_NUMBERS
+# The desk of a kernel for cubes in the room at `room`: what they name in CUBE_NUMBERS and DENT_NUMBERS
+# (scripts/fours.py), four times each, and then where the list ends, the first of all cubes, and the row of speeds.
+# much: h², or h.
+fn _tawami_cubes_desk(w: *TawamiWorld, room, much: f64, end): *i64 {
+    var desk: *i64 = _tawami_desk_at(room);
+    var x: f64[20];
     x[0] = 0.0;
     x[1] = 1.0;
     x[2] = -0.0;
@@ -679,20 +694,86 @@ fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
     x[10] = 0.005;
     x[11] = much;
     x[12] = w.teach_cubes;
-    _tawami_put_all(desk, 0, &x, 13);
-    var place: *TawamiBuf = _tawami_place(w);
+    x[13] = 0.4;                                     # those of forms, as src/dent.cyr has them
+    x[14] = 2.5;
+    x[15] = 3.0;
+    x[16] = 2.0;
+    x[17] = 5.0;
+    x[18] = 4.0 / 3.0;
+    x[19] = 2.0 / 3.0;
+    _tawami_put_all(desk, 0, &x, 20);
     var speed: *TawamiBuf = _tawami_speed(w);
     var cubes: *TawamiBuf = _tawami_cubes(w);
-    desk[52] = end;
-    desk[53] = cubes.ptr;
-    desk[54] = speed.ptr;
+    desk[_TAWAMI_CUBES_TO] = end;
+    desk[_TAWAMI_CUBES_TO + 1] = cubes.ptr;
+    desk[_TAWAMI_CUBES_TO + 2] = speed.ptr;
+    return desk;
+}
+
+# Which word of that desk says where the list ends.
+const _TAWAMI_CUBES_TO = 80;
+
+# The cubes of group g hold their points together (remember = 0), or give them the speed that they know of (1): with
+# kernels, where there are any (src/more.cyr). Four that hold one that is crushed are left to the loops above, and so
+# are four of which some have a form of their own and others not.
+fn _tawami_cubes_in(w: *TawamiWorld, g, remember): i64 {
+    var from = _tawami_group(w, _TAWAMI_CUBES, g);
+    var end = _tawami_group(w, _TAWAMI_CUBES, g + 1);
+    if (from == end) { return 0; }
+    var ones = &_tawami_cube_hold_ones;
+    if (remember == 1) { ones = &_tawami_cube_remember_ones; }
+    if (w.fours == 0) { return fncall3(ones, w, from, end); }
+    var plain = &_tawami_cube_hold_fours;
+    var formed = &_tawami_dent_hold_fours;
+    if (w.teach_cubes > 0.0) {
+        plain = &_tawami_cube_hold_learn;
+        formed = &_tawami_dent_hold_learn;
+    }
+    var much: f64 = w.small * w.small;
+    if (remember == 1) {
+        plain = &_tawami_cube_remember_fours;
+        formed = &_tawami_dent_remember_fours;
+        much = w.small;
+    }
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_cubes_desk(w, &room, much, end);
+    var place: *TawamiBuf = _tawami_place(w);
+    var cubes: *TawamiBuf = _tawami_cubes(w);
+    var dents: *TawamiBuf = _tawami_dents(w);
     while (from < end) {
-        from = fncall3(kernel, from, place.ptr, desk);
-        if (from >= end) { break; }
-        fncall3(ones, w, from, from + 32);
-        from = from + 32;
+        var to = end;
+        var kernel = plain;
+        if (dents.len > 0) {                         # as far as it goes on in the same way
+            var many = _tawami_formed(cubes.ptr, from);
+            to = from + 32;
+            while (to < end && _tawami_formed(cubes.ptr, to) == many) { to = to + 32; }
+            if (many > 0) { kernel = formed; }
+            if (many > 0 && many < 4) {
+                fncall3(ones, w, from, to);
+                from = to;
+                continue;
+            }
+            desk[_TAWAMI_CUBES_TO] = to;
+        }
+        while (from < to) {
+            from = fncall3(kernel, from, place.ptr, desk);
+            if (from >= to) { break; }
+            fncall3(ones, w, from, from + 32);
+            from = from + 32;
+        }
     }
     return 0;
+}
+
+# How many of the four cubes in the list at `at` have a form of their own. cubes: the first of all cubes.
+#must_use
+fn _tawami_formed(cubes, at): i64 {
+    var many = 0;
+    for (var k = 0; k < 4; k = k + 1) {
+        var c: *TawamiCube = _tawami_as_cubes(cubes + (load64(at + 8 * k) & (0 - 2)));
+        many = many + (c.dent != 0);
+    }
+    return many;
 }
 
 # One cube holds its points together: it finds the slopes of its energy at the end of the small step, and moves its
@@ -709,6 +790,8 @@ fn _tawami_cube_hold(w: *TawamiWorld, c: *TawamiCube): i64 {
     _tawami_cube_form(c, place.ptr, &f, &q);
     _tawami_columns(&f, knows, &old);
     _tawami_cube_obey(c, &f, &old, &tf, &r);
+    var rest: *f64 = 0;                              # where its ways to buckle rest (src/dent.cyr)
+    if (c.dent != 0) { rest = _tawami_f64s(c.dent + offsetof(TawamiDent, rest)); }
     var learn: f64 = w.teach_cubes;
     if (learn > 0.0) { _tawami_cube_learn(&f, &r, &tf, knows, learn); }
 
@@ -737,6 +820,12 @@ fn _tawami_cube_hold(w: *TawamiWorld, c: *TawamiCube): i64 {
         t[0] = (firm[0] * (x * r[0] + y * r[1] + z * r[2]) - keeps[0]) / (1.0 + firm[0] * easy);
         t[1] = (firm[1] * (x * r[3] + y * r[4] + z * r[5]) - keeps[1]) / (1.0 + firm[1] * easy);
         t[2] = (firm[2] * (x * r[6] + y * r[7] + z * r[8]) - keeps[2]) / (1.0 + firm[2] * easy);
+        if (c.dent != 0) {
+            t[0] = t[0] - firm[0] * rest[0] / (1.0 + firm[0] * easy);
+            t[1] = t[1] - firm[1] * rest[1] / (1.0 + firm[1] * easy);
+            t[2] = t[2] - firm[2] * rest[2] / (1.0 + firm[2] * easy);
+            rest = rest + 3;
+        }
         keeps[0] = keeps[0] + learn * t[0];
         keeps[1] = keeps[1] + learn * t[1];
         keeps[2] = keeps[2] + learn * t[2];
@@ -751,7 +840,8 @@ fn _tawami_cube_hold(w: *TawamiWorld, c: *TawamiCube): i64 {
     # As the law is only nearly kept in one round, and as the directions r turn with F, all this would make it spin.
     for (var n = 0; n < 3; n = n + 1) { _tawami_add_cross(&tf + 24 * n, &f + 24 * n, &spin); }
     _tawami_cube_turn_by(&f, &r, &spin, &tf);
-    return _tawami_cube_push(w, c, place.ptr, &tf, &tq, w.small * w.small, 0);
+    _tawami_cube_push(w, c, place.ptr, &tf, &tq, w.small * w.small, 0);
+    return 0;
 }
 
 # Adds a × b to the three f64s at `sum`.
@@ -792,6 +882,13 @@ fn _tawami_cube_learn(f: *f64, r: *f64, tf: *f64, knows: *f64, learn: f64): i64 
 
 # ── forces and energy, where the points are ─────────────────────────────────────────────────────────────────────────
 
+# Where way `j` to buckle rests in a cube.
+#inline
+fn _tawami_cube_rests(c: *TawamiCube, j): f64 {
+    if (c.dent == 0) { return 0.0; }
+    return load64(c.dent + offsetof(TawamiDent, rest) + 8 * j);
+}
+
 # Adds the force of each cube to those in `rows`, as its form has it.
 fn _tawami_cube_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
     var place: *TawamiBuf = _tawami_place(w);
@@ -813,7 +910,9 @@ fn _tawami_cube_forces(w: *TawamiWorld, rows: *TawamiBuf): i64 {
         _tawami_cube_turned(&f, &j, volume, &r);
         for (var m = 0; m < 4; m = m + 1) {
             var t: f64[3];
-            for (var a = 0; a < 3; a = a + 1) { t[a] = firm[3 * m + a] * _tawami_along(&q + 24 * m, &r + 24 * a); }
+            for (var a = 0; a < 3; a = a + 1) {
+                t[a] = firm[3 * m + a] * (_tawami_along(&q + 24 * m, &r + 24 * a) - _tawami_cube_rests(c, 3 * m + a));
+            }
             _tawami_together(&t, &r, &tq + 24 * m);
         }
         _tawami_cube_unspin(&f, &r, &q, &tq, &tf);
@@ -845,7 +944,7 @@ fn _tawami_cube_energy(w: *TawamiWorld): f64 {
         e = e + (volume - x) * (press + 0.5 * swell * (volume - x));
         for (var m = 0; m < 4; m = m + 1) {
             for (var a = 0; a < 3; a = a + 1) {
-                var far: f64 = _tawami_along(&q + 24 * m, &r + 24 * a);
+                var far: f64 = _tawami_along(&q + 24 * m, &r + 24 * a) - _tawami_cube_rests(c, 3 * m + a);
                 e = e + 0.5 * firm[3 * m + a] * far * far;
             }
         }

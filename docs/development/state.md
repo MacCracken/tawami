@@ -38,10 +38,10 @@
   ([note 010](../architecture/010-rubbing-needs-a-memory.md)). Of 96 cloths that fell on a small table and on themselves, 12 have more than 5 mN left after some three seconds, and the worst 31. Before phase 4.3 it was 7, and 20; the middle one is the same, 1.6 mN, and a difference like that comes by chance in one of six tries, so it isn't settled whether they got worse.
   In a heap or a stack of many layers a few millinewtons are left, and it creeps by up to a tenth of a millimetre in a second; with 80 it is a few thousandths. Cloths that are sewn together by springs without a length push each other apart at the seam. A knot that is pulled very tight may stay pressed flat ([note 013](../architecture/013-one-knot-says-nothing.md)). No part of a cloth shelters another from the wind, the air has no mass, and how often a flag flaps hasn't been compared with a real one ([ADR 0021](../adr/0021-the-air-meets-plates.md)). In a smooth wedge of a few degrees `tawami_pressure` says too little ([note 008](../architecture/008-between-two-bodies.md)).
   Stiff solids want many small steps: rubber in cubes of a centimetre 765 in a frame for a mistake of 1 %, jelly 85 ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)). One that is scrambled by more than one and a half of its cubes may stay in a wrong form, and a bar one cube thick twists by itself when it is pulled to more than some 1.2 times its length between two clamps ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md)). `tawami_rest` leaves solids where settling has put them.
-  A ball that is pressed flat needs cubes: with one between the middle and the rim of the place that is pressed it is a fifth too stiff, with two 4 % ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). When solids hit each other hard, a tenth to a quarter of the spin gets lost with 40 small steps in a frame. The legs of a U that are less than a cube apart can go through each other. With points of a lattice that weigh next to nothing, beside a cube that is hardly filled, up to a ten-thousandth of a solid's weight
-  is left when it rests. Solids don't feel the air.
+  A ball that is pressed flat needs cubes: with one between the middle and the rim of the place that is pressed it is a fifth too stiff, with two 4 % ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). When solids hit each other hard, a tenth to a quarter of the spin gets lost with 40 small steps in a frame. The legs of a U that are less than a cube apart can go through each other. Solids don't feel the air.
+  A solid that yields flows too much with fewer small steps than `tawami_steps_wanted` asks for, no cube of it is ever pressed to less than half its height, and lumps that hit something with more than 8 m/s may blow up for a moment, with 1,200 small steps in a second ([ADR 0032](../adr/0032-a-cube-takes-on-a-form.md)).
   In a sheet bending and pull don't know of each other, a wide one is as soft as a strip, and a pull along metal that is held at both ends builds up slowly ([ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md)). Cloth and sheets that spin freely with fewer small steps than `tawami_steps_wanted` asks for, and without drag, build up waves and win energy; with that many they don't.
-- **Phase 5.1 is half done**: sheets of metal, paper and plastic stay bent, drawn out or twisted when it was too much for them (`tawami_sheet`, [ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)). Solids that keep a dent come next.
+- **Phase 5.1 is done**: sheets of metal, paper and plastic stay bent, drawn out or twisted when it was too much for them (`tawami_sheet`, [ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)), and solids keep a dent (`tawami_solid_yields`, [ADR 0032](../adr/0032-a-cube-takes-on-a-form.md), [guide](../guides/soft-solids.md#what-keeps-a-dent)). Next is 5.2, what parts.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
@@ -53,7 +53,7 @@
 
 ## Tests
 
-- 49 suites with 2,079 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 917 numbers, is the same on all of them to
+- 51 suites with 2,131 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 952 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -72,18 +72,20 @@
 - what of a solid touches (`tests/coat.tcyr`): the coats of seven shapes are closed, as large as the shapes, and no coarser than the cubes; and riders go where their cubes go
 - solids that touch: what stands, slides, lies in a groove, is in a vice and is flung at edges (`tests/soft-touch.tcyr`); two that meet in the air, a tower, a block on a block, and a lump in a cloth (`tests/soft-pair.tcyr`); who sleeps and what wakes them (`tests/nap-soft.tcyr`); and a cloth on a solid that is brought to rest (`tests/rest-soft.tcyr`)
 - what stays bent: the law of a crease against a section of fibres, slopes, stiffness and flow (`tests/bent.tcyr`); strips of steel and plastic against formulas (`tests/strip.tcyr`); and sheets as a whole: a beam, a fold, a twist, being led (`tests/sheet.tcyr`)
+- what keeps a dent (`tests/dent.tcyr`, `tests/dent-bar.tcyr`): every force against the slope of the energy; a cube under a weight that comes and goes, against the law; clay and jelly that fall; and bars that are bent and let go, against a section of fibres
 - nothing dips in (`tests/dips.tcyr`): 1,772 threads and faces that are flung at a box, a ball, a disc and a gap, how deep they are by plain formulas in every small step, and the same without kernels
-- the kernels (`tests/fours.tcyr`): contacts, looks, searches, cubes and riders with random numbers, with them and without, to the last bit
-- twelve fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
+- the kernels (`tests/fours.tcyr`): contacts, looks, searches, cubes with and without forms of their own, and riders with random numbers, with them and without, to the last bit
+- thirteen fuzzers under poisoned memory: 600 random worlds with ropes, bends and cloths, some in air and some in a wind, each moved twice, first without kernels and then with them and by several threads, and 3,000 calls with odd numbers; 600 with bodies; 400 random worlds brought to rest, each twice,
   of which 40 are not reached and more than 60 would be an error; 400 with crumpled cloths that become parts of models, with 2,000 odd calls; 30 crowds that are thrown at each other, each small step looked at; 60 worlds with bodies and cloth on
   cloth; and 16 scenes with bodies brought to rest, of which 1 is not reached, and more than 2 would be an error
 - the eighth: 30 random rooms in which cloths and ropes fall asleep, are touched and pushed, and wake (`tests/nap.fcyr`): who hangs together sleeps together, a sleeper doesn't move by a bit, nothing passes through anything, and several threads give the same bits
 - the ninth: 1,500 random lumps that are filled, against the same formula, and as many that are broken, which are refused and leave nothing behind (`tests/solid.fcyr`)
 - the tenth: 300 random lumps of any stuff that are thrown, crushed and held (`tests/thrown.fcyr`): none gets lost, and with kernels, without them and with several threads they end alike
 - the eleventh: 24 random worlds in which solids are thrown at each other, at bodies and at cloths, in most of which each small step is looked at by the second program (`tests/bumps.fcyr`): nothing passes, nothing dips in, nothing wins energy, and all ways of working end alike
-- the twelfth: 50 random sheets, thrown and crumpled (`tests/dent.fcyr`): nothing pulls harder than its law lets it, motion stays, no energy is won, and all ways of working end alike
-- eleven examples with the output they must print
-- a small room with everything in it (`tests/room.cyr`), which takes each of the 82 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
+- the twelfth: 49 random sheets, thrown and crumpled (`tests/dent.fcyr`): nothing pulls harder than its law lets it, motion stays, no energy is won, and all ways of working end alike
+- the thirteenth: 40 random worlds with lumps that yield (`tests/clay.fcyr`), in 36 of which one keeps a dent: no energy is won, motion stays, and all ways of working end alike
+- twelve examples with the output they must print
+- a small room with everything in it (`tests/room.cyr`), which takes each of the 86 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
 - `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
 ## Speed
@@ -118,6 +120,8 @@ What could still help:
 A lattice of 7,600 cubes in a ring with 1,536 corners is laid in 23 ms, and where its surface is takes 0.3 ms. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight, and one of 64 cubes 0.18 ms. Without kernels the first takes 41 ms.
 
 When solids touch, with half of the 16 hardware threads busy with other work, in ms: a block of 1,000 cubes takes 4.2 on a floor and 3.7 in the air with one thread, 1.6 and 1.2 with eight. A ball of 300 cubes on a floor takes 3.7, two of them that fall over each other 24 with one thread and 7.6 with eight, and a cloth of 16 × 16 points over such a ball 15. To lay the ring of 7,600 cubes takes 42 ms now, with its coat. Cloth pays next to nothing for it: 2 % more instructions where it falls on a table and on itself, and 0.5 % more in `tawami_rest`. A quiet machine has not measured any of this yet.
+
+What yields, with as much other work on the machine as it has hardware threads: a ball of clay of 300 cubes on a floor takes 14 ms with one thread and 8 with eight, where one of jelly takes 6 at the same time, and up to 52 in the frame in which it hits the floor with 4 m/s. Without kernels it takes 71.
 
 A world of 1,024 points that sleep takes 3 µs for a frame.
 

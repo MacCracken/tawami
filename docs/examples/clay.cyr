@@ -1,0 +1,103 @@
+# clay.cyr — three lumps of ten centimetres fall from a metre: jelly, clay, and soft clay. How high each of them still
+# is when it has come to rest, and how much it has flowed.
+#
+#     cyrius build docs/examples/clay.cyr build/clay && build/clay
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in
+# docs/guides/soft-solids.md.
+
+include "dist/tawami.cyr"
+
+# A ball of 32 corners around the origin, 5 cm in radius: a corner at each end and three rings of ten.
+fn ball(s: *TawamiShape, places: *f64, faces: *i64) {
+    var n = 0;
+    for (var j = 0; j <= 4; j = j + 1) {
+        var up: f64 = 3.141592653589793 * f64_from(j) / 4.0;
+        for (var i = 0; i < 10 && (i == 0 || (j > 0 && j < 4)); i = i + 1) {
+            var q: f64 = 6.283185307179586 * f64_from(i) / 10.0;
+            places[3 * n] = 0.05 * ganita_f64_sin_cr(up) * ganita_f64_cos_cr(q);
+            places[3 * n + 1] = 0.05 * ganita_f64_cos_cr(up);
+            places[3 * n + 2] = 0.05 * ganita_f64_sin_cr(up) * ganita_f64_sin_cr(q);
+            n = n + 1;
+        }
+    }
+    var t = 0;
+    for (var i = 0; i < 10; i = i + 1) {
+        var k = (i + 1) % 10;
+        t = face(faces, t, 0, 1 + k, 1 + i);
+        for (var j = 0; j < 2; j = j + 1) {
+            var a = 1 + 10 * j;
+            t = face(faces, t, a + i, a + k, a + 10 + k);
+            t = face(faces, t, a + i, a + 10 + k, a + 10 + i);
+        }
+        t = face(faces, t, 31, 21 + i, 21 + k);
+    }
+    s.places = places;
+    s.corners = n;
+    s.faces = faces;
+    s.triangles = t;
+    return 0;
+}
+
+# Writes down triangle `t`, and returns the number of the next.
+fn face(faces: *i64, t, a, b, c): i64 {
+    faces[3 * t] = a;
+    faces[3 * t + 1] = b;
+    faces[3 * t + 2] = c;
+    return t + 1;
+}
+
+# Drops one, and prints what has become of it. yields: from which stress on it stays deformed, Pa; 0 for never.
+fn drop(name: cstring, yields: f64) {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var at: f64[3];
+    var side: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        at[k] = 0.0;
+        side[k] = f64_from(k == 0);
+        up[k] = f64_from(k == 1);
+    }
+    tawami_floor(&w, &at, &up, 0.5);
+    var s: TawamiShape;
+    var places: f64[96];
+    var faces: i64[180];
+    ball(&s, &places, &faces);
+    var stuff: TawamiStuff;
+    stuff.density = 1600.0;                          # kg/m³
+    stuff.young = 500000.0;                          # Pa
+    stuff.poisson = 0.4;
+    var lump = tawami_solid(&w, &s, 0.02, &stuff);
+    if (yields > 0.0) { tawami_solid_yields(&w, lump, yields, 0.0); }
+    # The end of the fall: a centimetre above the floor, with the speed of a metre.
+    at[1] = 0.06;
+    tawami_solid_put(&w, lump, &at, &side, &up);
+    for (var i = lump; i < lump + tawami_solid_points(&w, lump); i = i + 1) { tawami_push(&w, i, 0.0, -4.43, 0.0); }
+    for (var i = 0; i < 10; i = i + 1) { tawami_frame(&w); }
+    tawami_settle(&w, 1.5);                          # the jelly would bounce for much longer
+    var now: f64[96];
+    tawami_solid_surface(&w, lump, &now);
+    var high: f64 = 0.0;
+    for (var i = 0; i < 32; i = i + 1) { if (now[3 * i + 1] > high) { high = now[3 * i + 1]; } }
+    print(name, strlen(name));
+    fmt_float(100.0 * high, 1);
+    print(" cm high, has flowed by ", 24);
+    fmt_int(f64_to(100.0 * tawami_solid_flowed(&w, lump) + 0.5));
+    println(" %");
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { println(tawami_error_text(tawami_error(&w))); }
+    tawami_drop(&w);
+    return 0;
+}
+
+# The three of them.
+fn main(): i64 {
+    alloc_init();
+    drop("jelly:     ", 0.0);
+    drop("clay:      ", 30000.0);
+    drop("soft clay: ", 10000.0);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -388,6 +388,18 @@ fn _tawami_mesh_pull(w: *TawamiWorld, s: *TawamiMesh, p: *TawamiPlate, n: *f64):
 #inline
 fn _tawami_mises(x: f64, y: f64, z: f64): f64 { return x * x - x * y + y * y + 3.0 * z * z; }
 
+# How far a thread or diagonal of a sheet may become longer or shorter for good: to half as long again, or by a third.
+# Metal tears before that, and paper much sooner. Beyond it a mesh is springy.
+const _TAWAMI_MESH_LONG = 1.5;
+const _TAWAMI_MESH_SHORT = 0.67;
+
+# 1 when spring `i`, which was `long`, has become as long or as short as it may.
+#must_use
+fn _tawami_drawn_out(w: *TawamiWorld, i, long: f64): i64 {
+    var s: *TawamiSpring = _tawami_spring_at(w, i);
+    return s.length > _TAWAMI_MESH_LONG * long || s.length < _TAWAMI_MESH_SHORT * long;
+}
+
 # How stiff spring `i` is in this small step, by itself and by the masses that it has to move, in N/m; and at `share`
 # how much of it belongs to a mesh, whose own half of a thread has the stiffness `half`: all of it at the edge of a
 # sheet, a half elsewhere. 0 for a diagonal, which belongs to one mesh only.
@@ -406,6 +418,11 @@ fn _tawami_firm(w: *TawamiWorld, i, half: f64, share: *f64): f64 {
 # rule, which is nearly a straight line (Simo and Taylor 1986). What it flows is how much longer its springs become, and
 # by that its limit moves, where the stuff hardens. Most of it is what the masses let them go, and not what was elastic.
 fn _tawami_mesh_flow(w: *TawamiWorld, s: *TawamiMesh, p: *TawamiPlate, n: *f64): i64 {
+    if (_tawami_drawn_out(w, s.top, p.x) == 1 || _tawami_drawn_out(w, s.bottom, p.x) == 1
+      || _tawami_drawn_out(w, s.left, p.y) == 1 || _tawami_drawn_out(w, s.right, p.y) == 1
+      || _tawami_drawn_out(w, s.one, p.slant) == 1 || _tawami_drawn_out(w, s.two, p.slant) == 1) {
+        return 0;
+    }
     var x: f64 = n[0] - s.back_x;
     var y: f64 = n[1] - s.back_y;
     var z: f64 = n[2] - s.back_xy;

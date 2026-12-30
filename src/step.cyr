@@ -412,6 +412,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     var solids: *TawamiBuf = _tawami_solids(w);
     var leads: *TawamiBuf = _tawami_leads(w);
     if (leads.len > 0) { _tawami_lead_speed(w, count); }
+    var dents: *TawamiBuf = _tawami_dents(w);
     var rides = riders.len > 0;
     if (learn > 0.0) { w.knows = 1; }
     var touch = tawami_bodies(w) > 0;
@@ -445,6 +446,7 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (touch == 1 && woke == 1 && _tawami_pair_up(w, _tawami_place(w), w.reach) == 0) {
             return _tawami_fail(w, TAWAMI_ERR_MEMORY);
         }
+        if (dents.len > 0) { _tawami_do(w, &_tawami_dents_flow_some, 0, 2 * w.strips - 1); }
         if (w.knows == 1) { _tawami_for_rules(w, &_tawami_remember_some); }
         if (touch == 1) {
             _tawami_skin_remember(w);

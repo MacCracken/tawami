@@ -1,0 +1,170 @@
+# clay.fcyr — random lumps and blocks that keep a dent, of any stuff from foam to clay, with and without hardening:
+# thrown at each other in empty space, and at a floor. Their motion has to stay the same where nothing holds them, no
+# energy may be won, and the form that a cube takes on keeps its volume.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+
+# Three numbers.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# 10 to the power of a number between a and b.
+fn power(a: f64, b: f64): f64 {
+    var x: f64 = 0.5 * (a + b) + 0.5 * (b - a) * part();
+    var y: f64 = ganita_f64_exp_cr(2.302585092994046 * x);
+    return y;
+}
+
+# Motion, spin and energy, seven numbers.
+fn all_of(w: *TawamiWorld, out: *f64) {
+    for (var k = 0; k < 7; k = k + 1) { out[k] = 0.0; }
+    for (var i = 0; i < tawami_points(w); i = i + 1) {
+        var p: *f64 = _tawami_row(_tawami_place(w), i);
+        var v: *f64 = _tawami_row(_tawami_speed(w), i);
+        for (var k = 0; k < 3; k = k + 1) {
+            out[k] = out[k] + v[3] * v[k];
+            out[3 + k] = out[3 + k] + v[3] * (p[(k + 1) % 3] * v[(k + 2) % 3] - p[(k + 2) % 3] * v[(k + 1) % 3]);
+            out[6] = out[6] + 0.5 * v[3] * v[k] * v[k];
+        }
+    }
+    return 0;
+}
+
+# The mass of a point.
+fn mass_of(w: *TawamiWorld, i): f64 {
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), i);
+    return v.w;
+}
+
+# In how many worlds a lump got a dent.
+var dented = 0;
+
+# One to three lumps and blocks, thrown at each other, and at a floor if there is one, by up to 10 m/s. World `turn`,
+# made anew from its number, by some threads and with or without kernels. judge: whether somebody looks. The places of
+# all points at the end, mixed into one number.
+fn world(h: *Shape, turn, threads, fours, judge): i64 {
+    seed = 88172645463325252 + 7000003 * turn;
+    for (var i = 0; i < 8; i = i + 1) { next(); }
+    var w: TawamiWorld;
+    tawami_init(&w);
+    w.fours = w.fours & fours;
+    tawami_threads(&w, threads);
+    var free = turn % 2 == 0;
+    var steps = 1 + below(3);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    var a: f64[3];
+    var b: f64[3];
+    if (free == 0) {
+        tawami_gravity(&w, 0.0, -9.81, 0.0);
+        set(&a, 0.0, 0.0, 0.0);
+        set(&b, 0.0, 1.0, 0.0);
+        tawami_floor(&w, &a, &b, 0.3);
+    }
+    var many = 1 + below(3);
+    for (var i = 0; i < many; i = i + 1) {
+        var s: *TawamiShape = begin(h);
+        if (below(2) == 0) {
+            add_box(s, -0.05, -0.04, -0.03, 0.05, 0.04, 0.03, 0);
+        } else {
+            var far: f64[60];
+            for (var k = 0; k < 60; k = k + 1) { far[k] = 0.05 + 0.01 * part(); }
+            add_ball(s, 4 + below(5), 2 + below(3), &far);
+        }
+        var m: *TawamiStuff = stuff();
+        m.density = power(2.5, 3.5);
+        m.young = power(4.0, 5.7);
+        m.poisson = 0.45 * f64_abs(part());
+        var id = tawami_solid(&w, s, 0.03 + 0.01 * part(), m);
+        var harden: f64 = 0.0;
+        if (below(2) == 0) { harden = 0.3 * f64_abs(part()); }
+        # One of them may never yield, so that some cubes have kernels and others not.
+        if (i == 0 || below(3) > 0) { tawami_solid_yields(&w, id, m.young * power(-3.0, -0.7), harden); }
+        set(&a, 0.12 * f64_from(i) - 0.1, 0.1 + 0.02 * part(), 0.02 * part());
+        set(&b, 1.0, 0.0, 0.0);
+        var up: f64[3];
+        set(&up, 0.0, 1.0, 0.0);
+        tawami_solid_put(&w, id, &a, &b, &up);
+        var fast: f64 = power(-0.5, 1.0);
+        var down: f64 = -fast * f64_abs(part()) * f64_from(1 - free);
+        for (var k = id; k < id + tawami_solid_points(&w, id); k = k + 1) {
+            tawami_push(&w, k, -8.0 * fast * a[0], down, 0.1 * fast * part());
+        }
+    }
+    if (many > 1) { tawami_each_other(&w, 0.3); }
+    # Enough small steps for the stiffest of them, or a hard blow turns cubes inside out, and these don't find back.
+    tawami_rate(&w, 1000, steps);
+    var want = tawami_steps_wanted(&w, 0.3);
+    if (want > steps) { tawami_rate(&w, 1000, want); }
+    var then: f64[7];
+    var now: f64[7];
+    all_of(&w, &then);
+    # What a floor can add: all of the height.
+    for (var i = 0; i < tawami_points(&w) && free == 0; i = i + 1) { then[6] = then[6] + mass_of(&w, i) * 9.81 * 0.2; }
+    var most: f64 = 0.0;
+    var far: f64 = 0.0;
+    var forms: *TawamiBuf = _tawami_dents(&w);
+    for (var i = 0; i < 120; i = i + 1) {
+        tawami_frame(&w);
+        for (var k = 0; k < forms.len && judge == 1; k = k + 1) {
+            var d: *TawamiDent = _tawami_as_dents(forms.ptr) + k;
+            var own: *f64 = _tawami_dent_row(d, 0);
+            var j: f64[9];
+            most = worse(most, _tawami_cube_slope(own, &j) - 1.0);
+            var sum: f64 = _tawami_along(own, own) + _tawami_along(own + 3, own + 3);
+            far = worse(far, sum + _tawami_along(own + 6, own + 6));
+        }
+    }
+    if (tawami_error(&w) != TAWAMI_ERR_NONE) { broken(tawami_error_text(tawami_error(&w)), turn); }
+    if (judge == 1) {
+        if (!(most < 0.000000001)) { broken("a form has lost its volume", turn); }
+        if (!(far < 9.0)) { broken("a form is too far from a cube", turn); }
+        all_of(&w, &now);
+        for (var k = 0; k < 3 && free == 1; k = k + 1) {
+            if (!(f64_abs(now[k] - then[k]) < 0.000000001 * f64_sqrt(then[6]))) { broken("motion", turn); }
+        }
+        if (!(now[6] + _tawami_cube_energy(&w) <= then[6])) { broken("energy was won", turn); }
+        for (var k = 0; k < forms.len; k = k + 1) {
+            var d: *TawamiDent = _tawami_as_dents(forms.ptr) + k;
+            if (d.flows > 0.01) {
+                dented = dented + 1;
+                break;
+            }
+        }
+    }
+    var mix = 1469598103934665603;
+    for (var i = 0; i < tawami_points(&w); i = i + 1) {
+        var p: *i64 = _tawami_row(_tawami_place(&w), i);
+        for (var k = 0; k < 3; k = k + 1) { mix = (mix ^ p[k]) * 1099511628211; }
+    }
+    tawami_drop(&w);
+    return mix;
+}
+
+# Every world three ways: looked at, by three threads, and without kernels.
+fn main(): i64 {
+    alloc_init();
+    var h: *Shape = new_shape();
+    var many = 40;
+    for (var turn = 0; turn < many; turn = turn + 1) {
+        var one = world(h, turn, 1, 1, 1);
+        if (world(h, turn, 3, 1, 0) != one) { broken("three threads", turn); }
+        if (world(h, turn, 1, 0, 0) != one) { broken("no kernels", turn); }
+    }
+    print("fuzz: ", 6);
+    fmt_int(many);
+    print(" random worlds with lumps, three ways each; one keeps a dent in ", 64);
+    fmt_int(dented);
+    println("");
+    if (2 * dented < many) { broken("too few dents", many); }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

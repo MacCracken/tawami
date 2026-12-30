@@ -36,6 +36,7 @@ And there is a trap in the solver. In each small step a spring gets one pass ([A
 - **Negative** — Threads bend as strips do, with E·t³/12. A sheet that is much wider than long resists more, by 1/(1 - ν²), as it can't become narrower, and yields later. And against pure twist this one is too stiff by 1 + ν.
 - **Negative** — Metal is stiff for its weight and wants many small steps: this strip 200 in a frame. With too few it bends where it is held, and not evenly.
 - **Negative** — A pull along a metal sheet that is held at both ends builds up slowly, as in a rope ([note 001](../architecture/001-finer-needs-more-steps.md)). Weights find their place quickly.
+- **Negative** — A mesh goes only so far: to half as long again, or to two thirds. Beyond that it is springy. Without a bound a light sheet that was crumpled in a fuzzer was drawn out without end. Metal tears before that.
 - **Neutral** — Ropes don't stay bent. A rope has no side, so it would have to remember how it is turned about itself. A narrow sheet does for a flat wire.
 
 ## Alternatives considered
