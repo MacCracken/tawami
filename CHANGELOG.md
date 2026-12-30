@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+Dents and tears. Metal, paper, clay and wax stay bent when it was too much for them. Cloth tears along its threads, and solids break into pieces that touch, slide and come to rest. All of it goes by the numbers of a data sheet: yield strength, tensile strength, and what tearing takes.
+
+A program from 0.3.0 goes on as it is: the public interface only grew, and nothing tears or stays bent unless it is told to. Two things to know. Some worlds move by other digits (see *Changed*). And once something has torn there are more points in the world than before, so ask `tawami_mesh` for the points of a cloth, and `tawami_rind_faces` for the surface of a solid.
+
 ### Added
 - **Sheets that stay bent** (`tawami_sheet`, `TawamiSheet`, `tawami_sheet_fabric`): metal, paper and plastic, with a density, Young's modulus, Poisson's ratio, a thickness and a yield strength ([ADR 0031](docs/adr/0031-a-sheet-remembers-its-bends.md), [guide](docs/guides/sheets.md)). A sheet is a cloth in everything else. A strip of steel that is bent too far springs back as far as Gardiner's formula says, within half a per cent. A strip that is pulled too far
   stays longer by what the law says, and its volume stays the same.
@@ -14,7 +20,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Solids that keep a dent** (`tawami_solid_yields`): clay, wax, dough and soft metals, with a yield strength and how stiff they still are while they flow ([ADR 0032](docs/adr/0032-a-cube-takes-on-a-form.md), [guide](docs/guides/soft-solids.md#what-keeps-a-dent)). A block that is pressed to three times its limit is as high as the law says within 4 in 10,000, with the weight on it and without. A bar four cubes thick that is bent too far keeps what it should within 1 %.
 - `tawami_solid_flowed` says how much a solid has flowed, for a game that wants to tell a scratch from a wreck.
 - An example, [three lumps](docs/examples/clay.cyr) of jelly, clay and soft clay that fall from a metre.
-- Four kernels for cubes with forms of their own. A ball of clay of 300 cubes on a floor takes 14 ms for a frame of 20 small steps with one thread and 8 with eight. Without kernels it is 71.
+- Four kernels for cubes with forms of their own. Without them a ball of clay takes five times as long.
 - **Cloth that tears** (`tawami_tears`, `TawamiStrength`) along its threads, with the numbers of a data sheet: how hard a strip is pulled when it breaks, how much longer it is then, and the force of the trouser test ([ADR 0033](docs/adr/0033-a-tear-goes-by-energy.md), [guide](docs/guides/tearing.md)). A whole cloth parts by strength, and a tear goes on by the energy that the cloth gives away. In the trouser test the pull rises to 1.08 times the force asked for, and a sheet with a slit tears within 4 % of where another calculation says. Torn cloths touch, sleep, rest, feel the wind and become models as whole ones do.
 - `tawami_cut` cuts a cloth with scissors, `tawami_torn` says how often it has torn, and `tawami_mesh` which points a mesh has now.
 - An example, a [strip of canvas](docs/examples/canvas.cyr) that carries 800 kg, and 90 with a cut of 4 cm.
@@ -37,6 +43,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **Worlds in which things touch each other move by other digits than in 0.3.0** where something had to be kept from passing through something else. All pairs that break that rule are found first, on all threads, and then put right. And whether two parts have another way past each other is asked by the hull of what lies between them, which gives the same answers in a quarter of the time.
 - **Solids whose surface cuts through cubes move by other digits than in 0.3.0**, for the same reason. Their weight and its middle are still those of the shape. The products that tell how they turn about a slanted axis are off by up to 0.6 %. Boxes, cloths and ropes move as they did.
+
+### Performance
+A frame of 20 small steps in ms, on a quiet Ryzen 7 5800H. What was there in 0.3.0 takes 0.8 % longer than then in the mean of 30 scenes, measured by turns, and 3 % at most where something moves.
+
+| | 1 thread | 8 |
+|---|---|---|
+| a sheet of copper of 1,024 points | 14.0 | 2.2 |
+| a ball of clay of 300 cubes, on a floor | 6.1 | 3.2 |
+| the same in the frames in which it hits the floor | 14.4 | |
+| a cloth of 1,024 points that could tear | 1.7 | 0.7 |
+| the same, which never tears | 1.3 | |
+| the same, while a corner is pulled away and it tears | 2.0 | |
+| a block of 1,000 cubes that could break | 4.1 | 1.0 |
+| the same, which never breaks | 2.7 | 0.7 |
+| a block of 125 cubes that has broken on a bar, its pieces on each other | 57 | 51 |
+
+Pieces that lie on each other are the slow case: with 1,000 cubes in hundreds of pieces a frame takes seconds.
 
 ## [0.3.0] - 2026-12-29
 

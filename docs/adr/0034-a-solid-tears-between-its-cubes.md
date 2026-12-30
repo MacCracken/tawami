@@ -37,8 +37,8 @@ A third one came up on the way. The two sides of a new tear lie in each other's 
 - **Negative** — **A tear goes along the cubes.** A slanting one has steps, and pieces have flat sides and right angles.
 - **Negative** — **What bends needs two cubes across it.** In the trouser test the pull is 1.4 times what it should be when the legs are one cube thick, and 1.05 to 1.12 with two. With three the tear wanders to the side, as it does with real rubber that has no groove.
 - **Negative** — **With few small steps a tear begins late**, as such a solid is softer than it should be ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)): at 115 J/m² for 100 with 40 small steps in a frame, and at 98 with 120, for cubes of 1 cm and 100 kPa.
-- **Negative** — **Many pieces cost a lot.** A block of 125 cubes that breaks on a bar takes 20 to 60 ms for a frame, as all pieces touch each other. One of 1,000 cubes in five hundred pieces takes seconds.
-- **Negative** — A solid that could tear takes 1.4 times as long as one that can't.
+- **Negative** — **Many pieces cost a lot.** A block of 125 cubes that breaks on a bar takes 57 ms for a frame in the mean, as all pieces touch each other. One of 1,000 cubes in five hundred pieces takes seconds.
+- **Negative** — A solid that could tear takes 1.5 times as long as one that can't.
 - **Negative** — In 62 of 304 random shapes the cut surface had tiny gaps, in cubes that the shape only just touches. No cube's pieces were off by more than a hundred-thousandth of its volume.
 - **Negative** — It has to be said right after `tawami_solid`, before anything else is added, as its surface is made anew.
 - **Neutral** — A solid that yields (`tawami_solid_yields`) can tear, too. What its cubes have flowed isn't counted as energy given away.

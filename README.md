@@ -3,8 +3,8 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope first, then rubber and other soft solids, with the numbers of real materials.
 
-> **Status: 0.3.0, soft solids.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Dents and tears are on `main`, for 0.4.0 ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> **Status: 0.4.0, dents and tears.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Grains and snow come next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -26,7 +26,7 @@ In `cyrius.cyml`, then `cyrius deps`:
 ```toml
 [deps.tawami]
 git = "https://github.com/MacCracken/tawami.git"
-tag = "0.3.0"
+tag = "0.4.0"
 modules = ["dist/tawami.cyr"]           # or dist/tawami-model.cyr, see below
 ```
 

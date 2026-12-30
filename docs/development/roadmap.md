@@ -12,7 +12,7 @@ keeps priority over all of this.
 | **0.1.0** | A cloth that is right | M1 and M2 | released 2026-12-29 |
 | **0.2.0** | Real fabrics, in real time | M3 | released 2026-12-29 |
 | **0.3.0** | Soft solids | M4 | released 2026-12-29 |
-| **0.4.0** | Dents and tears | M5 | |
+| **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
 | **0.5.0** | Grains and snow, with pravash | M6 | |
 | **0.6.0** | In the engine | M7 | after kiran's port |
 | **0.9.0** | Hardening | | |
@@ -78,13 +78,15 @@ source.
       and a finer judgement of what has passed through what, for cloth too.
 - [x] **Release 0.3.0** (2026-12-29)
 
-## 0.4.0 — Dents and tears
+## 0.4.0 — Dents and tears ✅
 
 *Done when* a steel strip that is bent too far springs back as far as the formula says, and a cloth tears where it is pulled hardest.
 
 - [x] **5.1 What stays bent** (2026-12-29), at dravya's limits. `tawami_sheet`, for metal, paper and plastic ([ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)): a strip of steel springs back as far as the formula says. `tawami_solid_yields`, for clay, wax and soft metals ([ADR 0032](../adr/0032-a-cube-takes-on-a-form.md), [guide](../guides/soft-solids.md#what-keeps-a-dent)). Beyond the plan: no point of a lattice weighs next to nothing any more, which cured a rare blow-up of all solids.
 - [x] **5.2 What parts.** (2026-12-29) Cloth along its threads (`tawami_tears`, [ADR 0033](../adr/0033-a-tear-goes-by-energy.md)) and solids between their cubes (`tawami_solid_tears`, [ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)), by strength where they are whole and by energy where they have torn ([guide](../guides/tearing.md)).
-- [ ] **Release 0.4.0**
+- [x] **Release 0.4.0** (2026-12-30)
+
+Left out of it: sheets of metal and paper that tear. `tawami_tears` refuses them.
 
 ## 0.5.0 — Grains and snow
 

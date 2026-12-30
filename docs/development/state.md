@@ -3,11 +3,11 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-29
+**Last updated**: 2026-12-30
 
 ## Version
 
-**0.3.0**, 2026-12-29: M4, soft solids ([roadmap](roadmap.md)). Before it, on the same day, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
+**0.4.0**, 2026-12-30: M5, dents and tears ([roadmap](roadmap.md)). Before it, all on 2026-12-29, 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -40,11 +40,12 @@
   Stiff solids want many small steps: rubber in cubes of a centimetre 765 in a frame for a mistake of 1 %, jelly 85 ([note 017](../architecture/017-few-steps-make-a-solid-soft.md)). One that is scrambled by more than one and a half of its cubes may stay in a wrong form, and a bar one cube thick twists by itself when it is pulled to more than some 1.2 times its length between two clamps ([ADR 0029](../adr/0029-rubbers-law-cube-by-cube.md)). `tawami_rest` leaves solids where settling has put them.
   A ball that is pressed flat needs cubes: with one between the middle and the rim of the place that is pressed it is a fifth too stiff, with two 4 % ([ADR 0030](../adr/0030-a-solid-touches-with-its-surface.md)). When solids hit each other hard, a tenth to a quarter of the spin gets lost with 40 small steps in a frame. The legs of a U that are less than a cube apart can go through each other. Solids don't feel the air.
   Around the end of a tear a light cloth gets too long with few small steps, and tears up to a tenth too early, or jerks ([note 021](../architecture/021-forces-are-right-before-lengths-are.md)). A sheet can't tear yet.
-  Solids tear along their cubes, so a slanting tear has steps. What bends with one cube across it tears too late, by up to 1.4 times the pull, and so does everything with too few small steps. A block of 125 cubes that breaks takes 20 to 60 ms for a frame while its pieces lie on each other, and one of 1,000 cubes in hundreds of pieces takes seconds ([ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)).
+  Solids tear along their cubes, so a slanting tear has steps. What bends with one cube across it tears too late, by up to 1.4 times the pull, and so does everything with too few small steps. A block of 125 cubes that breaks takes 57 ms for a frame in the mean while its pieces lie on each other, and one of 1,000 cubes in hundreds of pieces takes seconds ([ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)).
   A solid that yields flows too much with fewer small steps than `tawami_steps_wanted` asks for, no cube of it is ever pressed to less than half its height, and of lumps that hit something with 8 to 16 m/s single points get up to 3.5 times as fast for a moment, with 1,200 small steps in a second (120 trials; 12 times before a mistake was found, [note 022](../architecture/022-what-has-just-parted-isnt-apart.md)) ([ADR 0032](../adr/0032-a-cube-takes-on-a-form.md)).
   In a sheet bending and pull don't know of each other, a wide one is as soft as a strip, and a pull along metal that is held at both ends builds up slowly ([ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md)). Cloth and sheets that spin freely with fewer small steps than `tawami_steps_wanted` asks for, and without drag, build up waves and win energy; with that many they don't.
 - **Phase 5.1 is done**: sheets of metal, paper and plastic stay bent, drawn out or twisted when it was too much for them (`tawami_sheet`, [ADR 0031](../adr/0031-a-sheet-remembers-its-bends.md), [guide](../guides/sheets.md)), and solids keep a dent (`tawami_solid_yields`, [ADR 0032](../adr/0032-a-cube-takes-on-a-form.md), [guide](../guides/soft-solids.md#what-keeps-a-dent)).
-- **Phase 5.2 is done**: cloth tears along its threads (`tawami_tears`, [ADR 0033](../adr/0033-a-tear-goes-by-energy.md)), by the numbers of a strip test and a trouser test, and solids break between their cubes (`tawami_solid_tears`, [ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)), by their strength and what tearing takes ([guide](../guides/tearing.md)). With it M5 is done, and 0.4.0 can be released.
+- **Phase 5.2 is done**: cloth tears along its threads (`tawami_tears`, [ADR 0033](../adr/0033-a-tear-goes-by-energy.md)), by the numbers of a strip test and a trouser test, and solids break between their cubes (`tawami_solid_tears`, [ADR 0034](../adr/0034-a-solid-tears-between-its-cubes.md)), by their strength and what tearing takes ([guide](../guides/tearing.md)). With it M5 is done.
+- **Next is 0.5.0**, grains and snow. Before phase 6.2 the maintainer decides whether grains for games become points of this library.
 - **pravash's first part is done ahead of time**: sand and solids in 3D (V1 and V2, phase 6.1), released as its 2.2.0 on 2026-12-28.
 - **Open, for the maintainer**: whether grains for games become points of this library
   (the [plan](plan.md#51-sand-for-games), §5.1); and whether `tawami_rest` should be in the first bundle too, as it needs
@@ -125,15 +126,15 @@ What could still help:
 - **NEON for aarch64**, which the same script could write.
 - **Fewer small steps where little happens.** It would change what comes out, and needs a rule with a stated mistake.
 
-A lattice of 7,600 cubes in a ring with 1,536 corners is laid in 23 ms, and where its surface is takes 0.3 ms. A block of 1,000 cubes takes 3.0 ms for a frame of 20 small steps with one thread and 0.9 with eight, and one of 64 cubes 0.18 ms. Without kernels the first takes 41 ms.
+A lattice of 7,600 cubes in a ring with 1,536 corners is laid in 33 ms with its coat, and where its surface is takes 0.2 ms. A block of 1,000 cubes takes 2.7 ms for a frame of 20 small steps with one thread and 0.7 with eight, and one of 64 cubes 0.17 ms. Without kernels the first takes 39 ms. These and the next ones are of 0.4.0, on a quiet machine, and those of 0.3.0 beside it on the same day are the same within 5 %.
 
-When solids touch, with half of the 16 hardware threads busy with other work, in ms: a block of 1,000 cubes takes 4.2 on a floor and 3.7 in the air with one thread, 1.6 and 1.2 with eight. A ball of 300 cubes on a floor takes 3.7, two of them that fall over each other 24 with one thread and 7.6 with eight, and a cloth of 16 × 16 points over such a ball 15. To lay the ring of 7,600 cubes takes 42 ms now, with its coat. Cloth pays next to nothing for it: 2 % more instructions where it falls on a table and on itself, and 0.5 % more in `tawami_rest`. A quiet machine has not measured any of this yet.
+When solids touch, in ms: a block of 1,000 cubes takes 3.1 on a floor with one thread and 0.9 with eight. A ball of 300 cubes on a floor takes 2.9, two of them that fall over each other 16 with one thread and 4.2 with eight, and a cloth of 16 × 16 points over such a ball 10. Cloth pays next to nothing for it: 2 % more instructions where it falls on a table and on itself, and 0.5 % more in `tawami_rest`.
 
-What yields, with as much other work on the machine as it has hardware threads: a ball of clay of 300 cubes on a floor takes 14 ms with one thread and 8 with eight, where one of jelly takes 6 at the same time, and up to 52 in the frame in which it hits the floor with 4 m/s. Without kernels it takes 71.
+What yields: a ball of clay of 300 cubes on a floor takes 6.1 ms with one thread and 3.2 with eight, where one of jelly takes 2.9, and 14 in the frames in which it hits the floor with 4 m/s. Without kernels it takes five times as long.
 
-A cloth of 1,024 points that could tear takes 0.4 ms more for a frame, with one thread and with eight, as one thread looks at all of its threads. While it tears a frame takes 2.4 ms in the mean and 4.4 at most.
+A cloth of 1,024 points that could tear takes 0.4 ms more for a frame, with one thread and with eight, as one thread looks at all of its threads. While it tears a frame takes 2.0 ms in the mean and 3.7 at most.
 
-A block of 1,000 cubes that could break takes 4.3 ms with one thread and 1.0 with eight, where one that can't takes 3.1 at the same time. One of 125 cubes that falls on a bar with 4 m/s and breaks takes 20 to 60 ms in the mean over a second, and at most 130, on one thread; with eight it is 11 to 50. Two runs differ by that much when a crumb falls another way.
+A block of 1,000 cubes that could break takes 4.1 ms with one thread and 1.0 with eight, where one that can't takes 2.7 and 0.7. One of 125 cubes that falls on a bar with 4 m/s and breaks takes 57 ms in the mean over a second, and 137 at most, on one thread; with eight it is 51 and 93. An earlier version, in which a crumb fell another way, took 22 and 11 in the mean.
 
 A world of 1,024 points that sleep takes 3 µs for a frame.
 

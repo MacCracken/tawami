@@ -83,19 +83,19 @@ The surface goes along with the cubes, so a dent has to be some cubes wide to sh
 - **Two across the thinnest part** are enough for 1 to 2 %, as long as its sides go along the cubes. One is enough for a wobble that only has to look right, but not for a band that is stretched by more than a fifth between two hooks: that would twist by itself.
 - **Lay it straight, then turn it.** The cubes lie along x, y and z of the shape. A bar that lies askew in them is up to 44 % off with two cubes across ([ADR 0028](../adr/0028-cubes-not-tetrahedra.md)). So make the shape with its long sides along the axes, and turn the solid with `tawami_solid_put`.
 - **The surface bends only where it has corners.** A long side with corners at its ends stays flat while the solid bends. Give it a ring of corners for each cube or so.
-- **1,000 cubes take 3 ms a frame** with one thread and 20 small steps, and 0.9 ms with eight. 64 cubes take 0.2 ms. What it costs when they touch is [below](#what-contact-costs).
+- **1,000 cubes take 2.7 ms a frame** with one thread and 20 small steps, and 0.7 ms with eight. 64 cubes take 0.2 ms. What it costs when they touch is [below](#what-contact-costs).
 
 ## What contact costs
 
-A frame of 20 small steps, in ms, on a Ryzen 7 5800H with half of its threads busy with other work:
+A frame of 20 small steps, in ms, on a quiet Ryzen 7 5800H:
 
 | | 1 thread | 8 |
 |---|---|---|
-| a block of 1,000 cubes, in the air | 3.7 | 1.2 |
-| the same, on a floor | 4.2 | 1.6 |
-| a ball of 300 cubes on a floor | 3.7 | |
-| two such balls, one falling over the other | 24 | 7.6 |
-| a cloth of 16 × 16 points over such a ball | 15 | |
+| a block of 1,000 cubes, in the air | 2.7 | 0.7 |
+| the same, on a floor | 3.1 | 0.9 |
+| a ball of 300 cubes on a floor | 2.9 | |
+| two such balls, one falling over the other | 16 | 4.2 |
+| a cloth of 16 × 16 points over such a ball | 10 | |
 
 A box is the cheapest thing to touch, as the corners of its surface are points of its lattice. What isn't a box takes more, and most of that is the search for what is near what, as soon as `tawami_each_other` is on. So give a round thing no more corners than you need, and let what lies still sleep.
 

@@ -119,7 +119,7 @@ Two cubes part when the blade goes between their middles. So a slanting cut has 
 - **Pieces are made of cubes**, with flat sides and right angles inside. Smaller cubes look better and cost more: half the size is eight times as many.
 - **What bends needs two cubes across it**, or it tears too late. A strip one cube thick needs 1.4 times the pull in the trouser test.
 - **Take 40 small steps or more**: with fewer it is too soft, and tears late ([how many](soft-solids.md#how-many-small-steps)).
-- **125 cubes that break into pieces take 20 to 60 ms for a frame** on one thread while the pieces lie on each other. With 1,000 cubes in hundreds of pieces it is seconds. So let large things break into few pieces: with large cubes, or stuff that takes much energy to tear.
-- **A solid that could tear costs 1.4 times as much** as one that can't.
+- **125 cubes that break into pieces take some 60 ms for a frame** while the pieces lie on each other, and more threads hardly help. With 1,000 cubes in hundreds of pieces it is seconds. So let large things break into few pieces: with large cubes, or stuff that takes much energy to tear.
+- **A solid that could tear costs 1.5 times as much** as one that can't.
 - **Without `tawami_each_other` pieces go through each other.** They still touch bodies.
 - `tawami_solid_surface` and `tawami_into_katachi` still say where the corners of the shape are. That is no surface any more once it has torn.
