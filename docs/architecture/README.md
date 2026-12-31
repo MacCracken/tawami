@@ -34,3 +34,4 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 | [024](024-what-carries-much-wants-small-steps.md) | What carries much wants small steps | cloth, sheets and solids with something heavy on them |
 | [025](025-how-grains-hold-together.md) | How grains hold together | wet sand, snow, and whatever holds by many contacts |
 | [026](026-hair-is-stiff-in-one-thing-only.md) | Hair is stiff in one thing only | strands, and every long thin thing |
+| [027](027-what-a-grid-sees.md) | What a grid sees, and what it can't | heads of hair, and whatever else is told by a grid |

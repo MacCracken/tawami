@@ -75,6 +75,7 @@ fn things(w: *TawamiWorld, free): i64 {
     tawami_fibre_hair(&lock, 333.0);
     if (free == 0) {
         tawami_hair(w, &places, 5, 9, &lock, 0.001);
+        tawami_hair_crowds(w, 0, 0.0);               # the grid of those that crowd lies along the axes of its world
         return cloth;
     }
     for (var i = 0; i < 5; i = i + 1) { tawami_strand(w, &places + 240 * i, 9, &lock); }

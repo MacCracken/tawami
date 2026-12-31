@@ -79,7 +79,7 @@ fn test_it_turns_along() {
         tawami_rate(w, 60, 6);
         tawami_drag(w, 3.0);
         var places: *f64 = grown(6, 12, 0.18, 30.0, 0.05);
-        tawami_hair(w, places, 6, 12, &f, 0.0);
+        tawami_hair_crowds(w, tawami_hair(w, places, 6, 12, &f, 0.0), 0.0);        # as a grid has its own directions
         fl_free(places);
         tawami_settle(w, 6.0);
     }
@@ -137,7 +137,7 @@ fn test_it_jumps() {
         tawami_init(w);
         tawami_rate(w, 60, 8);
         var places: *f64 = grown(5, 9, 0.15, 40.0, 0.05);
-        tawami_hair(w, places, 5, 9, &f, 0.0);
+        tawami_hair_crowds(w, tawami_hair(w, places, 5, 9, &f, 0.0), 0.0);
         fl_free(places);
         for (var i = 0; i < 40; i = i + 1) { tawami_frame(w); }
     }
@@ -175,9 +175,10 @@ fn test_it_jumps() {
     return 0;
 }
 
-# A strand that lies level falls in still air until the air carries it: then it has √(2·m·g/(ρ·C·b)), for its mass m and
-# how broad it is, both for each metre. And a long one that hangs by its first point in a level wind u leans over by an
-# angle a from upright for which its weight across it is what the wind presses there: m·g·sin a = ρ/2·C·b·(u·cos a)².
+# A strand that lies level falls in still air until the air carries it: then it has √(2·m·g/(ρ·C·b)), for its
+# mass m and how broad it is, both for each metre. And a long one that hangs by its first point in a level wind u
+# leans over by an angle a from upright for which its weight across it is what the wind presses there: m·g·sin a
+# = ρ/2·C·b·(u·cos a)².
 fn test_in_the_wind() {
     test_group("the air carries hair and blows it as the formulas say");
     var f: TawamiFibre;

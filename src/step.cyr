@@ -462,6 +462,10 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     }
     var windy = _tawami_windy(w);
     var breezy = _tawami_breezy(w);
+    if (w.crowded == 1) {
+        if (_tawami_among(w, count, 0) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        breezy = breezy + 4;
+    }
     if (windy == 1 && _tawami_air_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     for (var i = 0; i < count; i = i + 1) {
         w.eased = 0;
@@ -475,6 +479,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             if (_tawami_roll_call(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         }
         if (sandy == 1 && _tawami_grains_look(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+        if (w.crowded == 1) { _tawami_for_points(w, &_tawami_feel_others, 0); }
         if (w.carried == 1) { _tawami_look_out(w); }
         if (windy == 1) { _tawami_gust(w); }         # before all others, as it asks how fast things really are
         if (touch == 1 && (i > 0 || woke == 1) && _tawami_was_ahead(w, _TAWAMI_AHEAD_FELT) == 0) {

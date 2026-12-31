@@ -1,8 +1,8 @@
 # room.cyr — a small room with everything in it: a floor, a ball, a table and a box, a rope, two cloths and three soft
 # solids, of which two have corners that ride. It moves and settles. Beside it are five piles of cloth, and a cloth
-# that hangs goes to its exact rest. And there are a sandbox and some curls of hair. Together they take all kernels
-# (ADR 0026). The gate runs all of it twice, once on a processor without AVX2, where no kernel may run, and both have to
-# print the same.
+# that hangs goes to its exact rest. And there are a sandbox, some curls and a head of hair. Together they take all
+# kernels (ADR 0026). The gate runs all of it twice, once on a processor without AVX2, where no kernel may run, and
+# both have to print the same.
 
 include "lib/float_text.cyr"
 include "lib/assert.cyr"
@@ -19,6 +19,7 @@ include "tests/newton.cyr"
 include "tests/shared.cyr"
 include "tests/sleepers.cyr"
 include "tests/locks.cyr"
+include "tests/heads.cyr"
 
 # Three numbers.
 fn put3(p: *f64, x: f64, y: f64, z: f64) {
@@ -225,7 +226,25 @@ fn curls(threads) {
     return 0;
 }
 
-# With one thread and with two, the piles, the cloth, the sand, and the curls.
+# A small head of hair that crowds, in the wind.
+fn head(threads) {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_threads(&w, threads);
+    tawami_rate(&w, 60, 4);
+    tawami_drag(&w, 1.0);
+    haired(&w, 90, 9, 30.0);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    tawami_air(&w, &air);
+    tawami_wind(&w, -2.0, 0.3, 1.0);
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    tell_all("a head of hair", &w);
+    tawami_drop(&w);
+    return 0;
+}
+
+# With one thread and with two, the piles, the cloth, the sand, the curls, and the head.
 fn main(): i64 {
     alloc_init();
     room(1);
@@ -236,6 +255,8 @@ fn main(): i64 {
     sandbox(2);
     curls(1);
     curls(2);
+    head(1);
+    head(3);
     return 0;
 }
 

@@ -1,0 +1,684 @@
+# among.cyr — hair among hair (ADR 0039): where strands of a head crowd they push each other apart, slow each other
+# down, and shelter each other from the wind.
+#
+# Not strand against strand, but by a grid (Petrovic, Henne and Anderson, "Volumetric Methods for Simulation and
+# Rendering of Hair", 2005). Before each frame every point says to the 27 corners around it how much hair it stands for
+# and how fast that is. What a corner knows goes back to the points around it, by the same parts. What is worked out so
+# holds for all small steps of the frame. The parts are quadratic splines: with the eight corners of a cell and even
+# parts the force would jump from cell to cell, and hair would tremble there for ever.
+#
+# - The pressure is that of a real ponytail. Goldstein, Warren and Ball ("Shape of a Ponytail and the Statistical
+#   Physics of Hair Fiber Bundles", 2012) measured how wide 9,500 hairs of 25 cm hang, and found their swelling
+#   pressure from it: 0.85 · (1 - R/6 cm) in their units. By how dense the hair is, ρ in hairs for each square
+#   metre across it, that is P = 0.68 Pa · (√(ρ/ρ*) - 1) above ρ* = 84 hairs/cm², and nothing below. A metre of
+#   one hair then has the energy P0/ρ* · (1 - √(ρ*/ρ)), and its slope is the force.
+# - Hair that lies on a body is pressed together by its own weight. With that pressure a layer is 1.275 cm · (1 - 1/(1
+#   + L)) thick, never more, where L is its weight on each square metre over P0. That is less than a cell, so the grid
+#   can't lift it. Instead each strand has its place in the layer: with the part u of it below, it keeps 1.275 cm ·
+#   (1/(1 + L·(1 - u)) - 1/(1 + L)) away from what it lies on.
+# - A hair that moves through the air by itself is slowed down at a rate of some 20 for each second. One among others is
+#   slowed down so against these, as the air between them goes along with them.
+# - The wind presses on a strand by what those before it have left of it. Bodies leave nothing.
+
+# How dense hair is when it begins to push, in hairs for each square metre: 9,500 in a circle of 6 cm.
+#inline
+fn _tawami_sparse(): f64 { return 839984.4; }
+
+# The energy of a metre of one hair, in J, when it is as crowded as can be: 0.85/4 · 6 cm · 6.5e-6 kg/m · g.
+#inline
+fn _tawami_crowded(): f64 { return 0.000000813; }
+
+# The most cells of a grid.
+const _TAWAMI_CELLS = 65536;
+
+# How many points a task has at least, and cells.
+const _TAWAMI_STALLS = 512;
+const _TAWAMI_CORNERS = 1024;
+
+# Where a point is in the grid: how far from the corner that is nearest, as parts of a cell, and the number of the first
+# of the 27 corners around that.
+struct TawamiStall { x: f64; y: f64; z: f64; cell; }
+
+#inline
+fn _tawami_throng(w: *TawamiWorld): *TawamiThrong { var p = w; return p + offsetof(TawamiWorld, throng); }
+#inline
+fn _tawami_pushes(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, pushes); }
+#inline
+fn _tawami_stalls(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, stalls); }
+#inline
+fn _tawami_corners_of(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, cells); }
+#inline
+fn _tawami_shades(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, shades); }
+#inline
+fn _tawami_blocks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, blocks); }
+#inline
+fn _tawami_sums(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, sums); }
+#inline
+fn _tawami_ranks(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, ranks); }
+#inline
+fn _tawami_drifts(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, drifts); }
+#inline
+fn _tawami_as_stalls(p): *TawamiStall { return p; }
+
+# Where in the grid some points of the head are, and how fast they are in all: the sum in `sums`. A job.
+fn _tawami_stall_some(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiThrong = _tawami_throng(w);
+    var tasks = _tawami_tasks(g.count, _TAWAMI_STALLS);
+    var from = _tawami_part_of(g.count, tasks, k);
+    var to = _tawami_part_of(g.count, tasks, k + 1);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), g.first + from);
+    var stalls: *TawamiBuf = _tawami_stalls(w);
+    var s: *TawamiStall = _tawami_as_stalls(stalls.ptr) + from;
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), g.first + from);
+    var back: f64 = 1.0 / g.cell;
+    var most_x: f64 = f64_from(g.many - 2);
+    var most_y: f64 = f64_from(g.high - 2);
+    var most_z: f64 = f64_from(g.deep - 2);
+    var ox: f64 = g.x + 0.5 * g.cell;                # from here on the second corner is the nearest
+    var oy: f64 = g.y + 0.5 * g.cell;
+    var oz: f64 = g.z + 0.5 * g.cell;
+    var sum: *f64 = _tawami_row(_tawami_sums(w), k);
+    for (var j = 0; j < 4; j = j + 1) { sum[j] = 0.0; }
+    var n = to - from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, ox);
+        _tawami_put_four(desk, 1, oy);
+        _tawami_put_four(desk, 2, oz);
+        _tawami_put_four(desk, 3, back);
+        _tawami_put_four(desk, 4, 0.0);
+        _tawami_put_four(desk, 5, most_x);
+        _tawami_put_four(desk, 6, most_y);
+        _tawami_put_four(desk, 7, most_z);
+        _tawami_put_four(desk, 8, f64_from(g.high));
+        _tawami_put_four(desk, 9, f64_from(g.deep));
+        _tawami_put_four(desk, 10, 0.5);
+        _tawami_put_four(desk, 11, 0.0);
+        var at: i64 = s;
+        desk[48] = at + n * _TAWAMI_ROW;
+        desk[49] = p;
+        desk[49] = desk[49] - at;
+        desk[50] = v;
+        desk[50] = desk[50] - at;
+        var did = (_tawami_stall_fours(at, desk) - at) / _TAWAMI_ROW;
+        memcpy(sum, desk + 44, _TAWAMI_ROW);
+        p = p + did;
+        v = v + did;
+        s = s + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
+        var x: f64 = (p.x - ox) * back;
+        var y: f64 = (p.y - oy) * back;
+        var z: f64 = (p.z - oz) * back;
+        if (!(x >= 0.0 && x < most_x && y >= 0.0 && y < most_y && z >= 0.0 && z < most_z)) {
+            g.strays = 1;
+            return 0;
+        }
+        var i = f64_to(x);
+        var j = f64_to(y);
+        var l = f64_to(z);
+        sum[0] = sum[0] + v.x;
+        sum[1] = sum[1] + v.y;
+        sum[2] = sum[2] + v.z;
+        s.x = x - f64_from(i) - 0.5;
+        s.y = y - f64_from(j) - 0.5;
+        s.z = z - f64_from(l) - 0.5;
+        s.cell = (i * g.high + j) * g.deep + l;
+        p = p + 1;
+        v = v + 1;
+        s = s + 1;
+    }
+    return 0;
+}
+
+# The parts of the three corners along one side, for a point that is x cells from the middle one, into the three f64s at
+# `out`: a quadratic spline.
+#inline
+fn _tawami_parts(x: f64, out: *f64): i64 {
+    out[0] = 0.5 * (0.5 - x) * (0.5 - x);
+    out[1] = 0.75 - x * x;
+    out[2] = 0.5 * (0.5 + x) * (0.5 + x);
+    return 0;
+}
+
+# And how they change with x.
+#inline
+fn _tawami_part_slopes(x: f64, out: *f64): i64 {
+    out[0] = x - 0.5;
+    out[1] = -2.0 * x;
+    out[2] = x + 0.5;
+    return 0;
+}
+
+# Every point tells the corners around it how much hair it stands for, in m, and how much of a motion that has. A task
+# has some layers of the grid, and asks all points, always in the same order. A job.
+fn _tawami_tell_corners(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiThrong = _tawami_throng(w);
+    var tasks = _tawami_layers_shared(w, g);
+    var layer = g.high * g.deep;
+    var low = _tawami_part_of(g.many, tasks, k) * layer;
+    var end = _tawami_part_of(g.many, tasks, k + 1) * layer;
+    var cells: *TawamiBuf = _tawami_corners_of(w);
+    var base = cells.ptr;
+    memset(base + low * _TAWAMI_ROW, 0, (end - low) * _TAWAMI_ROW);
+    var stalls: *TawamiBuf = _tawami_stalls(w);
+    var s: *TawamiStall = _tawami_as_stalls(stalls.ptr);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), g.first);
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 1.0);
+        _tawami_put_four(desk, 1, g.per);
+        _tawami_put_four(desk, 2, 0.5);
+        _tawami_put_four(desk, 3, 0.75);
+        desk[16] = stalls.ptr + g.count * _TAWAMI_ROW;
+        desk[17] = v;
+        desk[17] = desk[17] - stalls.ptr;
+        desk[18] = base;
+        desk[19] = base + low * _TAWAMI_ROW;
+        desk[20] = base + end * _TAWAMI_ROW;
+        desk[21] = layer * _TAWAMI_ROW;
+        desk[22] = g.deep * _TAWAMI_ROW;
+        _tawami_tell_fours(stalls.ptr, desk);
+        return 0;
+    }
+    for (var n = g.count; n > 0; n = n - 1) {
+        var at = s.cell;
+        if (at + 2 * layer >= low && at < end) {
+            var a: f64[3];
+            var b: f64[3];
+            var c: f64[3];
+            _tawami_parts(s.x, &a);
+            _tawami_parts(s.y, &b);
+            _tawami_parts(s.z, &c);
+            var hair: f64 = v.w * g.per;
+            for (var i = 0; i < 3; i = i + 1) {
+                if (at >= low && at < end) {
+                    for (var j = 0; j < 3; j = j + 1) {
+                        var o: *TawamiFour = _tawami_row(cells, at + j * g.deep);
+                        for (var l = 0; l < 3; l = l + 1) { _tawami_tell(o + l, a[i] * hair * b[j] * c[l], v); }
+                    }
+                }
+                at = at + layer;
+            }
+        }
+        s = s + 1;
+        v = v + 1;
+    }
+    return 0;
+}
+
+# A corner gets `much` hair with the speed v.
+#inline
+fn _tawami_tell(c: *TawamiFour, much: f64, v: *TawamiFour): i64 {
+    c.x = c.x + much * v.x;
+    c.y = c.y + much * v.y;
+    c.z = c.z + much * v.z;
+    c.w = c.w + much;
+    return 0;
+}
+
+# In how many tasks the layers of the grid are shared out: as each of them asks all points, not more than there are
+# threads. What comes out is the same for any number.
+fn _tawami_layers_shared(w: *TawamiWorld, g: *TawamiThrong): i64 {
+    var tasks = 1;
+    if (w.crew != 0) {
+        var c: *TawamiCrew = _tawami_as_crew(w.crew);
+        tasks = c.many;
+    }
+    if (tasks > g.many) { tasks = g.many; }
+    return tasks;
+}
+
+# Every corner of some layers finds out how fast its hair is, and how much energy a metre of a hair has there: x, y, z
+# and w. And in `shades` how much hair there is, in m for each m³, and 1. A job.
+fn _tawami_corners_think(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiThrong = _tawami_throng(w);
+    var tasks = _tawami_layers_shared(w, g);
+    var layer = g.high * g.deep;
+    var low = _tawami_part_of(g.many, tasks, k) * layer;
+    var end = _tawami_part_of(g.many, tasks, k + 1) * layer;
+    var c: *TawamiFour = _tawami_row(_tawami_corners_of(w), low);
+    var shades: *TawamiBuf = _tawami_shades(w);
+    var s: *f64 = _tawami_f64s(shades.ptr) + 2 * low;
+    var back: f64 = 1.0 / (g.cell * g.cell * g.cell);
+    var sparse: f64 = _tawami_sparse();
+    var n = end - low;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 0.0);
+        _tawami_put_four(desk, 1, 1.0);
+        _tawami_put_four(desk, 2, back);
+        _tawami_put_four(desk, 3, sparse);
+        var at: i64 = c;
+        desk[16] = at + n * _TAWAMI_ROW;
+        desk[17] = s;
+        var did = (_tawami_think_fours(at, desk) - at) / _TAWAMI_ROW;
+        c = c + did;
+        s = s + 2 * did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
+        var dense: f64 = 0.0;
+        if (c.w > 0.0) {
+            dense = c.w * back;
+            var one: f64 = 1.0 / c.w;
+            c.x = c.x * one;
+            c.y = c.y * one;
+            c.z = c.z * one;
+            c.w = 0.0;
+            if (dense > sparse) { c.w = 1.0 - f64_sqrt(sparse / dense); }
+        }
+        s[0] = dense;
+        s[1] = 1.0;                                  # all of the wind, as long as nobody says otherwise
+        c = c + 1;
+        s = s + 2;
+    }
+    return 0;
+}
+
+# How much of the wind comes to each corner, into the second number of its pair in `shades`: 1.0 before the first hair.
+# It goes through the grid from corner to corner, and each has what comes from the three before it, less what its own
+# hair takes. broad: that of a hair among others. u: the wind against the hair as a whole.
+fn _tawami_shelter(w: *TawamiWorld, g: *TawamiThrong, broad: f64, u: *TawamiFour): i64 {
+    var shades: *TawamiBuf = _tawami_shades(w);
+    var s: *f64 = _tawami_f64s(shades.ptr);
+    var size: f64 = f64_sqrt(u.x * u.x + u.y * u.y + u.z * u.z);
+    if (!(size > 0.000001)) { return 0; }            # nothing blows
+    var long: f64 = size;
+    size = f64_abs(u.x) + f64_abs(u.y) + f64_abs(u.z);
+    var x: f64 = f64_abs(u.x) / size;                # what comes from each side
+    var y: f64 = f64_abs(u.y) / size;
+    var z: f64 = f64_abs(u.z) / size;
+    var layer = g.high * g.deep;
+    var ox = 0 - 2 * layer;                          # where it comes from, in f64s
+    var oy = 0 - 2 * g.deep;
+    var step = 1;
+    if (u.x < 0.0) { ox = 2 * layer; }
+    if (u.y < 0.0) { oy = 2 * g.deep; }
+    if (u.z < 0.0) { step = -1; }
+    var takes: f64 = broad * g.cell * long / size;
+    var blocks: *TawamiBuf = _tawami_blocks(w);
+    for (var i = 0; i < g.many; i = i + 1) {
+        var a = i;
+        if (u.x < 0.0) { a = g.many - 1 - i; }
+        for (var j = 0; j < g.high; j = j + 1) {
+            var b = j;
+            if (u.y < 0.0) { b = g.high - 1 - j; }
+            var at = a * layer + b * g.deep;
+            if (step < 0) { at = at + g.deep - 1; }
+            var c: *f64 = s + 2 * at;
+            var block = blocks.ptr + at;
+            var last: f64 = 1.0;                     # what has come to the one before
+            for (var l = g.deep; l > 0; l = l - 1) {
+                var from_x: f64 = 1.0;
+                var from_y: f64 = 1.0;
+                var beside_x: *f64 = c + ox;
+                var beside_y: *f64 = c + oy;
+                if (i > 0) { from_x = beside_x[1]; }
+                if (j > 0) { from_y = beside_y[1]; }
+                last = x * from_x + y * from_y + z * last;
+                if (c[0] > 0.0) { last = last / (1.0 + takes * c[0]); }
+                if (load8(block) == 1) { last = 0.0; }
+                c[1] = last;
+                c = c + 2 * step;
+                block = block + step;
+            }
+        }
+    }
+    return 0;
+}
+
+# Some points hear from the corners of their cells what they feel in the coming frame, into their rows in `pushes` and
+# in `drifts`. And how far they keep away from a body that they may lie on. A job.
+fn _tawami_hear_corners(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiThrong = _tawami_throng(w);
+    var tasks = _tawami_tasks(g.count, _TAWAMI_STALLS);
+    var from = _tawami_part_of(g.count, tasks, k);
+    var to = _tawami_part_of(g.count, tasks, k + 1);
+    var stalls: *TawamiBuf = _tawami_stalls(w);
+    var s: *TawamiStall = _tawami_as_stalls(stalls.ptr) + from;
+    var v: *TawamiFour = _tawami_row(_tawami_drifts(w), g.first + from);
+    var o: *TawamiFour = _tawami_row(_tawami_pushes(w), g.first + from);
+    var cells: *TawamiBuf = _tawami_corners_of(w);
+    var shades: *TawamiBuf = _tawami_shades(w);
+    var shade: *f64 = _tawami_f64s(shades.ptr);
+    var layer = g.high * g.deep;
+    var push: f64 = -g.much * _tawami_crowded() * g.per / g.cell;
+    var slow: f64 = 20.0;
+    # Points of a sheet find 11/20 of what they would when it were spread out evenly over the height of a cell, on the
+    # average.
+    var weigh: f64 = 20.0 / 11.0 * g.cell * 9.81 / (g.per * g.much * _tawami_crowded() * _tawami_sparse());
+    var thick: f64 = 0.01275 * g.much;
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), g.first + from);
+    var ranks: *TawamiBuf = _tawami_ranks(w);
+    var rank: *f64 = _tawami_f64s(ranks.ptr) + g.ranks + from;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, 1.0);
+        _tawami_put_four(desk, 1, 0.5);
+        _tawami_put_four(desk, 7, 0.75);
+        _tawami_put_four(desk, 8, -2.0);
+        _tawami_put_four(desk, 2, push);
+        _tawami_put_four(desk, 3, slow);
+        _tawami_put_four(desk, 4, weigh);
+        _tawami_put_four(desk, 5, thick);
+        _tawami_put_four(desk, 6, g.away);
+        var at: i64 = s;
+        desk[36] = at + (to - from) * _TAWAMI_ROW;
+        desk[37] = v;
+        desk[37] = desk[37] - at;
+        desk[38] = o;
+        desk[38] = desk[38] - at;
+        desk[39] = q;
+        desk[39] = desk[39] - at;
+        desk[40] = cells.ptr;
+        desk[41] = shades.ptr;
+        desk[42] = layer * _TAWAMI_ROW;
+        desk[43] = layer * 16;
+        desk[44] = g.deep * _TAWAMI_ROW;
+        desk[45] = g.deep * 16;
+        desk[46] = rank;
+        _tawami_hear_fours(at, desk);
+        return 0;
+    }
+    for (var n = to - from; n > 0; n = n - 1) {
+        var dense: f64 = 0.0;
+        var hx: f64 = 0.0;                           # the slope of the energy, for each cell
+        var hy: f64 = 0.0;
+        var hz: f64 = 0.0;
+        var crowd: f64 = 0.0;
+        var x: f64 = 0.0;
+        var y: f64 = 0.0;
+        var z: f64 = 0.0;
+        var wind: f64 = 0.0;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        var da: f64[3];
+        var db: f64[3];
+        var dc: f64[3];
+        _tawami_parts(s.x, &a);
+        _tawami_parts(s.y, &b);
+        _tawami_parts(s.z, &c);
+        _tawami_part_slopes(s.x, &da);
+        _tawami_part_slopes(s.y, &db);
+        _tawami_part_slopes(s.z, &dc);
+        for (var i = 0; i < 27; i = i + 1) {
+            var ia = i / 9;
+            var ib = i / 3 % 3;
+            var ic = i % 3;
+            var at = s.cell + ia * layer + ib * g.deep + ic;
+            var r: *TawamiFour = _tawami_row(cells, at);
+            var part: f64 = a[ia] * b[ib] * c[ic];
+            hx = hx + da[ia] * b[ib] * c[ic] * r.w;
+            hy = hy + a[ia] * db[ib] * c[ic] * r.w;
+            hz = hz + a[ia] * b[ib] * dc[ic] * r.w;
+            crowd = crowd + part * r.w;
+            x = x + part * r.x;
+            y = y + part * r.y;
+            z = z + part * r.z;
+            wind = wind + part * shade[2 * at + 1];
+            dense = dense + part * shade[2 * at];
+        }
+        o.x = push * hx;
+        o.y = push * hy;
+        o.z = push * hz;
+        o.w = wind;
+        v.x = x;
+        v.y = y;
+        v.z = z;
+        v.w = slow * crowd;
+        var load: f64 = weigh * dense;
+        q.w = g.away + thick * (1.0 / (1.0 + load * rank[0]) - 1.0 / (1.0 + load));
+        rank = rank + 1;
+        q = q + 1;
+        s = s + 1;
+        v = v + 1;
+        o = o + 1;
+    }
+    return 0;
+}
+
+# Lays the grid anew around the points of a head, with some room around them. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_grid_laid(w: *TawamiWorld, g: *TawamiThrong, cell: f64): i64 {
+    var least: f64[3];
+    var most: f64[3];
+    var p: *f64 = _tawami_row(_tawami_place(w), g.first);
+    for (var k = 0; k < 3; k = k + 1) {
+        least[k] = p[k];
+        most[k] = p[k];
+    }
+    for (var n = g.count; n > 0; n = n - 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            if (p[k] < least[k]) { least[k] = p[k]; }
+            if (p[k] > most[k]) { most[k] = p[k]; }
+        }
+        p = p + 4;
+    }
+    var many: i64[3];
+    var all = 0;
+    while (1) {                                      # far too much room: larger cells
+        all = 1;
+        var fits = 1;
+        for (var k = 0; k < 3; k = k + 1) {
+            var wide: f64 = (most[k] - least[k]) / cell;
+            if (!(wide < 10000.0)) { fits = 0; } else { many[k] = f64_to(wide) + 5; }
+            all = all * many[k];
+            if (all > _TAWAMI_CELLS) { fits = 0; }
+            if (fits == 0) { break; }
+        }
+        if (fits == 1) { break; }
+        cell = 1.5 * cell;
+    }
+    g.cell = cell;
+    g.x = least[0] - 2.0 * cell;
+    g.y = least[1] - 2.0 * cell;
+    g.z = least[2] - 2.0 * cell;
+    g.many = many[0];
+    g.high = many[1];
+    g.deep = many[2];
+    g.strays = 0;
+    # Which corners are in a body: nothing blows there.
+    var blocks: *TawamiBuf = _tawami_blocks(w);
+    if (_tawami_buf_room(blocks, all, 1) == 0) { return 0; }
+    for (var i = 0; i < all; i = i + 1) {
+        var at: f64[3];
+        var way: f64[3];
+        at[0] = g.x + cell * f64_from(i / (g.high * g.deep));
+        at[1] = g.y + cell * f64_from(i / g.deep % g.high);
+        at[2] = g.z + cell * f64_from(i % g.deep);
+        var inside = 0;
+        for (var b = 0; b < tawami_bodies(w) && inside == 0; b = b + 1) {
+            inside = _tawami_gap(_tawami_body_at(w, b), &at, &way) < 0.0;
+        }
+        store8(blocks.ptr + i, inside);
+    }
+    w.blocked = tawami_bodies(w);
+    if (_tawami_buf_room(_tawami_corners_of(w), all, _TAWAMI_ROW) == 0) { return 0; }
+    return _tawami_buf_room(_tawami_shades(w), all, 16) != 0;
+}
+
+# Before `count` small steps: what the strands of all heads that crowd do to each other. still = 1: only what they do at
+# rest, for whoever asks what pulls at them. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_among(w: *TawamiWorld, count, still): i64 {
+    var points = tawami_points(w);
+    var pushes: *TawamiBuf = _tawami_pushes(w);
+    if (pushes.len != points) {
+        var drifts: *TawamiBuf = _tawami_drifts(w);
+        if (_tawami_buf_room(pushes, points, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_room(drifts, points, _TAWAMI_ROW) == 0) { return 0; }
+        memset(drifts.ptr, 0, points * _TAWAMI_ROW);
+        pushes.len = points;
+        for (var i = 0; i < points; i = i + 1) {     # nobody pushes, and all of the wind comes
+            var o: *TawamiFour = _tawami_row(pushes, i);
+            o.x = 0.0;
+            o.y = 0.0;
+            o.z = 0.0;
+            o.w = 1.0;
+        }
+    }
+    var g: *TawamiThrong = _tawami_throng(w);
+    var heads: *TawamiBuf = _tawami_heads(w);
+    for (var i = 0; i < heads.len; i = i + 1) {
+        var h: *TawamiHead = _tawami_as_heads(heads.ptr) + i;
+        if (!(h.crowds > 0.0)) { continue; }
+        var lays = g.first != h.first || g.count == 0 || w.blocked != tawami_bodies(w);
+        g.first = h.first;
+        g.count = h.strands * (h.links + 1);
+        g.per = h.per;
+        g.much = h.crowds;
+        g.away = h.away;
+        g.ranks = h.ranks;
+        g.still = still;
+        g.back = 1.0 / (f64_from(count) * w.small);
+        var tasks = _tawami_tasks(g.count, _TAWAMI_STALLS);
+        if (_tawami_buf_room(_tawami_stalls(w), g.count, sizeof(TawamiStall)) == 0) { return 0; }
+        if (_tawami_buf_room(_tawami_sums(w), tasks, _TAWAMI_ROW) == 0) { return 0; }
+        if (lays == 1 && _tawami_grid_laid(w, g, h.cell) == 0) { return 0; }
+        _tawami_do(w, &_tawami_stall_some, 0, tasks);
+        if (g.strays == 1) {
+            if (_tawami_grid_laid(w, g, h.cell) == 0) { return 0; }
+            _tawami_do(w, &_tawami_stall_some, 0, tasks);
+        }
+        _tawami_do(w, &_tawami_tell_corners, 0, _tawami_layers_shared(w, g));
+        _tawami_do(w, &_tawami_corners_think, 0, _tawami_layers_shared(w, g));
+        var u: TawamiFour;
+        _tawami_head_wind(w, g, tasks, &u);
+        _tawami_shelter(w, g, h.broad, &u);
+        _tawami_do(w, &_tawami_hear_corners, 0, tasks);
+    }
+    return 1;
+}
+
+# At the beginning of a small step some points feel what the hair around them does to them, as seen from the world: it
+# pushes them, and slows them down against its own motion. What is a brake has to know how fast they are now: against
+# the speeds of the frame's beginning it would drive what swings to and fro within a frame. A job.
+fn _tawami_feel_others(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var n = _tawami_first_of(w, k + 1) - from;
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
+    var o: *TawamiFour = _tawami_row(_tawami_pushes(w), from);
+    var d: *TawamiFour = _tawami_row(_tawami_drifts(w), from);
+    var h: f64 = w.small;
+    if (w.fours == 1) {
+        var room: i64[_TAWAMI_DESK + 8];
+        var desk: *i64 = _tawami_desk_at(&room);
+        _tawami_put_four(desk, 0, h);
+        var at: i64 = v;
+        desk[4] = at + n * _TAWAMI_ROW;
+        desk[5] = o;
+        desk[5] = desk[5] - at;
+        desk[6] = d;
+        desk[6] = desk[6] - at;
+        var did = (_tawami_feel_others_fours(at, desk) - at) / _TAWAMI_ROW;
+        v = v + did;
+        o = o + did;
+        d = d + did;
+        n = n - did;
+    }
+    while (n > 0) {
+        n = n - 1;
+        v.x = v.x + h * (o.x + d.w * (d.x - v.x));
+        v.y = v.y + h * (o.y + d.w * (d.y - v.y));
+        v.z = v.z + h * (o.z + d.w * (d.z - v.z));
+        v = v + 1;
+        o = o + 1;
+        d = d + 1;
+    }
+    return 0;
+}
+
+# The wind against the hair of a head as a whole, at the height of its first root: less how fast its world is carried in
+# this frame, and less how fast the hair is on the average.
+fn _tawami_head_wind(w: *TawamiWorld, g: *TawamiThrong, tasks, out: *TawamiFour): i64 {
+    out.x = 0.0;
+    out.y = 0.0;
+    out.z = 0.0;
+    if (_tawami_breezy(w) == 0) { return 0; }
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), g.first);
+    var here: *TawamiStand = _tawami_here(w);
+    _tawami_blow_at(w, here, p.x, p.y, p.z, out);
+    if (g.still == 1) { return 0; }
+    if (w.carried == 1) {
+        var there: *TawamiStand = _tawami_there(w);
+        var v: f64[3];
+        _tawami_inward(here, g.back * (there.at[0] - here.at[0]), g.back * (there.at[1] - here.at[1]),
+          g.back * (there.at[2] - here.at[2]), &v);
+        out.x = out.x - v[0];
+        out.y = out.y - v[1];
+        out.z = out.z - v[2];
+    }
+    var each: f64 = 1.0 / f64_from(g.count);
+    for (var k = 0; k < tasks; k = k + 1) {
+        var sum: *f64 = _tawami_row(_tawami_sums(w), k);
+        out.x = out.x - each * sum[0];
+        out.y = out.y - each * sum[1];
+        out.z = out.z - each * sum[2];
+    }
+    return 0;
+}
+
+# How hard the strands of head `hair` push each other apart where they crowd: 1.0 as the hair of a real ponytail, as
+# from the start, and more for hair that stands away from the head, up to 3.0: beyond that it wouldn't come to rest.
+# They slow each other down there as well, and shelter each other from the wind. With 0.0 they do nothing of that, and
+# lie in each other. Strands that don't stand for hairs (`hairs` in TawamiFibre) never do. How far its points stay away
+# from bodies is up to this then, and no longer to tawami_thick. An error code.
+fn tawami_hair_crowds(w: *TawamiWorld, hair, much: f64): i64 {
+    var h: *TawamiHead = _tawami_head_at(w, hair);
+    if (h == 0) { return w.error; }
+    if (!(much >= 0.0 && much <= 3.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    _tawami_wake_all(w);
+    h.crowds = much;
+    if (!(h.hairs > 0.0)) { h.crowds = 0.0; }
+    if (h.crowds == 0.0) { tawami_thick(w, h.first, h.strands * (h.links + 1), h.away); }
+    w.crowded = 0;
+    var pushes: *TawamiBuf = _tawami_pushes(w);
+    pushes.len = 0;                                  # they are laid anew
+    var b: *TawamiBuf = _tawami_heads(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var other: *TawamiHead = _tawami_as_heads(b.ptr) + i;
+        if (other.crowds > 0.0) { w.crowded = 1; }
+    }
+    return TAWAMI_ERR_NONE;
+}
+
+# How large the cells are for a head: so large that a single strand doesn't crowd itself, and no link is longer.
+fn _tawami_cell_for(places: *f64, strands, links, hairs: f64): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < strands * (links + 1); i = i + 1) {
+        if (i % (links + 1) == links) { continue; }
+        var p: *f64 = places + 3 * i;
+        var x: f64 = p[3] - p[0];
+        var y: f64 = p[4] - p[1];
+        var z: f64 = p[5] - p[2];
+        most = _tawami_more(most, x * x + y * y + z * z);
+    }
+    return _tawami_more(1.25 * f64_sqrt(hairs / _tawami_sparse()), f64_sqrt(most));
+}
+
+# Gives each strand of a new head its place in a layer of hair: for each of its points how much of the layer lies on it,
+# from 0 to 1, evenly spread, and neighbours far apart. Where in `ranks` they begin, or -1 when memory is refused.
+fn _tawami_ranked(w: *TawamiWorld, strands, links): i64 {
+    var b: *TawamiBuf = _tawami_ranks(w);
+    var from = b.len;
+    var at: *f64 = _tawami_f64s(_tawami_buf_add(b, strands * (links + 1), 8));
+    if (_tawami_f64s(0) == at) { return -1; }
+    for (var i = 0; i < strands; i = i + 1) {
+        var x: f64 = 0.6180339887498949 * f64_from(i + 1);
+        x = x - f64_from(f64_to(x));
+        for (var j = 0; j <= links; j = j + 1) {
+            at[0] = x;
+            at = at + 1;
+        }
+    }
+    return from;
+}

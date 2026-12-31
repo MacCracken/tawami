@@ -8,8 +8,8 @@
 #   Harada, "Tridiagonal Matrix Formulation for Inextensible Hair Strand Simulation", 2013).
 # Its points are points of the world like any others: they are held, led, pushed, touch bodies and fall asleep.
 #
-# The turn from one link to the next is taken as 4·tan(angle/4) about its axis, as for creases (ADR 0031). It is near to
-# the angle itself, and grows up to a fold.
+# The turn from one link to the next is taken as 4·tan(angle/4) about its axis, as for creases (ADR 0031). It is near
+# to the angle itself, and grows up to a fold.
 #
 # What bends and twists is a plain force, which is exact as long as nothing swings faster than a step can follow. Where
 # the world's small step is too long for that, a strand takes several shorter ones of its own in it (note 026).
@@ -23,7 +23,8 @@
 # - twist: the same for twisting, G·J in N·m². For a round thing that keeps its volume it is 2/3 of the other.
 # - stretch: the force in newtons that would make it twice as long, if it stayed as stiff: E times its section.
 # - broad: how broad it is for the wind, in m; 0 for what doesn't feel it.
-struct TawamiFibre { mass: f64; bend: f64; twist: f64; stretch: f64; broad: f64; }
+# - hairs: how many hairs it stands for, or 0 for what is no hair: tawami_hair_crowds goes by it.
+struct TawamiFibre { mass: f64; bend: f64; twist: f64; stretch: f64; broad: f64; hairs: f64; }
 
 # Four strands with `links` links each, of which `many` are there. In the others the kernels find what the first has.
 # - first: the first point of each. free: one point of each that isn't held, or -1.
@@ -125,9 +126,10 @@ fn _tawami_knots_of(w: *TawamiWorld, t: *TawamiTress, lane): *TawamiKnot {
 fn tawami_strands(w: *TawamiWorld): i64 { return w.strands; }
 
 # Makes `f` as many human hairs as `hairs` that lie side by side and slide on each other: each weighs 6.5 g for a
-# kilometre and takes 8e-9 N·m² to bend (Goldstein, Warren and Ball, 2012), twists as what keeps its volume does, and is
-# stretched as something that is 79 µm thick with 4 GPa. A head has some 100,000 of them. Whoever moves 300 strands in
-# their place gives each 333. An error code, but the world isn't asked: TAWAMI_ERR_VALUE for `hairs` that isn't above 0.
+# kilometre and takes 8e-9 N·m² to bend (Goldstein, Warren and Ball, 2012), twists as what keeps its volume does, and
+# is stretched as something that is 79 µm thick with 4 GPa. A head has some 100,000 of them. Whoever moves 300 strands
+# in their place gives each 333. An error code, but the world isn't asked: TAWAMI_ERR_VALUE for `hairs` that isn't
+# above 0.
 fn tawami_fibre_hair(f: *TawamiFibre, hairs: f64): i64 {
     if (!(hairs > 0.0) || f64_is_finite(hairs) == 0) { return TAWAMI_ERR_VALUE; }
     f.mass = 0.0000065 * hairs;
@@ -138,6 +140,7 @@ fn tawami_fibre_hair(f: *TawamiFibre, hairs: f64): i64 {
     # 3a). It is as broad for the wind as such a round lock, or as its hairs side by side when they are less than that.
     f.broad = 0.00079 * f64_sqrt(hairs);
     if (hairs < 100.0) { f.broad = 0.000079 * hairs; }
+    f.hairs = hairs;
     return TAWAMI_ERR_NONE;
 }
 
@@ -202,7 +205,10 @@ fn _tawami_turn_along(a: *f64, b: *f64, q: *f64, out: *f64): i64 {
 fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (links < 1 || links > _TAWAMI_LINKS) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
-    if (!(f.broad >= 0.0 && f.broad <= 1000.0)) { _tawami_fail(w, TAWAMI_ERR_VALUE); return -1; }
+    if (!(f.broad >= 0.0 && f.broad <= 1000.0) || !(f.hairs >= 0.0 && f.hairs <= 1000000000.0)) {
+        _tawami_fail(w, TAWAMI_ERR_VALUE);
+        return -1;
+    }
     if (!(f.bend > 0.0 && f.twist > 0.0) || f64_is_finite(f.bend) == 0 || f64_is_finite(f.twist) == 0) {
         _tawami_fail(w, TAWAMI_ERR_BEND);
         return -1;
@@ -303,10 +309,10 @@ fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
 
 # Works out how hard the links of strand `lane` can push, and how far they may move a point.
 #
-# A thin thing that is pushed gives way to the side. A chain of links does so at 4·B/l² at the latest, zigzag. So what a
-# link remembers of its push is kept below four times that: more can't last. And where a strand can't have its length,
-# as it is pushed together or pulled apart between two hands, one step of Newton's method leads anywhere. So no point
-# goes further in it than a quarter of a link.
+# A thin thing that is pushed gives way to the side. A chain of links does so at 4·B/l² at the latest, zigzag. So what
+# a link remembers of its push is kept below four times that: more can't last. And where a strand can't have its
+# length, as it is pushed together or pulled apart between two hands, one step of Newton's method leads anywhere. So no
+# point goes further in it than a quarter of a link.
 fn _tawami_strand_bears(w: *TawamiWorld, t: *TawamiTress, lane): i64 {
     var k: *TawamiKnot = _tawami_knots_of(w, t, lane);
     for (var n = t.links; n > 0; n = n - 1) {
@@ -534,6 +540,7 @@ fn _tawami_strand_load(w: *TawamiWorld, t: *TawamiTress, lane, comb): i64 {
         c.vx = v.x + k.late_x;
         c.vy = v.y + k.late_y;
         c.vz = v.z + k.late_z;
+        c.way = 1.0;                                 # all of the wind comes to it
         c = c + 1;
         k = k + 1;
         p = p + 1;
@@ -999,6 +1006,7 @@ fn _tawami_strand_blow(w: *TawamiWorld, t: *TawamiTress, lane, comb, u: *TawamiF
             var sy: f64 = uy - meets * y;
             var sz: f64 = uz - meets * z;
             var size: f64 = k.broad * far;
+            size = size * (0.5 * (c.way + d.way));   # of the wind so much comes to it
             var beside: f64 = round * size * f64_sqrt(sx * sx + sy * sy + sz * sz);
             var into: f64 = skin * size * fast;
             if (h > 0.0) {
@@ -1024,6 +1032,26 @@ fn _tawami_strand_blow(w: *TawamiWorld, t: *TawamiTress, lane, comb, u: *TawamiF
         pz = gz;
         c = c + 1;
         k = k + 1;
+    }
+    return 0;
+}
+
+# How much of the wind comes to the points of strand `lane`, past the others of its head (src/among.cyr), into `way` of
+# the knots at `comb`. still = 1: and how they are pushed, in newtons, is added to the forces there.
+fn _tawami_strand_push(w: *TawamiWorld, t: *TawamiTress, lane, comb, still): i64 {
+    var c: *TawamiComb = _tawami_as_combs(comb);
+    var o: *TawamiFour = _tawami_row(_tawami_pushes(w), t.first[lane]);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), t.first[lane]);
+    for (var n = t.links; n >= 0; n = n - 1) {
+        if (still == 1) {
+            c.fx = c.fx + v.w * o.x;
+            c.fy = c.fy + v.w * o.y;
+            c.fz = c.fz + v.w * o.z;
+        }
+        c.way = o.w;
+        c = c + 1;
+        o = o + 1;
+        v = v + 1;
     }
     return 0;
 }
@@ -1179,6 +1207,12 @@ fn _tawami_tress_go(w: *TawamiWorld, t: *TawamiTress, comb, desk: *i64, about): 
     var to = from + t.links * sizeof(TawamiKnot);
     var end = comb + t.links * sizeof(TawamiComb);
     _tawami_strand_load_fours(from, comb, to, desk);
+    if ((about & 4) == 4) {
+        var pushes: *TawamiBuf = _tawami_pushes(w);
+        var place: *TawamiBuf = _tawami_place(w);
+        desk[_TAWAMI_DESK_WORDS + 7] = pushes.ptr - place.ptr;
+        _tawami_strand_push_fours(from, comb, to, desk);
+    }
     if ((about & 1) == 1) {
         var air: *f64 = _tawami_f64s(desk + 4 * _TAWAMI_DESK_AIR);
         for (var lane = 0; lane < 4; lane = lane + 1) {
@@ -1221,7 +1255,8 @@ fn _tawami_tress_pull(w: *TawamiWorld, t: *TawamiTress, comb, desk: *i64, others
 }
 
 # Before the points fall: what bends and twists the strands of some tresses, and how hard their links pulled, gives
-# their points a speed. about: 1 when there is air, and 2 more when the world is turned. A job.
+# their points a speed. about: 1 when there is air, 2 more when the world is turned, and 4 more when strands feel each
+# other. A job.
 fn _tawami_strands_go(w: *TawamiWorld, about, k): i64 {
     var b: *TawamiBuf = _tawami_tresses(w);
     var tasks = _tawami_tasks(b.len, _TAWAMI_TRESSES);
@@ -1260,6 +1295,7 @@ fn _tawami_strands_go(w: *TawamiWorld, about, k): i64 {
         by.z = h * w.gz;
         for (var lane = 0; lane < t.many; lane = lane + 1) {
             _tawami_strand_load(w, t, lane, comb);
+            if ((about & 4) == 4) { _tawami_strand_push(w, t, lane, comb, 0); }
             if ((about & 1) == 1) {
                 var u: TawamiFour;
                 _tawami_strand_wind(w, t, lane, stands, &u);
@@ -1446,6 +1482,7 @@ fn _tawami_strands_pull(w: *TawamiWorld, about, k): i64 {
 fn _tawami_strand_adds(w: *TawamiWorld, rows: *TawamiBuf): i64 {
     if (w.strands == 0) { return 0; }
     if (_tawami_strands_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (w.crowded == 1 && _tawami_among(w, 1, 1) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     var b: *TawamiBuf = _tawami_tresses(w);
     var comb = _tawami_comb_of(w, 0);
     for (var i = 0; i < b.len; i = i + 1) {
@@ -1454,6 +1491,11 @@ fn _tawami_strand_adds(w: *TawamiWorld, rows: *TawamiBuf): i64 {
             _tawami_strand_load(w, t, lane, comb);
             _tawami_strand_along(w, t, lane, comb, 0.0);
             _tawami_strand_forces(w, t, lane, comb);
+            for (var j = 0; j <= t.links; j = j + 1) {
+                var calm: *TawamiComb = _tawami_as_combs(comb) + j;
+                calm.way = 1.0;                      # it has been used for something else
+            }
+            if (w.crowded == 1) { _tawami_strand_push(w, t, lane, comb, 1); }
             if (_tawami_breezy(w) == 1) {
                 var u: TawamiFour;
                 _tawami_strand_wind(w, t, lane, _tawami_here(w), &u);

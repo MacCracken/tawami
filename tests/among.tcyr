@@ -1,0 +1,302 @@
+# among.tcyr — hair among hair (src/among.cyr): how wide a real ponytail hangs, how thick hair lies on the ground and
+# over a shoulder, how one strand shelters the next from the wind, and that a head comes to rest without any drag.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/heads.cyr"
+
+# How wide a ponytail hangs. Goldstein, Warren and Ball (Physical Review Letters 108, 078101, 2012) clamped 9,500 hairs
+# of 25 cm to a radius of 4 mm, the outermost at 17 degrees, and measured from photographs how wide they hang. The
+# radii are read off their figure 3a: 3.35 cm at 10 cm below the clamp, and 5.0 at 20. Its edge is that of the
+# outermost tenth. With 200 strands it is within a tenth of that; these are 60.
+fn test_a_ponytail() {
+    test_group("a ponytail hangs as wide as a real one");
+    var edges: f64[4];
+    for (var crowds = 0; crowds < 2; crowds = crowds + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 12);
+        tawami_drag(&w, 3.0);
+        var f: TawamiFibre;
+        tawami_fibre_hair(&f, 9500.0 / 60.0);
+        var l: f64 = 0.25 / 20.0;
+        var places: *f64 = _tawami_f64s(fl_alloc(24 * 60 * 21));
+        for (var i = 0; i < 60; i = i + 1) {
+            var r: f64 = f64_sqrt((f64_from(i) + 0.5) / 60.0);
+            var a: f64 = 2.399963229728653 * f64_from(i);
+            var lean: f64 = r * 17.0 * 3.141592653589793 / 180.0;
+            var p: *f64 = places + 63 * i;
+            for (var j = 0; j <= 20; j = j + 1) {
+                var out: f64 = 0.004 * r + l * f64_from(j) * f64_sin(lean);
+                p[3 * j] = out * f64_cos(a);
+                p[3 * j + 1] = -l * f64_from(j) * f64_cos(lean);
+                p[3 * j + 2] = out * f64_sin(a);
+            }
+        }
+        var hair = tawami_hair(&w, places, 60, 20, &f, 0.0);
+        fl_free(places);
+        if (crowds == 0) { tawami_hair_crowds(&w, hair, 0.0); }
+        for (var i = 0; i < 60 + 60 * crowds; i = i + 1) { tawami_frame(&w); }
+        for (var z = 0; z < 2; z = z + 1) {
+            var far: f64[60];
+            var y: f64 = -0.1 * f64_from(z + 1);
+            for (var i = 0; i < 60; i = i + 1) {
+                far[i] = 0.0;
+                for (var j = 0; j < 20; j = j + 1) {
+                    var p: f64[3];
+                    var q: f64[3];
+                    tawami_where(&w, tawami_hair_point(&w, hair, i, j), &p);
+                    tawami_where(&w, tawami_hair_point(&w, hair, i, j + 1), &q);
+                    if (p[1] < y || q[1] >= y) { continue; }
+                    var t: f64 = (p[1] - y) / (p[1] - q[1]);
+                    var x: f64 = p[0] + t * (q[0] - p[0]);
+                    var v: f64 = p[2] + t * (q[2] - p[2]);
+                    far[i] = f64_sqrt(x * x + v * v);
+                }
+            }
+            var edge: f64 = 0.0;                     # the outermost tenth is 0.9746 of the radius out, on the average
+            for (var a = 0; a < 60; a = a + 1) {
+                var more = 0;
+                for (var b = 0; b < 60; b = b + 1) { more = more + (far[b] > far[a]); }
+                if (more < 6) { edge = edge + far[a] / 6.0 / 0.9746; }
+            }
+            edges[2 * crowds + z] = edge;
+        }
+        tawami_drop(&w);
+    }
+    told("radius at 10 cm when they don't feel each other, m", edges[0]);
+    told("at 20 cm", edges[1]);
+    told("and when they do, at 10 cm", edges[2]);
+    told("at 20 cm", edges[3]);
+    assert(edges[0] < 0.015 && edges[1] < 0.015, "it would hang as a thin rope");
+    assert(f64_abs(edges[2] / 0.0335 - 1.0) < 0.25, "10 cm down it is as wide as the real one, within a quarter");
+    assert(f64_abs(edges[3] / 0.05 - 1.0) < 0.25, "and 20 cm down");
+    return 0;
+}
+
+# Hair that lies between two walls carries what is above it. With the pressure P = P0·(√(ρ/ρ*) - 1) of the ponytail
+# that makes a layer 1.275 cm · (1 - 1/(1 + s·m·g/P0)) thick, for a length s of hair on each square metre: never more
+# than that, however much it is. Its middle is where the formula's density has it.
+fn test_how_thick_it_lies() {
+    test_group("hair that lies is as thick as its weight lets it be");
+    for (var much = 1; much < 3; much = much + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 8);
+        tawami_drag(&w, 4.0);
+        var a: f64[3];
+        var u: f64[3];
+        for (var side = 0; side < 3; side = side + 1) {              # a floor, and two walls 10 cm apart
+            for (var k = 0; k < 3; k = k + 1) {
+                a[k] = 0.0;
+                u[k] = 0.0;
+            }
+            if (side == 0) { u[1] = 1.0; }
+            if (side == 1) { a[0] = 0.1; u[0] = -1.0; }
+            if (side == 2) { u[0] = 1.0; }
+            tawami_floor(&w, &a, &u, 0.0);
+        }
+        var f: TawamiFibre;
+        tawami_fibre_hair(&f, 40.0);
+        var strands = 50 * much;
+        var places: *f64 = _tawami_f64s(fl_alloc(24 * strands * 17));
+        for (var i = 0; i < strands; i = i + 1) {
+            for (var j = 0; j <= 16; j = j + 1) {
+                var p: *f64 = places + 3 * (17 * i + j);
+                p[0] = 0.002 + 0.096 * f64_from(i * 21 % strands) / f64_from(strands);
+                p[1] = 0.001 + 0.03 * f64_from(i) / f64_from(strands);
+                p[2] = 0.0125 * f64_from(j);
+            }
+        }
+        var hair = tawami_hair(&w, places, strands, 16, &f, 0.0);
+        fl_free(places);
+        for (var i = 0; i < strands; i = i + 1) {
+            tawami_let_go(&w, tawami_hair_point(&w, hair, i, 0));
+            tawami_let_go(&w, tawami_hair_point(&w, hair, i, 1));
+        }
+        for (var i = 0; i < 120; i = i + 1) { tawami_frame(&w); }
+        var middle: f64 = 0.0;
+        for (var i = 0; i < strands; i = i + 1) {
+            for (var j = 4; j < 13; j = j + 1) {
+                tawami_where(&w, tawami_hair_point(&w, hair, i, j), &a);
+                middle = middle + a[1] / f64_from(9 * strands);
+            }
+        }
+        # Down from its surface at height H the root of ρ*/ρ falls evenly, with 1.275 cm to go to 0.
+        var load: f64 = f64_from(strands) * f.mass * 9.81 / 0.1 / 0.68291;
+        var high: f64 = 0.01275 * (1.0 - 1.0 / (1.0 + load));
+        var sum: f64 = 0.0;
+        var all: f64 = 0.0;
+        for (var i = 0; i < 1000; i = i + 1) {
+            var y: f64 = high * (f64_from(i) + 0.5) / 1000.0;
+            var root: f64 = 1.0 - (high - y) / 0.01275;
+            all = all + 1.0 / (root * root);
+            sum = sum + y / (root * root);
+        }
+        told("thickness by the formula, m", high);
+        told("its middle by the formula, m", sum / all);
+        told("and here, m", middle);
+        assert(f64_abs(middle / (sum / all) - 1.0) < 0.1, "its middle is where it should be, within a tenth");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Hair that hangs down over a shoulder: 80 strands of 125 soft hairs in a row of 20 cm, which begin a little behind its
+# top and lie over it, some 50,000 hairs for each metre. By their weight alone such a layer would be 1.05 cm thick, with
+# its middle at 2.6 mm. What hangs down presses it together some more. And it comes to rest there.
+fn test_over_a_shoulder() {
+    test_group("hair over a shoulder keeps its thickness");
+    var high: f64[2];
+    for (var crowds = 0; crowds < 2; crowds = crowds + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 5);
+        tawami_drag(&w, 4.0);
+        var a: f64[3];
+        var b: f64[3];
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = -0.2 * f64_from(k == 2);
+            b[k] = 0.2 * f64_from(k == 2);
+        }
+        tawami_capsule(&w, &a, &b, 0.05, 0.3);
+        var f: TawamiFibre;
+        tawami_fibre_hair(&f, 125.0);
+        f.bend = 0.1 * f.bend;
+        f.twist = 0.1 * f.twist;
+        var places: *f64 = _tawami_f64s(fl_alloc(24 * 80 * 17));
+        for (var i = 0; i < 80; i = i + 1) {         # along the shoulder at first, and then straight on
+            for (var j = 0; j <= 16; j = j + 1) {
+                var p: *f64 = places + 3 * (17 * i + j);
+                p[0] = 0.0502 * f64_sin(-0.6) + 0.0155 * f64_from(j) * f64_cos(0.6);
+                p[1] = 0.0502 * f64_cos(0.6) + 0.0155 * f64_from(j) * f64_sin(0.6);
+                p[2] = -0.1 + 0.2 * (f64_from(i) + 0.5) / 80.0;
+            }
+        }
+        var hair = tawami_hair(&w, places, 80, 16, &f, 0.0);
+        fl_free(places);
+        if (crowds == 0) { tawami_hair_crowds(&w, hair, 0.0); }
+        for (var i = 0; i < 240; i = i + 1) { tawami_frame(&w); }
+        var n = 0;
+        high[crowds] = 0.0;
+        for (var id = 0; id < tawami_points(&w); id = id + 1) {
+            tawami_where(&w, id, &a);
+            if (a[0] < 0.0 || a[0] > a[1] || f64_abs(a[2]) > 0.08) { continue; }             # just before its top
+            high[crowds] = high[crowds] + f64_sqrt(a[0] * a[0] + a[1] * a[1]) - 0.05;
+            n = n + 1;
+        }
+        high[crowds] = high[crowds] / f64_from(n);
+        var fast: f64 = 0.0;
+        for (var id = 0; id < tawami_points(&w); id = id + 1) {
+            tawami_how_fast(&w, id, &a);
+            fast = _tawami_more(fast, f64_sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]));
+        }
+        told("points on it", f64_from(n));
+        told("the middle of the hair is above it by, m", high[crowds]);
+        told("the fastest is, m/s", fast);
+        assert(fast < 0.01, "it is coming to rest");
+        tawami_drop(&w);
+    }
+    assert(high[0] < 0.0005, "hair that feels nothing lies in itself");
+    assert(high[1] > 0.0015 && high[1] < 0.004, "hair that does is about as thick as its weight lets it be");
+    return 0;
+}
+
+# A block of straight strands that hang side by side, in a level wind. By itself each takes what its breadth meets.
+# One behind the other they can take no more than comes to the block: of ρ/2·C·u² for each square metre 1 - e^(-t),
+# with t for how much breadth of strands lies behind a square metre. On the grid the block is up to a cell broader on
+# each side.
+fn test_shelter() {
+    test_group("one strand shelters the next from the wind");
+    var force: f64[2];
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 100.0);
+    for (var crowds = 0; crowds < 2; crowds = crowds + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        tawami_rate(&w, 60, 4);
+        var places: *f64 = _tawami_f64s(fl_alloc(24 * 400 * 21));
+        for (var i = 0; i < 400; i = i + 1) {
+            for (var j = 0; j <= 20; j = j + 1) {
+                var p: *f64 = places + 3 * (21 * i + j);
+                p[0] = 0.01 * (f64_from(i / 20) + 0.5);
+                p[1] = -0.012 * f64_from(j);
+                p[2] = 0.01 * (f64_from(i % 20) + 0.5);
+            }
+        }
+        var hair = tawami_hair(&w, places, 400, 20, &f, 0.0);
+        fl_free(places);
+        if (crowds == 0) { tawami_hair_crowds(&w, hair, 0.0); }
+        var air: TawamiAir;
+        tawami_still_air(&air);
+        tawami_air(&w, &air);
+        tawami_wind(&w, 3.0, 0.0, 0.0);
+        tawami_gravity(&w, 0.0, 0.0, 0.0);
+        # What pulls at all points in the direction of the wind, as nothing moves yet.
+        var rows: TawamiBuf;
+        _tawami_buf_init(&rows);
+        assert(_tawami_buf_add(&rows, tawami_points(&w), _TAWAMI_ROW) != 0, "there is room");
+        memset(rows.ptr, 0, tawami_points(&w) * _TAWAMI_ROW);
+        _tawami_strand_adds(&w, &rows);
+        force[crowds] = 0.0;
+        for (var id = 0; id < tawami_points(&w); id = id + 1) {
+            var r: *TawamiFour = _tawami_row(&rows, id);
+            force[crowds] = force[crowds] + r.x;
+        }
+        _tawami_buf_drop(&rows);
+        tawami_drop(&w);
+    }
+    var press: f64 = 0.5 * 1.225 * 1.1 * 9.0;
+    told("each by itself, N", force[0]);
+    var alone: f64 = press * 400.0 * 0.24 * f.broad;
+    assert(f64_abs(force[0] / alone - 1.0) < 0.000000001, "by itself each takes its breadth");
+    var deep: f64 = 400.0 * f.broad / 0.2;           # breadth of strands for each metre across the wind
+    var right: f64 = press * 0.2 * 0.24 * (1.0 - f64_exp(-deep));
+    told("breadth behind a square metre", deep);
+    told("together they should take, N", right);
+    told("and do, N", force[1]);
+    assert(force[1] < 0.2 * force[0], "together they take far less");
+    assert(force[1] > right && force[1] < 1.3 * right, "and about what comes to the block");
+    return 0;
+}
+
+# A head with hair that pushes three times as hard as real hair, without any drag or air. What moves in it is used up by
+# the strands themselves.
+fn test_it_comes_to_rest() {
+    test_group("a head comes to rest without any drag");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 5);
+    haired(&w, 60, 10, 30.0);
+    tawami_hair_crowds(&w, 0, 3.0);
+    var moves: f64[2];
+    for (var i = 1; i <= 480; i = i + 1) {
+        tawami_frame(&w);
+        if (i != 30 && i != 480) { continue; }
+        moves[i / 480] = 0.0;
+        for (var id = 0; id < tawami_points(&w); id = id + 1) {
+            var v: *TawamiFour = _tawami_row(_tawami_speed(&w), id);
+            moves[i / 480] = moves[i / 480] + 0.5 * v.w * (v.x * v.x + v.y * v.y + v.z * v.z);
+        }
+    }
+    told("after half a second it moves with, J", moves[0]);
+    told("after eight, J", moves[1]);
+    assert(moves[1] < 0.01 * moves[0], "a hundredth is left at most");
+    assert(tawami_hair_crowds(&w, 0, 3.5) != 0, "more than three times isn't taken");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs them.
+fn main() {
+    alloc_init();
+    test_a_ponytail();
+    test_how_thick_it_lies();
+    test_over_a_shoulder();
+    test_shelter();
+    test_it_comes_to_rest();
+    return verdict();
+}
+var r = main();
+sys_exit_group(r);

@@ -40,9 +40,19 @@ The head, its neck and the roots stay where they are in the world, and everythin
 
 When the figure appears in another place, `tawami_jump` puts its world there, and nobody feels it. `tawami_hair_jump` does so for a head within its world.
 
+## Hair among hair
+
+The strands of a head feel each other. They push each other apart where they crowd, with the pressure that was measured in a real ponytail, so hair has its body: a ponytail hangs as wide as a real one, within a tenth with 200 strands, and hair that lies on a head or a shoulder is up to 1.3 cm thick. They slow each other down, and one shelters the next from the wind ([ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md)).
+
+```cyrius
+tawami_hair_crowds(&w, hair, 1.5);                       # fuller hair than that
+```
+
+1.0 is the real one, and as it is from the start. Up to 3.0 it stands away further. With 0.0 strands don't feel each other at all. It takes a fifth to a third more time. What is finer than a cell of its grid isn't seen: 2.5 cm for 300 strands.
+
 ## The wind
 
-`tawami_air` and `tawami_wind` blow at hair as at all else ([guide](wind.md)). A strand feels it by how broad it is, `broad` in its `TawamiFibre`: 14 mm for a lock of 333 hairs, as hair that hangs freely fills only a hundredth of its space. Such a lock falls with at most 1.5 m/s. All of it feels the wind that blows at the height of its middle.
+`tawami_air` and `tawami_wind` blow at hair as at all else ([guide](wind.md)). A strand feels it by how broad it is, `broad` in its `TawamiFibre`: 14 mm for a lock of 333 hairs, as hair that hangs freely fills only a hundredth of its space. Alone such a lock falls with at most 1.5 m/s. In a head it feels what those before it have left of the wind. All of a strand feels the wind that blows at the height of its middle.
 
 ## Single strands
 
@@ -102,7 +112,8 @@ That is what `tawami_fibre_hair` gives: all but how broad it is times how many t
 
 ## What it doesn't do yet
 
-- **Strands don't feel each other.** They lie in each other, and each takes the full wind, where on a real head one shelters the next. So hair of a full head streams too far behind a figure that walks. Both come with the next phase of the [roadmap](../development/roadmap.md).
+- Two heads don't feel each other, and hair doesn't feel cloth or sand unless you let threads touch each other (`tawami_each_other` with `tawami_hair_touches`), which is dear.
+- For the wind a head is up to a cell of its grid broader on each side than it is.
 - While a head turns fast a single link may be off by 1 to 4 % for a moment. The strand as a whole is off by less than 0.3 %.
 - The links of strands don't touch bodies by themselves. With links of 1.75 cm on a head of 9 cm their middle is 0.4 mm deeper than their ends, and on a neck of 5.5 cm it is 0.7: a millimetre away is enough. `tawami_hair_touches` is for bodies that are thinner than that: with it a strand lies across a wall of 4 mm, and without it falls past it. For a single strand `tawami_thread` does it for each link.
 - Between two points that are held further apart than it is long, a strand gets longer evenly.

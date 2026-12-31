@@ -25,7 +25,7 @@ Bodies that move are planned for the engine (0.7.0), where a ball is thrown at a
 
 - **Positive** — **It is exact.** A rope, a cloth and curls of hair in a world that is carried about by a metre and turned by 2 radians in 0.6 s, and the same things in a world at rest where all that is held is led alike: for somebody outside their places differ by 0.04 µm. What flies freely through a layered wind differs by 10⁻¹² m.
 - **Positive** — Nothing else had to change. Contact, rubbing, sleep and tearing work in it as they do at rest, for cloth, ropes, solids and sand as well.
-- **Positive** — It costs little: 300 strands take 0.86 ms with eight threads when their head walks in the wind, and 0.74 when it stands where there is none.
+- **Positive** — It costs little: 300 strands took 0.86 ms with eight threads when their head walks in the wind, and 0.74 when it stands where there is none (phase 8.3).
 - **Positive** — A figure can be thousands of kilometres from the origin of its scene, and its hair still has its own small numbers.
 - **Negative** — Two figures with a world each don't touch each other.
 - **Negative** — Bodies that move against each other, an arm that brushes through hair, wait for 0.7.0. A head may turn on its neck, as it is round.

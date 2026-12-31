@@ -31,6 +31,7 @@ fn somebody(w: *TawamiWorld): i64 {
         tawami_drag(w, 8.0);
     }
     haired(w, 6 + below(20), 4 + below(14), 40.0 * f64_abs(part()));
+    if (below(3) == 0) { tawami_hair_crowds(w, 0, 3.0 * f64_abs(part()) * f64_from(below(2))); }
     var o: f64[3];
     var u: f64[3];
     if (below(2) == 0) {                             # shoulders
@@ -108,6 +109,21 @@ fn does(w: *TawamiWorld, at: *f64, way: *f64, q: *f64, nod: *f64): i64 {
     return 0;
 }
 
+# How much nearer a point of the hair that isn't held is to a body than it may be: a millimetre. Hair that lies on hair
+# keeps further away than that, and may be on its way there.
+fn too_near(w: *TawamiWorld): f64 {
+    var most: f64 = 0.0;
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        for (var j = 0; j < tawami_points(w); j = j + 1) {
+            var n: f64[3];
+            var p: *f64 = _tawami_row(_tawami_place(w), j);
+            var deep: f64 = 0.001 - _tawami_gap(_tawami_body_at(w, i), p, &n);
+            if (p[3] > 0.0 && deep > most) { most = deep; }
+        }
+    }
+    return most;
+}
+
 # Looks after a frame whether every place is a number, and no link that isn't held is off by more than it may be.
 fn in_order(w: *TawamiWorld, turn) {
     for (var i = 0; i < tawami_points(w); i = i + 1) {
@@ -144,9 +160,9 @@ fn heads(worlds, some: *i64) {
             for (var i = 0; i < 60 + 60 * (w.nap > 0.0); i = i + 1) {
                 var jumps = 0;                       # one that may sleep is left alone in the end
                 if (w.nap == 0.0 || i < 12 || i == 110) { jumps = does(&w, &at, &way, &q, &nod); }
-                var clear = jumps == 0 && deepest(&w) == 0.0;
+                var clear = jumps == 0 && too_near(&w) < 0.000000001;
                 if (tawami_frame(&w) != TAWAMI_ERR_NONE) { broken("a world was lost", turn); }
-                if (clear == 1 && deepest(&w) > 0.000001) { broken("a point got into a body", turn); }
+                if (clear == 1 && too_near(&w) > 0.000001) { broken("a point got into a body", turn); }
                 in_order(&w, turn);
                 some[0] = some[0] + 1;
                 some[1] = some[1] + clear;

@@ -2686,7 +2686,7 @@ class Strands(Kernel):
                'world', 'keep', 'gx', 'gy', 'gz', 'h', 'hh', 'back', 'backs', 'others', 'share', 'part', 'bx', 'by', 'bz',
                'firm', 'quick', 'faint', 'whole', 'knows', 'gone') + tuple(f'm{i}' for i in range(9)) + ('qw', 'qx', 'qy', 'qz',
                'ux', 'uy', 'uz', 'round', 'skin')
-    WORDS = ('a', 'b', 'c', 'd', 'speeds', 'off', 'own')
+    WORDS = ('a', 'b', 'c', 'd', 'speeds', 'off', 'own', 'pushes')
 
     def __init__(self, name, about, rows=False):
         super().__init__(name, ('rsi', 'rdi', 'rcx', 'rdx'), self.NUMBERS, self.WORDS)
@@ -2739,6 +2739,7 @@ Four strands at a time as in _tawami_strand_{'load' if speeds else 'pull'}: wher
     for n, v in zip(('x', 'y', 'z', 'light'), k.across()): k.lay(n, v)
     v = k.across('+rax', 3) if speeds else [k.zero] * 3
     for a, x in zip('xyz', v): k.lay('v' + a, x + k.knot('late_' + a) if speeds else x)
+    if speeds: k.lay('way', k.one)
     k.on()
     k.jump('jbe 2b')
     return k
@@ -2952,6 +2953,16 @@ def strand_lengths():
     return k
 
 
+def strand_push():
+    k = Strands('_tawami_strand_push_fours', '_tawami_strand_push for four strands, in a small step.', True)
+    k.raw(f'mov rax, {k.word("pushes")}')
+    k.label('2')
+    k.lay('way', k.across('+rax')[3])
+    k.on()
+    k.jump('jbe 2b')
+    return k
+
+
 def strand_blow():
     k = Strands('_tawami_strand_blow_fours', '_tawami_strand_blow for four strands, in a small step.')
     before = [k.slot(k.zero) for _ in range(3)]
@@ -2967,7 +2978,7 @@ def strand_blow():
     fast = k.sqrt(k.dot(u, u))
     meets = k.dot(u, a)
     s = [u[i] - meets * a[i] for i in range(3)]
-    size, heavy = k.knot('broad') * far, k.knot('heavy')
+    size, heavy = k.knot('broad') * far * (k.half * (c('way') + d('way'))), k.knot('heavy')
     beside = k.number('round') * size * k.sqrt(k.dot(s, s))
     into = k.number('skin') * size * fast
     beside = k.pick(beside > heavy, heavy, beside)
@@ -3051,6 +3062,174 @@ bit for each.""", True)
     return k
 
 
+# ── hair among hair (src/among.cyr) ──
+
+class Grid(Kernel):
+    """A loop over rows of 32 bytes from `from` on: where it stopped."""
+    def __init__(self, name, about, numbers, words, regs):
+        super().__init__(name, ('rsi', 'rdx'), numbers, ('to',) + words)
+        self.names, self.about = ('from', 'desk'), about
+        for n in numbers: setattr(self, n, self.number(n))
+        for r, n in regs.items(): self.raw(f'mov {r}, {self.word(n)}')
+
+    def part(self, a, b, which): return self.node(f'vblendpd {{0}}, {{1}}, {{2}}, {which}', [a, b], True)
+    def last(self, v): return self.node('vpermpd {0}, {1}, 255', [v], True)
+    def zeroes(self): return self.node('vxorpd {0}, {0}, {0}', out=True)
+
+    def begin(self, bytes):
+        self.label('2')
+        self.raw(f'lea rax, [rsi+{bytes}]')
+        self.raw(f'cmp rax, {self.word("to")}')
+        self.raw('ja 9f')
+
+    def on(self, bytes):
+        self.raw(f'add rsi, {bytes}')
+        self.jump('jmp 2b')
+
+
+def feel_others():
+    k = Rows('_tawami_feel_others_fours', '_tawami_feel_others, for the speeds. desk: a small step; then `to` and the rows of `pushes` and of `drifts`.',
+             ('h',), ('pushes', 'drifts'))
+    for i in range(4):
+        v, d = k.row(i), k.row(i, 'drifts')
+        k.store(k.place(i), k.with_last(v + k.h * (k.row(i, 'pushes') + k.splat(d) * (d - v)), v))
+    return k.finish()
+
+
+def stall():
+    k = Grid('_tawami_stall_fours', """
+_tawami_stall_some for four points at a time, for the rows of their stalls. It stops before four of which one has left
+the grid, or before less than four. desk: where the grid begins, one over a cell, 0, how many cells there are along
+each side, how many corners along y and z, a half, and the sum of the speeds.""",
+             ('x', 'y', 'z', 'back', 'zero', 'mx', 'my', 'mz', 'high', 'deep', 'half', 'sum'), ('places', 'speeds'),
+             {'r8': 'places', 'r9': 'speeds'})
+    k.begin(128)
+    p = k.turn(*[k.load(f'[rsi+r8+{32 * i}]') for i in range(4)], want=3)
+    x = [(p[i] - k.number('xyz'[i])) * k.back for i in range(3)]
+    fine = None
+    for v, m in zip(x, 'xyz'):
+        here = (v >= k.zero) & (v < k.number('m' + m))
+        fine = here if fine is None else fine & here
+    k.unless_all(fine, '9f')
+    n = [k.node('vroundpd {0}, {1}, 3', [v], True) for v in x]
+    cell = (n[0] * k.high + n[1]) * k.deep + n[2]
+    cell = k.node('vpmovsxdq {0}, x{1}', [k.node('vcvttpd2dq x{0}, {1}', [cell], True)], True)
+    for i, row in enumerate(k.turn(*[x[i] - n[i] - k.half for i in range(3)], cell)): k.store(f'[rsi+{32 * i}]', row)
+    sum = k.load(k.sum.at)
+    for i in range(4): sum = sum + k.load(f'[rsi+r9+{32 * i}]')
+    k.store(k.sum.at, sum)
+    k.on(128)
+    return k
+
+
+def spline(k, x):
+    """_tawami_parts."""
+    low, high = k.half - x, k.half + x
+    return [k.half * low * low, k.most - x * x, k.half * high * high]
+
+
+def tell():
+    k = Grid('_tawami_tell_fours', """
+_tawami_tell_corners, for the stalls of all points. desk: 1, hairs over the mass of a metre, 1/2 and 3/4; then `to`, the row of
+speeds, that of corners, where in that the layers begin and end that are to be told, and how far it is from one layer to
+the next, and from one row, in bytes.""", ('one', 'per', 'half', 'most'), ('speeds', 'cells', 'low', 'end', 'layer', 'deep'),
+             {'r8': 'speeds', 'rdi': 'cells', 'r9': 'low', 'r10': 'end', 'r11': 'deep'})
+    sides = [[k.slot() for _ in range(3)] for _ in range(3)]
+    row = k.slot()
+    k.begin(32)
+    k.raw('mov rax, [rsi+24]')
+    k.raw('shl rax, 5')
+    k.raw('add rax, rdi')
+    k.raw(f'mov rcx, {k.word("layer")}')               # none of its layers is to be told
+    k.raw('lea rcx, [rax+2*rcx]')
+    k.raw('cmp rcx, r9')
+    k.raw('jb 6f')
+    k.raw('cmp rax, r10')
+    k.raw('jae 6f')
+    v = k.load('[rsi+r8]')
+    hair = k.last(v) * k.per
+    k.store(row.at, k.with_last(v, k.one))
+    for i in range(3):
+        for slot, x in zip(sides[i], spline(k, k.broadcast(f'[rsi+{8 * i}]'))): k.store(slot.at, x * hair if i == 0 else x)
+    for i, skip in enumerate('345'):
+        k.jump('cmp rax, r9')
+        k.raw(f'jb {skip}f')
+        k.raw('cmp rax, r10')
+        k.raw(f'jae {skip}f')
+        a, r, c = k.load(sides[0][i].at), k.load(row.at), [k.load(s.at) for s in sides[2]]
+        for j, at in enumerate(('rax', 'rax+r11', 'rax+2*r11')):
+            b = a * k.load(sides[1][j].at)
+            for l in range(3): k.store(f'[{at}+{32 * l}]', k.load(f'[{at}+{32 * l}]') + b * c[l] * r)
+        k.label(skip)
+        if i < 2: k.raw(f'add rax, {k.word("layer")}')
+    k.label('6')
+    k.on(32)
+    return k
+
+
+def think():
+    k = Grid('_tawami_think_fours', """
+_tawami_corners_think for four corners at a time. desk: 0, 1, one over a cell's volume, and how dense hair is when it begins to
+push; then `to`, and the row of shades, which is gone through with it.""", ('zero', 'one', 'back', 'sparse'), ('shades',), {'rcx': 'shades'})
+    k.begin(128)
+    *v, hair = k.turn(*[k.load(f'[rsi+{32 * i}]') for i in range(4)])
+    some = hair > k.zero
+    one = k.one / hair
+    dense = (hair * k.back) & some
+    crowd = (k.one - k.sqrt(k.sparse / dense)) & (dense > k.sparse)
+    for i, r in enumerate(k.turn(*[(x * one) & some for x in v], crowd)): k.store(f'[rsi+{32 * i}]', r)
+    pairs = [k.node(f'vunpck{h}pd {{0}}, {{1}}, {{2}}', [dense, k.one], True) for h in 'lh']
+    for i, how in enumerate((0x20, 0x31)): k.store(f'[rcx+{32 * i}]', k.node(f'vperm2f128 {{0}}, {{1}}, {{2}}, {how}', pairs, True))
+    k.raw('add rcx, 64')
+    k.on(128)
+    return k
+
+
+def hear():
+    k = Grid('_tawami_hear_fours', """
+_tawami_hear_corners, for the stalls of some points. desk: 1, 1/2, how hard energy pushes, how much others slow down, how much hair
+weighs, how thick a layer gets, how far all stay away, 3/4 and -2; then `to`, the rows of drifts, of pushes and of `was`, the corners and
+their shades, how far it is from one layer to the next in both, and from one row, in bytes, and the ranks.""",
+             ('one', 'half', 'push', 'slow', 'weigh', 'thick', 'away', 'most', 'minus'),
+             ('drifts', 'pushes', 'was', 'cells', 'shades', 'layer', 'layer8', 'deep', 'deep8', 'ranks'),
+             {'r8': 'drifts', 'r9': 'pushes', 'r10': 'deep', 'r11': 'deep8', 'rdi': 'was'})
+    k.begin(32)
+    k.raw('mov rax, [rsi+24]')
+    k.raw('mov rcx, rax')
+    k.raw('shl rcx, 5')
+    k.raw(f'add rcx, {k.word("cells")}')
+    k.raw('shl rax, 4')
+    k.raw(f'add rax, {k.word("shades")}')
+    ways = []
+    for i in range(3):
+        x = k.broadcast(f'[rsi+{8 * i}]')
+        ways.append([k.part(a, b, 1 << i) for a, b in zip(spline(k, x), (x - k.half, k.minus * x, x + k.half))])
+    slope = sum = dense = None
+    for i in range(27):
+        a, b, c = i // 9, i // 3 % 3, i % 3
+        if i and i % 9 == 0:
+            k.raw(f'add rcx, {k.word("layer")}')
+            k.raw(f'add rax, {k.word("layer8")}')
+        at = ('', '+r10', '+2*r10')[b] + f'+{32 * c}'
+        at8 = ('', '+r11', '+2*r11')[b] + f'+{16 * c}'
+        part = ways[0][a] * ways[1][b] * ways[2][c]
+        q = k.load(f'[rcx{at}]')
+        a = part * k.with_last(k.last(q), k.broadcast(f'[rax{at8}+8]'))
+        part = k.last(part)
+        b, c = part * q, part * k.broadcast(f'[rax{at8}]')
+        if slope is None: slope, sum, dense = [k.zeroes() + x for x in (a, b, c)]
+        else: slope, sum, dense = slope + a, sum + b, dense + c
+    k.store('[rsi+r9]', k.with_last(k.push * slope, slope))
+    k.store('[rsi+r8]', k.with_last(sum, k.slow * sum))
+    k.raw(f'mov rax, {k.word("ranks")}')
+    load = k.weigh * dense
+    far = k.away + k.thick * (k.one / (k.one + load * k.broadcast('[rax]')) - k.one / (k.one + load))
+    k.node('vmovlpd [rsi+rdi+24], x{1}', [far])
+    k.raw(f'add QWORD PTR {k.word("ranks")}, 8')
+    k.on(32)
+    return k
+
+
 KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag, dip,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
@@ -3081,7 +3260,8 @@ SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carr
           lambda: grains_lean(False), lambda: grains_lean(True), grains_stray,
           lambda: strand_load(True), lambda: strand_load(False), strand_along, strand_forces, strand_spin, strand_move, strand_lengths,
           strand_store, lambda: strand_put(False), lambda: strand_put(True),
-          strand_blow, strand_turn, turn_speeds)
+          strand_blow, strand_turn, strand_push, turn_speeds,
+          stall, tell, think, hear, feel_others)
 
 MORE = """# more.cyr — the kernels of soft solids, of sand and of strands: four of them at a time, as machine code for processors
 # with AVX2 (ADR 0026).

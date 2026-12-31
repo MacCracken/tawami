@@ -14,7 +14,7 @@ keeps priority over all of this.
 | **0.3.0** | Soft solids | M4 | released 2026-12-29 |
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
-| **0.6.0** | Hair | M8 | begun; 8.1 to 8.3 are done, and 8.4 waits for nothing |
+| **0.6.0** | Hair | M8 | begun; 8.1 to 8.4 are done |
 | **0.7.0** | In the engine | M7 | after kiran's port |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
@@ -125,9 +125,7 @@ nobody can draw it.
       Where a small step is too long for how stiff a strand is, it takes two of its own, and is made softer when that isn't enough: hair with 16 links wants 5 small steps in a frame, and with 32 it wants 18. The trial had chosen masses that are added instead, and with tight curls that won energy from nowhere ([note 026](../architecture/026-hair-is-stiff-in-one-thing-only.md)).
 - [x] **8.3 A head of hair in one call** (2026-12-30): `tawami_hair`, with roots that are led (`tawami_hair_lead`) or jump, wind, sleep, and links that touch bodies when they are told to ([guide](../guides/hair.md)). The goal above holds without 8.4: with 300 strands no link gets into the head or the neck, none is longer by more than 0.3 %, their waves are back within 5 mm, and a frame takes 0.7 ms with eight threads. A fuzzer finds nobody in a body.
       As bodies stand still, a figure that walks carries its whole world along (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)). That goes for cloth as well.
-- [ ] **8.4 Hair among hair.** One strand shelters the next from the wind: until then a full head streams too far behind. Not strand against strand. In a coarse grid each strand takes on some of the speed of those around it, and where there are too many they are
-      pushed apart (Petrovic, Henne and Anderson, 2005). That gives hair its body, and keeps it from falling into one line.
-  - *Done when* hair that hangs over a shoulder keeps its thickness, stated and measured, and 8.3's time grows by a third at most.
+- [x] **8.4 Hair among hair** (2026-12-30), by a grid for each head ([ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md), [note 027](../architecture/027-what-a-grid-sees.md)). Where strands crowd they push each other apart, with the pressure that was measured in a real ponytail, slow each other down, and shelter each other from the wind. A ponytail of 200 strands hangs as wide as the real one within a tenth. Hair over a shoulder is as thick as its weight lets it be: its middle is 2.7 mm high, where the formula for its weight alone has 2.6, and up to 1.3 cm are possible. A frame takes 21 % longer with one thread, and with eight 25 to 31 %.
 - [ ] **8.5 What is drawn.** Between the leading strands lie the many that are seen, 10,000 or more: each goes along with the three that lead around it, and is moved on
       without a rule of its own. Out come rows of f32 points with a thickness, for soorat (**S7**), and for a far figure fewer of them.
   - *Waits for* S7, and for ayatsuri's 8.1 where the roots are on a figure. Without S7 it can be tested by its numbers alone.
