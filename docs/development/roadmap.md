@@ -139,7 +139,7 @@ It waits for kiran's port, and for S2 in soorat. Until 2026-12-30 it was 0.6.0, 
 *Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
 
 - [ ] **7.1 A component for kiran**, and impetus's bodies pushed back
-- [ ] **7.2 On the screen**: soorat draws a mesh that changes
+- [ ] **7.2 On the screen**: soorat draws a mesh that changes (S2, filed there on 2026-12-30)
 - [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan
 - [ ] **Release 0.7.0**
 

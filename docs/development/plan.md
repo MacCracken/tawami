@@ -193,12 +193,12 @@ What pravash did for this plan before that decision, sand and solids in 3D (its 
 
 ## 6. Requests to other projects
 
-S7 has been filed, the others not yet. Each is checked against the target's issues first.
+S2 and S7 have been filed, the others not yet. Each is checked against the target's issues first.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
 | S1 | dravya | **Fabrics**: mass for an area, stretch along both threads, shear, bending, strength; each with its source. Its materials describe solids only | M3, worked around (D7) |
-| S2 | soorat | **Change the points of a mesh.** `SrMesh` can only be made anew, which costs two buffers for each frame | M7 |
+| S2 | soorat | **Change the points of a mesh.** `SrMesh` can only be made anew, which costs two buffers for each frame. **Filed** on 2026-12-30 in soorat, as `docs/development/issues/2026-12-30-change-the-points-of-a-mesh.md` | M7 |
 | S3 | impetus | **Is this place inside a body, and how deep?** A test for every shape is on its roadmap already. Pushing back works today: `ImForce` takes a point | M7 |
 | S4 | garjan | **Cloth that sounds as it moves.** Today it takes a wind from 0 to 1 | M7 |
 | S5 | kiran | **A component for cloth**, after 2.0.0. "Cloth, hair" stands on its roadmap under the graphics card | M7 |
