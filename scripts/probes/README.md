@@ -22,4 +22,5 @@ cyrius build src/sand3d.cyr build/sand3d
 | `python3 hair/hanging.py`, about a minute | the second calculation for hair: where a naturally curved rod hangs, in all its shapes ([note 026](../../docs/architecture/026-hair-is-stiff-in-one-thing-only.md)) | numpy |
 | `hair/strands.cpp`, built with `g++` as its head says | which way moves hair ([ADR 0037](../../docs/adr/0037-a-strand-is-solved-whole.md)): six ways side by side, four strands at a time. In C++ because its compiler uses AVX2, and so says what a kernel would cost before there is one | Linux, x86-64 with AVX2 |
 | `hair/today.cyr`, built from the top of the repository | how far the ropes of 0.5.0 get as a head of hair | Linux |
+| `hair/shots.cyr` and `hair/picture.cpp`, built as their heads say | the picture of hair in [README.md](../../README.md): a small renderer for what `tawami_hair_drawn` gives. Of phase 8.5, and not thrown away | Linux |
 | in `drape/`: `cyrius build`, then `build/drape 60 20 0 4 cloth.glb` | the first trial: a cloth on a stool | `katachi-view` for the picture |

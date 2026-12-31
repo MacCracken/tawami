@@ -1,6 +1,7 @@
 # hair.fcyr — fuzz harness for heads of hair (src/hair.cyr) in worlds that are carried (src/carry.cyr): random heads
-# among bodies and in the wind, which turn, walk and jump. Nobody is lost, no point gets into a body, no link is off by
-# more than a tenth, and by several threads and with kernels it ends the same.
+# among bodies and in the wind, which turn, walk and jump. Nobody is lost, no point gets into a body, no strand is
+# longer by more than a tenth, and by several threads and with kernels it ends the same. So do the hairs that are
+# drawn, which all lie where the strands are.
 
 include "src/lib.cyr"
 include "tests/random.cyr"
@@ -124,14 +125,50 @@ fn too_near(w: *TawamiWorld): f64 {
     return most;
 }
 
-# Looks after a frame whether every place is a number, and no link that isn't held is off by more than it may be.
-fn in_order(w: *TawamiWorld, turn) {
+# Looks after a frame whether every place is a number, and no strand is longer by more than `most` of it.
+fn in_order(w: *TawamiWorld, most: f64, turn) {
     for (var i = 0; i < tawami_points(w); i = i + 1) {
         var p: *f64 = _tawami_row(_tawami_place(w), i);
         for (var k = 0; k < 3; k = k + 1) { if (f64_is_finite(p[k]) == 0) { broken("a place is no number", turn); } }
     }
-    if (longest(w, 0, 0.28) > 0.1) { broken("a strand is longer by more than a tenth", turn); }
+    if (longest(w, 0, 0.28) > most) { broken("a strand is longer than it may be", turn); }
     return 0;
+}
+
+# Draws up to 400 hairs of the head, of a random look: a number made of all their bits. Each has to lie in the box that
+# goes around all strands, but for its curls, for how it strays, and for how far a smooth curve swings out.
+fn drawn(w: *TawamiWorld, turn): i64 {
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    style.gather = f64_abs(part());
+    style.stray = 0.01 * f64_abs(part());
+    if (below(2) == 0) { style.curl = 0.005 * f64_abs(part()); }
+    style.pitch = 0.055 + 0.05 * part();
+    var many = 1 + below(400);
+    var parts = 1 + below(4);
+    if (tawami_hair_sow(w, 0, many, &style) != TAWAMI_ERR_NONE) { broken("a look was refused", turn); }
+    many = 1 + below(many);
+    var rows = tawami_hair_drawn_points(w, 0, parts);
+    var out = fl_alloc(16 * many * rows);
+    if (tawami_hair_drawn(w, 0, many, parts, out) != many * rows) { broken("a head was not drawn", turn); }
+    var more: f64 = style.stray + 1.5 * style.curl + 0.28 / f64_from(tawami_hair_links(w, 0)) + 0.000001;
+    var bits = 0;
+    for (var k = 0; k < 3; k = k + 1) {
+        var least: f64 = 1000000.0;
+        var most: f64 = -1000000.0;
+        for (var i = 0; i < tawami_points(w); i = i + 1) {
+            var p: *f64 = _tawami_row(_tawami_place(w), i);
+            least = _tawami_less(least, p[k]);
+            most = _tawami_more(most, p[k]);
+        }
+        for (var i = 0; i < many * rows; i = i + 1) {
+            var x: f64 = f32_to(load32(out + 16 * i + 4 * k));
+            if (!(x > least - more && x < most + more)) { broken("a hair is drawn where there is none", turn); }
+        }
+    }
+    for (var i = 0; i < 2 * many * rows; i = i + 1) { bits = (bits * 31) ^ load64(out + 8 * i); }
+    fl_free(out);
+    return bits;
 }
 
 # `worlds` random heads, each for a second and twice, the second time with kernels and by several threads.
@@ -144,6 +181,10 @@ fn heads(worlds, some: *i64) {
             var w: TawamiWorld;
             if (somebody(&w) != TAWAMI_ERR_NONE) { broken("a head was refused", turn); }
             if (again == 1) { tawami_threads(&w, 2 + turn % 5); } else { w.fours = 0; }
+            # A tenth, for a moment, when it is jerked to 4 m/s from one frame to the next; and with fewer small steps
+            # than the hair wants, a quarter.
+            var most: f64 = 0.1;
+            if (w.steps < tawami_steps_wanted(&w, 0.1)) { most = 0.25; }
             var at: f64[3];
             var way: f64[3];
             var q: f64[4];
@@ -163,13 +204,13 @@ fn heads(worlds, some: *i64) {
                 var clear = jumps == 0 && too_near(&w) < 0.000000001;
                 if (tawami_frame(&w) != TAWAMI_ERR_NONE) { broken("a world was lost", turn); }
                 if (clear == 1 && too_near(&w) > 0.000001) { broken("a point got into a body", turn); }
-                in_order(&w, turn);
+                in_order(&w, most, turn);
                 some[0] = some[0] + 1;
                 some[1] = some[1] + clear;
                 some[2] = some[2] + (w.nappers > 0);
                 some[3] = some[3] + (w.carried > 0);
             }
-            var bits = 0;
+            var bits = drawn(&w, turn);
             var rows: *TawamiBuf = _tawami_place(&w);
             for (var i = 0; i < 4 * tawami_points(&w); i = i + 1) { bits = (bits * 31) ^ load64(rows.ptr + 8 * i); }
             rows = _tawami_speed(&w);

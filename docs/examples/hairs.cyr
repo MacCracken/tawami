@@ -1,0 +1,103 @@
+# hairs.cyr — what a graphics card gets of a head of hair: 150 strands are moved, and 6,000 hairs lie between them. It
+# says how much that is for a head that is near and for one that is far, how broad they are drawn, and how long.
+#
+#     cyrius build docs/examples/hairs.cyr build/hairs && build/hairs
+#
+# In a project of your own, `include "lib/tawami.cyr"` takes the place of the line below. More in docs/guides/hair.md.
+
+include "dist/tawami.cyr"
+
+const STRANDS = 150;
+const LINKS = 12;
+const HAIRS = 6000;
+
+# Number k of point i of a drawing: x, y, z, or how broad it is there.
+fn drawn(out, i, k): f64 { return f32_to(load32(out + 16 * i + 4 * k)); }
+
+# Prints a name, a number with some decimals, and its unit.
+fn line(what: cstring, x: f64, decimals, unit: cstring) {
+    print(what, strlen(what));
+    fmt_float(x, decimals);
+    println(unit);
+    return 0;
+}
+
+# How long the `many` first hairs of a drawing are on the average, in cm, with `points` points each.
+fn long(out, many, points): f64 {
+    var sum: f64 = 0.0;
+    for (var i = 0; i < many * points; i = i + 1) {
+        if (i % points == 0) { continue; }           # a root: what lies before it is another hair
+        var far: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            var d: f64 = drawn(out, i, k) - drawn(out, i - 1, k);
+            far = far + d * d;
+        }
+        sum = sum + f64_sqrt(far);
+    }
+    return 100.0 * sum / f64_from(many);
+}
+
+# Makes the head, lets the hair fall for a second, and draws it twice.
+fn main(): i64 {
+    alloc_init();
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 4);
+    tawami_drag(&w, 1.0);
+    var o: f64[3];
+    for (var k = 0; k < 3; k = k + 1) { o[k] = 0.0; }
+    tawami_ball(&w, &o, 0.09, 0.3);                  # a head
+
+    # Strands of 25 cm that stand away from its upper half, evenly spread.
+    var places: *f64 = _tawami_f64s(fl_alloc(24 * STRANDS * (LINKS + 1)));
+    for (var i = 0; i < STRANDS; i = i + 1) {
+        var up: f64 = 0.05 + 0.92 * (f64_from(i) + 0.5) / f64_from(STRANDS);
+        var wide: f64 = f64_sqrt(1.0 - up * up);
+        var a: f64 = 2.399963229728653 * f64_from(i);
+        for (var j = 0; j <= LINKS; j = j + 1) {
+            var p: *f64 = places + 3 * ((LINKS + 1) * i + j);
+            var far: f64 = 0.091 + 0.25 * f64_from(j) / f64_from(LINKS);
+            p[0] = far * wide * f64_cos(a);
+            p[1] = far * up;
+            p[2] = far * wide * f64_sin(a);
+        }
+    }
+    var lock: TawamiFibre;
+    tawami_fibre_hair(&lock, 100000.0 / f64_from(STRANDS));
+    var hair = tawami_hair(&w, places, STRANDS, LINKS, &lock, 0.001);
+    fl_free(places);
+
+    # Once: which hairs there are, and how they look.
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    style.curl = 0.001;                              # small curls of a millimetre,
+    style.pitch = 0.03;                              # one in 3 cm
+    if (tawami_hair_sow(&w, hair, HAIRS, &style) != TAWAMI_ERR_NONE) { return 1; }
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+
+    # In each frame that is seen: near, with two pieces for each link, and far, with a tenth of them and one.
+    var points = tawami_hair_drawn_points(&w, hair, 2);
+    var out = fl_alloc(16 * HAIRS * points);
+    var got = tawami_hair_drawn(&w, hair, HAIRS, 2, out);
+    print("near: points ", 13);
+    fmt_int(got);
+    println("");
+    line("      megabytes ", f64_from(16 * got) / 1000000.0, 2, "");
+    line("      broad at the root, mm ", 1000.0 * drawn(out, 0, 3), 2, "");
+    line("      broad at the end, mm ", 1000.0 * drawn(out, points - 1, 3), 2, "");
+    line("      long on the average, cm ", long(out, HAIRS, points), 1, "");
+    points = tawami_hair_drawn_points(&w, hair, 1);
+    got = tawami_hair_drawn(&w, hair, HAIRS / 10, 1, out);
+    print("far:  points ", 13);
+    fmt_int(got);
+    println("");
+    line("      megabytes ", f64_from(16 * got) / 1000000.0, 2, "");
+    line("      broad at the root, mm ", 1000.0 * drawn(out, 0, 3), 2, "");
+    line("      long on the average, cm ", long(out, HAIRS / 10, points), 1, "");
+    fl_free(out);
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

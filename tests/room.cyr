@@ -226,7 +226,7 @@ fn curls(threads) {
     return 0;
 }
 
-# A small head of hair that crowds, in the wind.
+# A small head of hair that crowds, in the wind, and the hairs that are drawn of it.
 fn head(threads) {
     var w: TawamiWorld;
     tawami_init(&w);
@@ -240,6 +240,19 @@ fn head(threads) {
     tawami_wind(&w, -2.0, 0.3, 1.0);
     for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
     tell_all("a head of hair", &w);
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    style.curl = 0.001;
+    tawami_hair_sow(&w, 0, 500, &style);
+    var size = 16 * 500 * tawami_hair_drawn_points(&w, 0, 2);
+    var out = fl_alloc(size);
+    tawami_hair_drawn(&w, 0, 500, 2, out);
+    var mix = 1469598103934665603;
+    for (var i = 0; i < size; i = i + 8) { mix = (mix ^ load64(out + i)) * 1099511628211; }
+    print("    bits of its hairs: ", 23);
+    fmt_int(mix);
+    println("");
+    fl_free(out);
     tawami_drop(&w);
     return 0;
 }

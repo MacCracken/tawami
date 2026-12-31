@@ -36,6 +36,10 @@ struct TawamiThrong {
     still; back: f64; strays;
 }
 
+# What is drawn now. head: whose hairs; many: how many; parts: how many pieces for each link; rows: how many points a
+# hair has; out: where they go.
+struct TawamiDrawing { head; many; parts; rows; out; }
+
 # Contacts in rounds (src/rounds.cyr). list: the contacts, round by round, and in each in fours. cuts: where in the
 # list each round begins, as an address, and at the end where it ends. many: how many rounds there are, and count: how
 # many contacts, with those of riders. riding: these, which are done one after the other: there and back
@@ -209,6 +213,9 @@ struct TawamiWorld {
     crowded; blocked; throng: TawamiThrong;
     pushes: TawamiBuf; stalls: TawamiBuf; cells: TawamiBuf; shades: TawamiBuf; blocks: TawamiBuf; sums: TawamiBuf;
     ranks: TawamiBuf; drifts: TawamiBuf;
+    # src/drawn.cyr. drawing: what is drawn now; fine: smooth curves through the strands; fades: how much each mate of a
+    # strand counts there; downs: what is the same for all hairs.
+    drawing: TawamiDrawing; fine: TawamiBuf; fades: TawamiBuf; downs: TawamiBuf;
     error;
 }
 
@@ -344,7 +351,11 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_tresses(w));
     _tawami_buf_drop(_tawami_knots(w));
     _tawami_buf_drop(_tawami_combs(w));
+    _tawami_unsow(w);
     _tawami_buf_drop(_tawami_heads(w));
+    _tawami_buf_drop(_tawami_fine(w));
+    _tawami_buf_drop(_tawami_fades(w));
+    _tawami_buf_drop(_tawami_downs(w));
     _tawami_buf_drop(_tawami_roots(w));
     _tawami_buf_drop(_tawami_pushes(w));
     _tawami_buf_drop(_tawami_stalls(w));

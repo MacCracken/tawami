@@ -108,7 +108,7 @@ Left out of it: grains that stick to bodies and cloth, and sand as heights over 
 
 Asked for by the maintainer on 2026-12-30, for games. Until then nobody had it: this roadmap had it out of scope, ayatsuri's pointed to kiran, and kiran's to a graphics
 card. The **movement** of hair is this library's, where it grows and how it is combed is ayatsuri's (its 0.7.0), and drawing it is soorat's (S7). It comes before the
-engine, by the maintainer's word of the same day, as only 8.5 needs anybody else. The phases keep the numbers they had, so 8.1 comes before 7.1.
+engine, by the maintainer's word of the same day, as it needs nobody else. The phases keep the numbers they had, so 8.1 comes before 7.1.
 
 *Done when* a head with 300 leading strands, down to its shoulders, turns by 90° in half a second: no strand is in the head or the neck, none is longer than it was by more
 than 1 %, waves are still waves when it hangs again, and a frame takes 2 ms or less with eight threads, with the same bits as with one.
@@ -117,7 +117,7 @@ than 1 %, waves are still waves when it hangs again, and a frame takes 2 ms or l
 capsules, `tawami_wind` moves it, and what lies still sleeps. 300 ropes of 16 links on a head take 5.2 ms with one thread and 1.8 with eight (8.1). A ponytail or a few locks can be made with 0.5.0.
 
 **What wasn't.** A rope only wants to be straight, so nothing held a wave or a curl before 8.2. `tawami_each_other` looks at every thread that is near, which is too dear for hair. And
-nobody can draw it.
+nobody could draw it.
 
 - [x] **8.1 A trial, and which method** (2026-12-30). A strand is worked out as a whole in each small step: all its lengths at once, and links with a direction that twist as if at rest ([ADR 0037](../adr/0037-a-strand-is-solved-whole.md),
       [note 026](../architecture/026-hair-is-stiff-in-one-thing-only.md)). Of six ways it is the only one that is right with few small steps: 10 in a frame for 16 to 32 links, 0.7 mm off while the hair is thrown about, and at rest, with 20 links, within 0.1 mm for a hook and 0.7 mm for a curl of 20 cm by the second calculation. In the trial 300 strands of 16 links take 0.2 ms with eight threads, and 1,000 take 0.7.
@@ -126,9 +126,8 @@ nobody can draw it.
 - [x] **8.3 A head of hair in one call** (2026-12-30): `tawami_hair`, with roots that are led (`tawami_hair_lead`) or jump, wind, sleep, and links that touch bodies when they are told to ([guide](../guides/hair.md)). The goal above holds without 8.4: with 300 strands no link gets into the head or the neck, none is longer by more than 0.3 %, their waves are back within 5 mm, and a frame takes 0.7 ms with eight threads. A fuzzer finds nobody in a body.
       As bodies stand still, a figure that walks carries its whole world along (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)). That goes for cloth as well.
 - [x] **8.4 Hair among hair** (2026-12-30), by a grid for each head ([ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md), [note 027](../architecture/027-what-a-grid-sees.md)). Where strands crowd they push each other apart, with the pressure that was measured in a real ponytail, slow each other down, and shelter each other from the wind. A ponytail of 200 strands hangs as wide as the real one within a tenth. Hair over a shoulder is as thick as its weight lets it be: its middle is 2.7 mm high, where the formula for its weight alone has 2.6, and up to 1.3 cm are possible. A frame takes 21 % longer with one thread, and with eight 25 to 31 %.
-- [ ] **8.5 What is drawn.** Between the leading strands lie the many that are seen, 10,000 or more: each goes along with the three that lead around it, and is moved on
-      without a rule of its own. Out come rows of f32 points with a thickness, for soorat (**S7**), and for a far figure fewer of them.
-  - *Waits for* S7, and for ayatsuri's 8.1 where the roots are on a figure. Without S7 it can be tested by its numbers alone.
+- [x] **8.5 What is drawn** (2026-12-30): `tawami_hair_sow` and `tawami_hair_drawn` ([ADR 0040](../adr/0040-hairs-that-are-drawn.md), [guide](../guides/hair.md)). Between the strands lie the many that are seen, each between three of them. They come as rows of f32 points with a breadth, evenly spread, with small curls and stray ends if wanted, and for a far figure fewer and broader ones. Where neighbours part they don't run through the head. 10,000 hairs take 0.5 ms with eight threads.
+  - Nobody draws them yet: that is **S7** in soorat. Until then [a small renderer](../../scripts/probes/hair/picture.cpp) shows what they look like. Where the roots are on a figure is ayatsuri's 8.1.
 - [ ] **Release 0.6.0**
 
 Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur all over a body. Short fur is a matter of drawing.

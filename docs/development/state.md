@@ -53,7 +53,8 @@
 - **Phase 8.2 is done**: strands with a shape (`tawami_strand`, `tawami_fibre_hair`, [guide](../guides/hair.md)). A strand with too few small steps is softer than it should be, which `tawami_steps_wanted` tells. One at which a spring pulls wants twice as many ([guide](../guides/hair.md)). A chain of links can be flung right through a fold, and springs back from there with energy from nowhere, once.
 - **Phase 8.3 is done**: a head of hair in one call (`tawami_hair`), wind for strands, and worlds that are carried along with a figure (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)).
 - **Phase 8.4 is done**: hair among hair, by a grid and a measured pressure (`tawami_hair_crowds`, [ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md)). It sees nothing that is finer than a cell, 2.5 cm for 300 strands.
-- **Next**: 8.5, the hairs that are drawn. 0.6.0, hair (M8), waits for nobody. In the engine (M7) is 0.7.0 now, after kiran's port. The maintainer changed the two around on 2026-12-30.
+- **Phase 8.5 is done**: the many hairs that are drawn, between the strands that move (`tawami_hair_sow`, `tawami_hair_drawn`, [ADR 0040](../adr/0040-hairs-that-are-drawn.md)). Nobody draws them yet: that is S7 in soorat.
+- **Next**: the release 0.6.0, hair (M8), which waits for nobody. In the engine (M7) is 0.7.0 now, after kiran's port. The maintainer changed the two around on 2026-12-30.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -63,7 +64,7 @@
 
 ## Tests
 
-- 68 suites with 2,555 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,140 numbers, is the same on all of them to
+- 69 suites with 2,592 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,152 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -104,11 +105,12 @@
 - the seventeenth: 40 random worlds with strands (`tests/strand.fcyr`), held, thrown, jerked, tied together, with cloths and among bodies: nobody is lost or gets into a body, no energy is won in any frame in which nobody interferes, and all ways of working end alike. 1,600 more were run at home
 - a head of hair (`tests/hair.tcyr`): the goal of 0.6.0 with 40 strands, curls that turn with their roots, a head that jumps, falling and leaning in the wind against formulas, links at a thin wall, and who sleeps
 - hair among hair (`tests/among.tcyr`): a ponytail against photographs of a real one, how thick hair lies on the ground and over a shoulder against a formula, what 400 strands take of the wind, and that a head comes to rest without any drag
+- hairs that are drawn (`tests/drawn.tcyr`): their curves against a parabola, how many there are in each square against its area, small curls against their radius and pitch, that a few are spread as well as all, how deep they are in a head that nods and walks, and the same bits by all ways of working
 - a world that is carried (`tests/carry.tcyr`), against one at rest in which all that is held is led alike: a rope, a cloth and curls of hair, and the same flying freely in a layered wind
-- the eighteenth: 30 random heads of hair (`tests/hair.fcyr`) that turn, walk and jump, among bodies and in the wind: nobody gets into a body, no strand is longer by a tenth, and all ways of working end alike. 1,100 more were run at home
+- the eighteenth: 30 random heads of hair (`tests/hair.fcyr`) that turn, walk and jump, among bodies and in the wind: nobody gets into a body, no strand is longer by a tenth, the hairs that are drawn lie where the strands are, and all ways of working end alike. 1,000 more were run at home
 - all suites and that fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
-- nineteen examples with the output they must print
-- a small room with everything in it (`tests/room.cyr`), which takes each of the 111 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
+- twenty examples with the output they must print
+- a small room with everything in it (`tests/room.cyr`), which takes each of the 112 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
 - `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
 ## Speed
@@ -140,6 +142,7 @@ Hair, on 2026-12-30, on the same machine while one or two of its 16 hardware thr
 | the same, when they don't feel each other | 5 | 2.8 | 0.7 |
 | the same as in the first, and the head walks and turns in the wind | 5 | 3.6 | 1.0 |
 | 300 strands of 32 links | 18 | 20 | 4.5 |
+| 10,000 hairs of the first are drawn, 17 points each | | 2.3 | 0.5 |
 
 So the goal of 0.6.0, 2 ms for 300 strands with eight threads, is met by strands of 16 links.
 

@@ -1,0 +1,9 @@
+near: points 150000
+      megabytes 2.40
+      broad at the root, mm 0.50
+      broad at the end, mm 0.10
+      long on the average, cm 25.3
+far:  points 7800
+      megabytes 0.12
+      broad at the root, mm 4.00
+      long on the average, cm 25.0

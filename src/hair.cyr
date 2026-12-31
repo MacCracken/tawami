@@ -9,9 +9,12 @@
 # apart, 0.0 when they don't feel each other (src/among.cyr). hairs: how many hairs a strand stands for; per: that over
 # the mass of a metre; broad: how broad each of them is for the wind among others. cell: how large the cells of its
 # grid are. away: how far it stays away from bodies. ranks: where the numbers of its points in `ranks` begin.
+# sown: the hairs that are drawn (src/drawn.cyr); mates: the neighbours of each strand; and how they look.
 struct TawamiHead {
     first; strands; links; root;
     crowds: f64; hairs: f64; per: f64; broad: f64; cell: f64; away: f64; ranks;
+    sown: TawamiBuf; mates: TawamiBuf;
+    thick: f64; tip: f64; gather: f64; curl: f64; pitch: f64; stray: f64;
 }
 
 # The root of a strand of a head. home: where it was when it was made; way: from there to the second point. grew: the

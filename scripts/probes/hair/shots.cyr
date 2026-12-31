@@ -1,0 +1,116 @@
+# shots.cyr — heads of hair for a picture: what tawami_hair_drawn gives of them, for picture.cpp.
+#
+#     cyrius build scripts/probes/hair/shots.cyr build/shots               # from the top of the repository
+#     build/shots SCENE [CURVED CURL PITCH LONG LINKS HAIRS] > rows
+#
+# SCENE: 0 it stands, 1 it walks at 2 m/s, 2 it has just turned by 90 degrees, 3 it stands in a wind of 5.4 m/s.
+# CURVED: how much its waves are curved, for each metre. CURL and PITCH: small curls, in tenths of a millimetre. LONG:
+# in mm. All have a ball of 9 cm as a head, a neck and shoulders, and 300 strands.
+
+include "lib/args.cyr"
+include "lib/float_text.cyr"
+include "src/lib.cyr"
+include "tests/heads.cyr"
+
+# Number i of the command line, or d.
+fn arg(i, d) {
+    if (argc() <= i) { return d; }
+    return atoi(argv(i));
+}
+
+# Prints a body that is a capsule.
+fn body(a: *f64, b: *f64, r: f64) {
+    for (var k = 0; k < 6; k = k + 1) {
+        if (k < 3) { fmt_float(a[k], 4); } else { fmt_float(b[k - 3], 4); }
+        print(" ", 1);
+    }
+    fmt_float(r, 4);
+    println("");
+    return 0;
+}
+
+# Makes the head, moves it, and writes what is to be drawn.
+fn main(): i64 {
+    alloc_init();
+    args_init();
+    var scene = arg(1, 0);
+    var links = arg(6, 16);
+    var hairs = arg(7, 10000);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 6);
+    tawami_drag(&w, 0.5);
+    tawami_threads(&w, 8);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    tawami_air(&w, &air);
+    var o: f64[3];
+    var u: f64[3];
+    var s: f64[3];
+    var e: f64[3];
+    var z: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        z[k] = 0.0;
+        o[k] = -0.06 * f64_from(k == 1);
+        u[k] = -0.3 * f64_from(k == 1);
+        s[k] = 0.15 * f64_from(k == 0) - 0.25 * f64_from(k == 1);
+        e[k] = -0.15 * f64_from(k == 0) - 0.25 * f64_from(k == 1);
+    }
+    tawami_ball(&w, &z, 0.09, 0.3);
+    tawami_capsule(&w, &o, &u, 0.055, 0.3);
+    tawami_capsule(&w, &s, &e, 0.06, 0.4);
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 333.0);
+    var places: *f64 = grown(300, links, 0.001 * f64_from(arg(5, 280)), f64_from(arg(2, 25)), 0.091);
+    var hair = tawami_hair(&w, places, 300, links, &f, 0.001);
+    fl_free(places);
+    for (var i = 0; i < 300; i = i + 1) { tawami_frame(&w); }
+    var at: f64[3];
+    var q: f64[4];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        at[k] = 0.0;
+        up[k] = f64_from(k == 1);
+    }
+    turned_by(&up, 0.0, &q);
+    if (scene == 1) {
+        for (var i = 1; i <= 90; i = i + 1) {
+            at[2] = at[2] + 2.0 * _tawami_less(f64_from(i) / 30.0, 1.0) / 60.0;
+            tawami_carry(&w, &at, &q);
+            tawami_frame(&w);
+        }
+    }
+    if (scene == 2) {
+        for (var i = 1; i <= 22; i = i + 1) {
+            turned_by(&up, 1.5707963267948966 * f64_from(i) / 22.0, &q);
+            tawami_hair_lead(&w, hair, &at, &q);
+            tawami_frame(&w);
+        }
+    }
+    if (scene == 3) {
+        tawami_wind(&w, -5.0, 0.0, -2.0);
+        for (var i = 0; i < 120; i = i + 1) { tawami_frame(&w); }
+    }
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    style.curl = 0.0001 * f64_from(arg(3, 0));
+    style.pitch = 0.0001 * f64_from(arg(4, 200));
+    if (tawami_hair_sow(&w, hair, hairs, &style) != TAWAMI_ERR_NONE) { return 1; }
+    var size = 16 * hairs * tawami_hair_drawn_points(&w, hair, 3);
+    var out = fl_alloc(size);
+    if (tawami_hair_drawn(&w, hair, hairs, 3, out) == 0) { return 1; }
+    fmt_int(hairs);
+    print(" ", 1);
+    fmt_int(tawami_hair_drawn_points(&w, hair, 3));
+    println(" 3");
+    body(&z, &z, 0.09);
+    body(&o, &u, 0.055);
+    body(&s, &e, 0.06);
+    sys_write(1, out, size);
+    fl_free(out);
+    tawami_drop(&w);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

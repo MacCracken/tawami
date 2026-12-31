@@ -1,0 +1,547 @@
+# drawn.cyr — the many hairs that are drawn (ADR 0040): between the strands that are moved lie thousands that only go
+# along with them.
+#
+# Each hair lies between three leading strands: one that it is nearest to, and two of that one's neighbours. It goes
+# along with them, by the same parts all the way down. Where a neighbour leaves the strand that it belongs to, as at a
+# parting, its part fades: a mean of what falls to the left and to the right would run through the middle of the head.
+#
+# The leading strands are made smooth first, by a curve through their points. What is finer than their links, small
+# curls and stray hairs, is laid on here. Nothing of all that has a rule of its own, so it costs little, and doesn't
+# have to be done in frames that aren't drawn.
+
+# How hairs look.
+# - thick: how broad each is drawn at its root, in m, and tip: how much of that is left at its end.
+# - gather: how much hairs gather into locks towards their ends, from 0.0 to 1.0: then each ends at its leading strand.
+# - curl, pitch: small curls, how wide in m, from the middle, and how long one turn is. 0.0 and anything for none.
+# - stray: how far a hair may stray from its place by its end, in m.
+struct TawamiStyle { thick: f64; tip: f64; gather: f64; curl: f64; pitch: f64; stray: f64; }
+
+# A hair that is drawn. a: its nearest strand; b, c: which of that one's mates are the other two, 0 to 5. pb, pc: their
+# parts. turn_c, turn_s: where its curls begin. to_x, to_y: how it strays, from -1 to 1.
+struct TawamiDrawn { a; b; c; pb: f64; pc: f64; turn_c: f64; turn_s: f64; to_x: f64; to_y: f64; spare; }
+
+# How many neighbours of a strand a hair can choose from.
+const _TAWAMI_MATES = 6;
+
+# The most points of a hair that is drawn, for each link.
+const _TAWAMI_PARTS = 16;
+
+# How many hairs a task draws at least.
+const _TAWAMI_HAIRS = 128;
+
+#inline
+fn _tawami_as_drawn(p): *TawamiDrawn { return p; }
+#inline
+fn _tawami_fine(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, fine); }
+#inline
+fn _tawami_fades(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, fades); }
+#inline
+fn _tawami_downs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, downs); }
+#inline
+fn _tawami_sown(h: *TawamiHead): *TawamiBuf { var p = h; return p + offsetof(TawamiHead, sown); }
+#inline
+fn _tawami_mates(h: *TawamiHead): *TawamiBuf { var p = h; return p + offsetof(TawamiHead, mates); }
+
+# Hair as it is mostly drawn, into `out`: half a millimetre broad, as each stands for ten, down to a fifth of that at
+# its end, a little gathered, without small curls, and straying by up to 4 mm.
+fn tawami_hair_plain(out: *TawamiStyle): i64 {
+    out.thick = 0.0005;
+    out.tip = 0.2;
+    out.gather = 0.3;
+    out.curl = 0.0;
+    out.pitch = 0.02;
+    out.stray = 0.004;
+    return 0;
+}
+
+# What is left of x when its whole part is taken away.
+#inline
+fn _tawami_fraction(x: f64): f64 { return x - f64_from(f64_to(x)); }
+
+# Sows `many` hairs between the strands of head `hair`, 1 to 10,000,000, evenly over all of them, and says how they
+# look: tawami_hair_drawn draws them. The first ones of them, however few, are spread as evenly as all, so a far head
+# is drawn with some of them. Called again, it begins anew. An error code.
+fn tawami_hair_sow(w: *TawamiWorld, hair, many, style: *TawamiStyle): i64 {
+    var h: *TawamiHead = _tawami_head_at(w, hair);
+    if (h == 0) { return w.error; }
+    if (many < 1 || many > 10000000) { return _tawami_fail(w, TAWAMI_ERR_COUNT); }
+    var fine = style.thick >= 0.0 && style.thick <= 1.0 && style.tip >= 0.0 && style.tip <= 1.0;
+    fine = fine && style.gather >= 0.0 && style.gather <= 1.0 && style.curl >= 0.0 && style.curl <= 1.0;
+    fine = fine && style.stray >= 0.0 && style.stray <= 1.0 && (style.curl == 0.0 || style.pitch > 0.000001);
+    if (!(fine)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    if (_tawami_mated(w, h) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    var sown: *TawamiBuf = _tawami_sown(h);
+    sown.len = 0;
+    var d: *TawamiDrawn = _tawami_as_drawn(_tawami_buf_add(sown, many, sizeof(TawamiDrawn)));
+    if (d == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    h.thick = style.thick;
+    h.tip = style.tip;
+    h.gather = style.gather;
+    h.curl = style.curl;
+    h.pitch = style.pitch;
+    h.stray = style.stray;
+    var mates: *TawamiBuf = _tawami_mates(h);
+    var many_mates: *i64 = _tawami_i64s(mates.ptr) + _TAWAMI_MATES * h.strands;
+    var order: *i64 = many_mates + h.strands;
+    var shares: *f64 = _tawami_f64s(order + h.strands);
+    for (var i = 0; i < many; i = i + 1) {
+        d.a = order[i % h.strands];
+        var n: f64 = f64_from(i / h.strands);        # the how manyth hair of its strand it is
+        var own: f64 = f64_from(d.a);
+        # Which of the triangles around its strand it is in, by their areas.
+        var count = many_mates[d.a];
+        var share: *f64 = shares + _TAWAMI_MATES * d.a;
+        var which: f64 = _tawami_fraction(0.6180339887498949 * n + 0.7548776662466927 * own);
+        d.b = 0;
+        d.c = 0;
+        if (count > 0 && share[count - 1] > 0.0) {
+            while (which >= share[d.b]) { d.b = d.b + 1; }
+            d.c = (d.b + 1) % count;
+        } elif (count > 0) {                         # a row of strands: between two of them
+            d.b = i / h.strands % count;
+            d.c = d.b;
+        }
+        # A place in the triangle, by sequences that fill it evenly, and turned so that `a` is the nearest corner.
+        var pb: f64 = _tawami_fraction(0.7548776662466927 * n + 0.6180339887498949 * own);
+        var pc: f64 = _tawami_fraction(0.5698402909980532 * n + 0.8191725133961645 * own);
+        if (pb + pc > 1.0) {
+            pb = 1.0 - pb;
+            pc = 1.0 - pc;
+        }
+        var pa: f64 = 1.0 - pb - pc;
+        if (pb > pa && pb >= pc) { pb = pa; } elif (pc > pa && pc > pb) { pc = pa; }
+        d.pb = pb;
+        d.pc = pc;
+        var angle: f64 = 6.283185307179586 * _tawami_fraction(0.6180339887498949 * n + 0.7548776662466927 * own);
+        d.turn_c = ganita_f64_cos_cr(angle);
+        d.turn_s = ganita_f64_sin_cr(angle);
+        d.to_x = 2.0 * _tawami_fraction(0.7548776662466927 * n + 0.5698402909980532 * own) - 1.0;
+        d.to_y = 2.0 * _tawami_fraction(0.5698402909980532 * n + 0.6180339887498949 * own) - 1.0;
+        d = d + 1;
+    }
+    return TAWAMI_ERR_NONE;
+}
+
+# Finds the mates of each strand of a head: the six whose roots are nearest and that grow to the same side, in the order
+# in which they lie around it, so that each forms a triangle with the next one. Into `mates`: which they are, for all
+# strands; how many each has; an order of the strands; and up to where each triangle goes when all the area around a
+# strand is 1.0. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_mated(w: *TawamiWorld, h: *TawamiHead): i64 {
+    var mates: *TawamiBuf = _tawami_mates(h);
+    if (mates.len > 0) { return 1; }
+    var n = h.strands;
+    var of: *i64 = _tawami_i64s(_tawami_buf_add(mates, (2 * _TAWAMI_MATES + 2) * n, 8));
+    if (of == 0) { return 0; }
+    var many: *i64 = of + _TAWAMI_MATES * n;
+    var order: *i64 = many + n;
+    var shares: *f64 = _tawami_f64s(order + n);
+    _tawami_ordered(w, h, order, shares);
+    for (var a = 0; a < n; a = a + 1) {
+        many[a] = _tawami_mates_find(w, h, a, of + _TAWAMI_MATES * a);
+        _tawami_mates_share(w, h, a, of + _TAWAMI_MATES * a, many[a], shares + _TAWAMI_MATES * a);
+    }
+    return 1;
+}
+
+# The strands of a head whose roots are nearest to that of strand `a`, up to six, and that grow to the same side, into
+# `ids`, the nearest first: how many. Where one is missing it is strand `a` itself.
+fn _tawami_mates_find(w: *TawamiWorld, h: *TawamiHead, a, ids: *i64): i64 {
+    var r: *TawamiRoot = _tawami_root_at(w, h.root + a);
+    var far: f64[6];
+    for (var k = 0; k < _TAWAMI_MATES; k = k + 1) {
+        far[k] = 1000000000000.0;
+        ids[k] = a;
+    }
+    var many = 0;
+    for (var b = 0; b < h.strands; b = b + 1) {
+        if (b == a) { continue; }
+        var s: *TawamiRoot = _tawami_root_at(w, h.root + b);
+        var size: f64 = 0.0;
+        var along: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            size = size + (s.home[k] - r.home[k]) * (s.home[k] - r.home[k]);
+            along = along + s.way[k] * r.way[k];
+        }
+        if (!(along > 0.0) || !(size > 0.0) || size >= far[_TAWAMI_MATES - 1]) { continue; }
+        var k = _TAWAMI_MATES - 1;
+        while (k > 0 && far[k - 1] > size) {
+            far[k] = far[k - 1];
+            ids[k] = ids[k - 1];
+            k = k - 1;
+        }
+        far[k] = size;
+        ids[k] = b;
+        if (many < _TAWAMI_MATES) { many = many + 1; }
+    }
+    return many;
+}
+
+# Sorts the mates of strand `a` by the side on which they lie, and says up to where the triangle that each forms with
+# the next one goes when all of them together are 1.0. One that would reach over more than 150 degrees is none: there
+# the hair ends. When none is left, as for a row of strands, all are 0.0.
+fn _tawami_mates_share(w: *TawamiWorld, h: *TawamiHead, a, ids: *i64, many, share: *f64): i64 {
+    var r: *TawamiRoot = _tawami_root_at(w, h.root + a);
+    # Two directions across the way in which it grows.
+    var u: f64[3];
+    var v: f64[3];
+    var least = 0;
+    for (var k = 1; k < 3; k = k + 1) { if (f64_abs(r.way[k]) < f64_abs(r.way[least])) { least = k; } }
+    var size: f64 = 0.0;
+    var ways: f64 = r.way[0] * r.way[0] + r.way[1] * r.way[1] + r.way[2] * r.way[2];
+    for (var k = 0; k < 3; k = k + 1) {
+        u[k] = f64_from(k == least) - r.way[least] * r.way[k] / ways;
+        size = size + u[k] * u[k];
+    }
+    size = f64_sqrt(size);
+    for (var k = 0; k < 3; k = k + 1) { u[k] = u[k] / size; }
+    ways = f64_sqrt(ways);
+    v[0] = (r.way[1] * u[2] - r.way[2] * u[1]) / ways;
+    v[1] = (r.way[2] * u[0] - r.way[0] * u[2]) / ways;
+    v[2] = (r.way[0] * u[1] - r.way[1] * u[0]) / ways;
+    var x: f64[6];
+    var y: f64[6];
+    var side: f64[6];                                # from 0 to 4 around the strand, as an angle, but without a sine
+    for (var i = 0; i < many; i = i + 1) {
+        var s: *TawamiRoot = _tawami_root_at(w, h.root + ids[i]);
+        var id = ids[i];
+        var px: f64 = 0.0;
+        var py: f64 = 0.0;
+        for (var k = 0; k < 3; k = k + 1) {
+            px = px + (s.home[k] - r.home[k]) * u[k];
+            py = py + (s.home[k] - r.home[k]) * v[k];
+        }
+        var turn: f64 = 0.0;
+        size = f64_abs(px) + f64_abs(py);
+        if (size > 0.0) { turn = py / size; }
+        if (px < 0.0) { turn = 2.0 - turn; } elif (py < 0.0) { turn = 4.0 + turn; }
+        var k = i;
+        while (k > 0 && side[k - 1] > turn) {
+            side[k] = side[k - 1];
+            x[k] = x[k - 1];
+            y[k] = y[k - 1];
+            ids[k] = ids[k - 1];
+            k = k - 1;
+        }
+        side[k] = turn;
+        x[k] = px;
+        y[k] = py;
+        ids[k] = id;
+    }
+    var sum: f64 = 0.0;
+    for (var k = 0; k < _TAWAMI_MATES; k = k + 1) {
+        share[k] = 0.0;
+        if (k >= many) { continue; }
+        var o = (k + 1) % many;
+        var area: f64 = x[k] * y[o] - y[k] * x[o];
+        var along: f64 = x[k] * x[o] + y[k] * y[o];
+        if (area > 0.0 && (along >= 0.0 || along * along < 3.0 * area * area)) { sum = sum + area; }
+        share[k] = sum;
+    }
+    if (!(sum > 0.0)) { return 0; }
+    for (var k = 0; k < many; k = k + 1) { share[k] = share[k] / sum; }
+    share[many - 1] = 1.0;
+    return 0;
+}
+
+# Puts the strands of a head in an order in which the first few, however few, are spread evenly: each has the root that
+# is furthest from those before it. far: room for a number for each.
+fn _tawami_ordered(w: *TawamiWorld, h: *TawamiHead, order: *i64, far: *f64): i64 {
+    for (var a = 0; a < h.strands; a = a + 1) { far[a] = 1000000000000.0; }
+    var next = 0;
+    for (var i = 0; i < h.strands; i = i + 1) {
+        order[i] = next;
+        var r: *TawamiRoot = _tawami_root_at(w, h.root + next);
+        far[next] = -1.0;                            # it has had its turn
+        var most: f64 = -1.0;
+        for (var a = 0; a < h.strands; a = a + 1) {
+            if (far[a] < 0.0) { continue; }
+            var s: *TawamiRoot = _tawami_root_at(w, h.root + a);
+            var x: f64 = s.home[0] - r.home[0];
+            var y: f64 = s.home[1] - r.home[1];
+            var z: f64 = s.home[2] - r.home[2];
+            var size: f64 = x * x + y * y + z * z;
+            if (size < far[a]) { far[a] = size; }
+            if (far[a] > most) {
+                most = far[a];
+                next = a;
+            }
+        }
+    }
+    return 0;
+}
+
+#inline
+fn _tawami_drawing(w: *TawamiWorld): *TawamiDrawing { var p = w; return p + offsetof(TawamiWorld, drawing); }
+
+# How many points each hair of head `hair` has when it is drawn with `parts` pieces for each link; 0 when there is no
+# such head.
+#must_use
+fn tawami_hair_drawn_points(w: *TawamiWorld, hair, parts): i64 {
+    return tawami_hair_links(w, hair) * parts + (tawami_hair_links(w, hair) > 0);
+}
+
+# Draws the first `many` of the hairs that have been sown on head `hair`, where they are now: into `out` for each hair
+# its points from the root on, tawami_hair_drawn_points of them, and for each of these four f32s: x, y, z, and how
+# broad it is there, in m. As graphics cards want them. `parts` is how many pieces each link is drawn with, 1 to 16: 2
+# for a head that is near, and 1 for one that is far. When fewer are drawn than have been sown each is that much
+# broader, up to eight times. How many points that are in all, or 0 when it can't be done, which is no error of the
+# world.
+#
+# The places are those in the world, as from tawami_where. When it is carried, turn and move them as its figure.
+fn tawami_hair_drawn(w: *TawamiWorld, hair, many, parts, out): i64 {
+    var heads: *TawamiBuf = _tawami_heads(w);
+    if (hair < 0 || hair >= heads.len || many < 1 || parts < 1 || parts > _TAWAMI_PARTS || out == 0) { return 0; }
+    var h: *TawamiHead = _tawami_as_heads(heads.ptr) + hair;
+    var sown: *TawamiBuf = _tawami_sown(h);
+    if (many > sown.len) { return 0; }
+    var g: *TawamiDrawing = _tawami_drawing(w);
+    g.head = h;
+    g.many = many;
+    g.parts = parts;
+    g.rows = h.links * parts + 1;
+    g.out = out;
+    var all = h.strands * g.rows;
+    if (_tawami_buf_room(_tawami_fine(w), 3 * all, _TAWAMI_ROW) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_fades(w), _TAWAMI_MATES * all, 8) == 0) { return 0; }
+    if (_tawami_buf_room(_tawami_downs(w), g.rows, _TAWAMI_ROW) == 0) { return 0; }
+    _tawami_down_the_hair(w, h, g, f64_from(sown.len) / f64_from(many));
+    _tawami_crew_up(w);
+    _tawami_do(w, &_tawami_smooth_some, 0, _tawami_tasks(h.strands, 32));
+    _tawami_do(w, &_tawami_fade_some, 0, _tawami_tasks(h.strands, 32));
+    _tawami_do(w, &_tawami_draw_some, 0, _tawami_tasks(many, _TAWAMI_HAIRS));
+    _tawami_crew_down(w);
+    return many * g.rows;
+}
+
+# What is the same for all hairs at each of their points, into the row `downs`: how far down it is from 0 to 1, how a
+# curl has turned by there, as cosine and sine, and how broad it is.
+fn _tawami_down_the_hair(w: *TawamiWorld, h: *TawamiHead, g: *TawamiDrawing, fewer: f64): i64 {
+    var downs: *TawamiBuf = _tawami_downs(w);
+    if (fewer > 8.0) { fewer = 8.0; }
+    var long: f64 = 0.0;                             # of a strand, by the first one
+    if (h.curl > 0.0) {
+        for (var j = 0; j < h.links; j = j + 1) { long = long + _tawami_link_length(w, h, j); }
+    }
+    for (var m = 0; m < g.rows; m = m + 1) {
+        var d: *f64 = _tawami_row(downs, m);
+        var part: f64 = f64_from(m) / f64_from(g.rows - 1);
+        d[0] = part;
+        d[1] = 1.0;
+        d[2] = 0.0;
+        if (h.curl > 0.0) {
+            var turn: f64 = 6.283185307179586 * part * long / h.pitch;
+            var wide: f64 = 6.0 * part;              # it leaves the skin where it grows
+            if (wide > 1.0) { wide = 1.0; }
+            d[1] = wide * ganita_f64_cos_cr(turn);
+            d[2] = wide * ganita_f64_sin_cr(turn);
+        }
+        d[3] = fewer * h.thick * (1.0 - (1.0 - h.tip) * part);
+    }
+    return 0;
+}
+
+# How long link j of the first strand of a head is.
+fn _tawami_link_length(w: *TawamiWorld, h: *TawamiHead, j): f64 {
+    var r: *TawamiRoot = _tawami_root_at(w, h.root);
+    var t: *TawamiTress = _tawami_tress_at(w, r.at / 4);
+    var k: *TawamiKnot = _tawami_knots_of(w, t, r.at & 3) + j;
+    var long: f64 = k.full;
+    return long;
+}
+
+# Some strands get a smooth curve through their points, into the row `fine`: its places, and behind those of all strands
+# two directions across it, which turn with it. The curve is that of Catmull and Rom, "A class of local interpolating
+# splines", 1974. A job.
+fn _tawami_smooth_some(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiDrawing = _tawami_drawing(w);
+    var h: *TawamiHead = _tawami_as_heads(g.head);
+    var tasks = _tawami_tasks(h.strands, 32);
+    var fine: *TawamiBuf = _tawami_fine(w);
+    var all = h.strands * g.rows;
+    for (var s = _tawami_part_of(h.strands, tasks, k); s < _tawami_part_of(h.strands, tasks, k + 1); s = s + 1) {
+        var r: *TawamiRoot = _tawami_root_at(w, h.root + s);
+        var t: *TawamiTress = _tawami_tress_at(w, r.at / 4);
+        var knot: *TawamiKnot = _tawami_knots_of(w, t, r.at & 3);
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), r.first);
+        var o: *TawamiFour = _tawami_row(fine, s * g.rows);
+        for (var j = 0; j <= h.links; j = j + 1) {
+            var a: TawamiFour;                       # the point before, or where it would be
+            var d: TawamiFour;                       # and the one after the next
+            var b: *TawamiFour = p + j;
+            var c: *TawamiFour = p + j + (j < h.links);
+            _tawami_beyond(&a, b, p + j - (j > 0), c, j > 0);
+            _tawami_beyond(&d, c, c + (j + 1 < h.links), b, j + 1 < h.links);
+            var link: *TawamiKnot = knot + j - (j == h.links);
+            for (var m = 0; m < g.parts; m = m + 1) {
+                var x: f64 = f64_from(m) / f64_from(g.parts);
+                var xx: f64 = x * x;
+                var xxx: f64 = xx * x;
+                var wa: f64 = 0.5 * (2.0 * xx - x - xxx);
+                var wb: f64 = 0.5 * (2.0 - 5.0 * xx + 3.0 * xxx);
+                var wc: f64 = 0.5 * (x + 4.0 * xx - 3.0 * xxx);
+                var wd: f64 = 0.5 * (xxx - xx);
+                o.x = wa * a.x + wb * b.x + wc * c.x + wd * d.x;
+                o.y = wa * a.y + wb * b.y + wc * c.y + wd * d.y;
+                o.z = wa * a.z + wb * b.z + wc * c.z + wd * d.z;
+                o.w = 0.0;
+                _tawami_across(link, o + all, o + 2 * all);
+                o = o + 1;
+                if (j == h.links) { break; }
+            }
+        }
+    }
+    return 0;
+}
+
+# The point beyond b on the side of a: a itself when there = 1, else as far beyond as c is on this side.
+fn _tawami_beyond(to: *TawamiFour, b: *TawamiFour, a: *TawamiFour, c: *TawamiFour, there): i64 {
+    if (there == 1) {
+        to.x = a.x;
+        to.y = a.y;
+        to.z = a.z;
+        return 0;
+    }
+    to.x = 2.0 * b.x - c.x;
+    to.y = 2.0 * b.y - c.y;
+    to.z = 2.0 * b.z - c.z;
+    return 0;
+}
+
+# The two directions across a link that turn with it.
+fn _tawami_across(k: *TawamiKnot, a: *TawamiFour, b: *TawamiFour): i64 {
+    a.x = k.w * k.w + k.x * k.x - k.y * k.y - k.z * k.z;
+    a.y = 2.0 * (k.x * k.y + k.w * k.z);
+    a.z = 2.0 * (k.x * k.z - k.w * k.y);
+    a.w = 0.0;
+    b.x = 2.0 * (k.x * k.y - k.w * k.z);
+    b.y = k.w * k.w - k.x * k.x + k.y * k.y - k.z * k.z;
+    b.z = 2.0 * (k.y * k.z + k.w * k.x);
+    b.w = 0.0;
+    return 0;
+}
+
+# How much each mate of some strands still counts at each of its points, into `fades`: 1.0 while it goes along, less
+# once it is twice as far away as the two roots are, and some, and nothing at 3.5 times; and never more again further
+# down. And less the more hairs gather. A job.
+fn _tawami_fade_some(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiDrawing = _tawami_drawing(w);
+    var h: *TawamiHead = _tawami_as_heads(g.head);
+    var tasks = _tawami_tasks(h.strands, 32);
+    var fine: *TawamiBuf = _tawami_fine(w);
+    var mates: *TawamiBuf = _tawami_mates(h);
+    var of: *i64 = _tawami_i64s(mates.ptr);
+    var fades: *TawamiBuf = _tawami_fades(w);
+    for (var s = _tawami_part_of(h.strands, tasks, k); s < _tawami_part_of(h.strands, tasks, k + 1); s = s + 1) {
+        for (var n = 0; n < _TAWAMI_MATES; n = n + 1) {
+            var p: *TawamiFour = _tawami_row(fine, s * g.rows);
+            var q: *TawamiFour = _tawami_row(fine, of[_TAWAMI_MATES * s + n] * g.rows);
+            var to: *f64 = _tawami_f64s(fades.ptr) + (_TAWAMI_MATES * s + n) * g.rows;
+            var down: *TawamiFour = _tawami_row(_tawami_downs(w), 0);
+            var near: f64 = 0.0;
+            var back: f64 = 0.0;
+            var left: f64 = 1.0;
+            for (var m = 0; m < g.rows; m = m + 1) {
+                var x: f64 = q.x - p.x;
+                var y: f64 = q.y - p.y;
+                var z: f64 = q.z - p.z;
+                var far: f64 = x * x + y * y + z * z;
+                if (m == 0) {
+                    near = 4.0 * far + 0.0004;       # twice as far, and 2 cm
+                    back = 1.0 / (2.0 * near);
+                }
+                var now: f64 = 1.0 - (far - near) * back;
+                if (now < 0.0) { now = 0.0; }
+                if (now < left) { left = now; }
+                to[m] = left * (1.0 - h.gather * down.x);
+                p = p + 1;
+                q = q + 1;
+                down = down + 1;
+            }
+        }
+    }
+    return 0;
+}
+
+# Draws some hairs. A job.
+fn _tawami_draw_some(w: *TawamiWorld, about, k): i64 {
+    var g: *TawamiDrawing = _tawami_drawing(w);
+    var h: *TawamiHead = _tawami_as_heads(g.head);
+    var tasks = _tawami_tasks(g.many, _TAWAMI_HAIRS);
+    var fine: *TawamiBuf = _tawami_fine(w);
+    var all = h.strands * g.rows;
+    var mates: *TawamiBuf = _tawami_mates(h);
+    var of: *i64 = _tawami_i64s(mates.ptr);
+    var fades: *TawamiBuf = _tawami_fades(w);
+    var sown: *TawamiBuf = _tawami_sown(h);
+    var room: i64[_TAWAMI_DESK + 8];
+    var desk: *i64 = _tawami_desk_at(&room);
+    for (var i = _tawami_part_of(g.many, tasks, k); i < _tawami_part_of(g.many, tasks, k + 1); i = i + 1) {
+        var d: *TawamiDrawn = _tawami_as_drawn(sown.ptr) + i;
+        var mate = _TAWAMI_MATES * d.a;
+        var p: *TawamiFour = _tawami_row(fine, d.a * g.rows);
+        var b: *TawamiFour = _tawami_row(fine, of[mate + d.b] * g.rows);
+        var c: *TawamiFour = _tawami_row(fine, of[mate + d.c] * g.rows);
+        var fb: *f64 = _tawami_f64s(fades.ptr) + (mate + d.b) * g.rows;
+        var fc: *f64 = _tawami_f64s(fades.ptr) + (mate + d.c) * g.rows;
+        var down: *TawamiFour = _tawami_row(_tawami_downs(w), 0);
+        var to = g.out + 16 * g.rows * i;
+        var curl_c: f64 = h.curl * d.turn_c;
+        var curl_s: f64 = h.curl * d.turn_s;
+        var to_x: f64 = h.stray * d.to_x;
+        var to_y: f64 = h.stray * d.to_y;
+        if (w.fours == 1) {
+            _tawami_put_four(desk, 0, d.pb);
+            _tawami_put_four(desk, 1, d.pc);
+            _tawami_put_four(desk, 2, curl_c);
+            _tawami_put_four(desk, 3, curl_s);
+            _tawami_put_four(desk, 4, to_x);
+            _tawami_put_four(desk, 5, to_y);
+            var at: i64 = p;
+            desk[24] = at + g.rows * _TAWAMI_ROW;
+            desk[25] = b;
+            desk[25] = desk[25] - at;
+            desk[26] = c;
+            desk[26] = desk[26] - at;
+            desk[27] = fb;
+            desk[28] = fc;
+            desk[29] = all * _TAWAMI_ROW;
+            desk[30] = down;
+            desk[31] = to;
+            _tawami_draw_fours(at, desk);
+            continue;
+        }
+        for (var m = 0; m < g.rows; m = m + 1) {
+            var qb: f64 = d.pb * fb[m];
+            var qc: f64 = d.pc * fc[m];
+            var sx: f64 = curl_c * down.y - curl_s * down.z + to_x * down.x;
+            var sy: f64 = curl_s * down.y + curl_c * down.z + to_y * down.x;
+            var u: *TawamiFour = p + all;
+            var v: *TawamiFour = u + all;
+            var x: f64 = p.x + qb * (b.x - p.x) + qc * (c.x - p.x) + sx * u.x + sy * v.x;
+            var y: f64 = p.y + qb * (b.y - p.y) + qc * (c.y - p.y) + sx * u.y + sy * v.y;
+            var z: f64 = p.z + qb * (b.z - p.z) + qc * (c.z - p.z) + sx * u.z + sy * v.z;
+            store32(to, f32_from(x));
+            store32(to + 4, f32_from(y));
+            store32(to + 8, f32_from(z));
+            store32(to + 12, f32_from(down.w));
+            to = to + 16;
+            p = p + 1;
+            b = b + 1;
+            c = c + 1;
+            down = down + 1;
+        }
+    }
+    return 0;
+}
+
+# Frees what all heads have for being drawn.
+fn _tawami_unsow(w: *TawamiWorld): i64 {
+    var heads: *TawamiBuf = _tawami_heads(w);
+    for (var i = 0; i < heads.len; i = i + 1) {
+        var h: *TawamiHead = _tawami_as_heads(heads.ptr) + i;
+        _tawami_buf_drop(_tawami_sown(h));
+        _tawami_buf_drop(_tawami_mates(h));
+    }
+    return 0;
+}

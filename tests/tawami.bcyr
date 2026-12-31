@@ -580,6 +580,20 @@ fn walking(name: cstring, w: *TawamiWorld, count) {
     return 0;
 }
 
+# Draws 10,000 hairs of head 0, each link in one piece.
+fn drawing(name: cstring, w: *TawamiWorld) {
+    var out = fl_alloc(16 * 10000 * tawami_hair_drawn_points(w, 0, 1));
+    var b = bench_new(name);
+    for (var turn = 0; turn < 10; turn = turn + 1) {
+        bench_batch_start(b);
+        for (var i = 0; i < 20; i = i + 1) { tawami_hair_drawn(w, 0, 10000, 1, out); }
+        bench_batch_stop(b, 20);
+    }
+    bench_report(b);
+    fl_free(out);
+    return 0;
+}
+
 # Heads of 300 strands of 28 cm, with waves as real hair has them, about a ball with a neck, and with as many small
 # steps as they want: 5 for 16 links, and 18 for 32. The first also walks in a wind.
 fn hair() {
@@ -593,6 +607,13 @@ fn hair() {
         if (links == 16) {
             frames("hair/300_strands_of_16_links", &w, 20);
             frames_by_eight("hair/300_strands_of_16_links_by_8_threads", &w, 40);
+            var style: TawamiStyle;
+            tawami_hair_plain(&style);
+            tawami_hair_sow(&w, 0, 10000, &style);
+            drawing("hair/10000_hairs_drawn", &w);
+            tawami_threads(&w, 8);
+            drawing("hair/10000_hairs_drawn_by_8_threads", &w);
+            tawami_threads(&w, 1);
             var air: TawamiAir;
             tawami_still_air(&air);
             tawami_air(&w, &air);

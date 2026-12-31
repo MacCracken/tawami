@@ -1,0 +1,400 @@
+# drawn.tcyr — the hairs that are drawn (src/drawn.cyr): that their curves are smooth, that they lie evenly between
+# their strands, their curls and breadths, that few of them are spread as evenly as many, that none runs through the
+# head, and that the bits are the same with threads and without AVX2.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/heads.cyr"
+
+# How far down row i of a drawing is in it, in f64s: value k of it.
+fn drawn_at(out, i, k): f64 { return f32_to(load32(out + 16 * i + 4 * k)); }
+
+# Draws all of them: the rows, which have to be freed by fl_free, or 0.
+fn draw_all(w: *TawamiWorld, hair, many, parts): i64 {
+    var out = fl_alloc(16 * many * tawami_hair_drawn_points(w, hair, parts));
+    if (tawami_hair_drawn(w, hair, many, parts, out) == 0) { return 0; }
+    return out;
+}
+
+# How hair looks without anything of its own: only what comes from its strands.
+fn bare(style: *TawamiStyle): i64 {
+    tawami_hair_plain(style);
+    style.gather = 0.0;
+    style.stray = 0.0;
+    return 0;
+}
+
+# A strand whose points lie on a parabola, evenly along x. The curve of Catmull and Rom goes through such points along
+# the parabola itself, but for its first and last link, where a neighbour is missing.
+fn test_smooth() {
+    test_group("a curve through the points");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var places: f64[27];
+    for (var j = 0; j < 9; j = j + 1) {
+        places[3 * j] = 0.02 * f64_from(j);
+        places[3 * j + 1] = -12.0 * places[3 * j] * places[3 * j];
+        places[3 * j + 2] = 0.5;
+    }
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 300.0);
+    var hair = tawami_hair(&w, &places, 1, 8, &f, 0.0);
+    var style: TawamiStyle;
+    bare(&style);
+    assert_eq(tawami_hair_sow(&w, hair, 2, &style), TAWAMI_ERR_NONE, "a strand without neighbours");
+    assert_eq(tawami_hair_drawn_points(&w, hair, 4), 33, "four pieces for each of eight links, and the end");
+    var out = draw_all(&w, hair, 2, 4);
+    var off: f64 = 0.0;
+    var ends: f64 = 0.0;
+    for (var i = 0; i < 33; i = i + 1) {
+        var x: f64 = 0.005 * f64_from(i);
+        var far: f64 = f64_abs(drawn_at(out, i, 0) - x) + f64_abs(drawn_at(out, i, 1) + 12.0 * x * x);
+        far = far + f64_abs(drawn_at(out, i, 2) - 0.5);
+        if (i >= 4 && i <= 28) { off = _tawami_more(off, far); } else { ends = _tawami_more(ends, far); }
+    }
+    told("furthest from the parabola, m", off);
+    told("in the first and the last link, m", ends);
+    assert(off < 0.00000003, "it lies on the parabola, as far as two f32s below 0.5 can tell");
+    # There it goes on from the first link as if straight, 24 * 0.02^2 m from the parabola, and at a quarter of the link
+    # that counts by half of 1/4 * (3/4)^2.
+    assert(f64_abs(ends - 0.0703125 * 0.0096) < 0.00000003, "and near it where it begins and ends");
+    fl_free(out);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Strands that grow straight down from the corners of equal triangles, 24 rows of 24, 1 cm apart. The hairs have to hang
+# straight down as well, and evenly: as many in each square of 3 cm as its area says.
+fn test_evenly() {
+    test_group("evenly between the strands");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var places: *f64 = lawn();
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 100.0);
+    var hair = tawami_hair(&w, places, 576, 2, &f, 0.0);
+    fl_free(places);
+    var style: TawamiStyle;
+    bare(&style);
+    assert_eq(tawami_hair_sow(&w, hair, 57600, &style), TAWAMI_ERR_NONE, "57,600 hairs are sown");
+    var out = draw_all(&w, hair, 57600, 1);
+    var counts: i64[25];
+    for (var k = 0; k < 25; k = k + 1) { counts[k] = 0; }
+    var lean: f64 = 0.0;
+    for (var i = 0; i < 57600; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 2) {
+            lean = _tawami_more(lean, f64_abs(drawn_at(out, 3 * i, k) - drawn_at(out, 3 * i + 2, k)));
+        }
+        var x: f64 = (drawn_at(out, 3 * i, 0) - 0.045) / 0.03;
+        var z: f64 = (drawn_at(out, 3 * i, 2) - 0.03) / 0.03;
+        if (!(x >= 0.0 && x < 5.0 && z >= 0.0 && z < 5.0)) { continue; }
+        counts[5 * f64_to(x) + f64_to(z)] = counts[5 * f64_to(x) + f64_to(z)] + 1;
+    }
+    # 100 for each strand, and one strand in each rhombus of 1 cm by 60 degrees.
+    var right: f64 = 100.0 * 9.0 / 0.8660254037844386;
+    var least: f64 = 1000000.0;
+    var most: f64 = 0.0;
+    for (var k = 0; k < 25; k = k + 1) {
+        least = _tawami_less(least, f64_from(counts[k]));
+        most = _tawami_more(most, f64_from(counts[k]));
+    }
+    told("hairs in a square of 3 cm by the areas", right);
+    told("in the emptiest", least);
+    told("in the fullest", most);
+    assert(lean < 0.00000001, "all hang straight down");
+    assert(least > 0.97 * right && most < 1.03 * right, "each square has as many as its area says, within 3 %");
+    fl_free(out);
+    tawami_drop(&w);
+    return 0;
+}
+
+# The places of test_evenly's strands: two links of 5 cm each. They have to be freed by fl_free.
+fn lawn(): *f64 {
+    var places: *f64 = _tawami_f64s(fl_alloc(24 * 3 * 576));
+    for (var i = 0; i < 576; i = i + 1) {
+        for (var j = 0; j < 3; j = j + 1) {
+            var p: *f64 = places + 9 * i + 3 * j;
+            p[0] = 0.01 * (f64_from(i % 24) + 0.5 * f64_from(i / 24 % 2));
+            p[1] = -0.05 * f64_from(j);
+            p[2] = 0.01 * 0.8660254037844386 * f64_from(i / 24);
+        }
+    }
+    return places;
+}
+
+# Curls of 3 mm that turn once in 4 cm, on straight strands of 10 cm: each point lies 3 mm from where it would be
+# without them, and that way turns by 2 pi in 4 cm. In the first sixth they grow out of the skin.
+fn test_curls() {
+    test_group("small curls");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var places: *f64 = lawn();
+    var f: TawamiFibre;
+    tawami_fibre_hair(&f, 100.0);
+    var hair = tawami_hair(&w, places, 576, 2, &f, 0.0);
+    fl_free(places);
+    var style: TawamiStyle;
+    bare(&style);
+    tawami_hair_sow(&w, hair, 1000, &style);
+    var plain = draw_all(&w, hair, 1000, 10);
+    style.curl = 0.003;
+    style.pitch = 0.04;
+    tawami_hair_sow(&w, hair, 1000, &style);
+    var out = draw_all(&w, hair, 1000, 10);
+    var wide: f64 = 0.0;
+    var turn: f64 = 0.0;
+    var root: f64 = 0.0;
+    var sum_x: f64 = 0.0;
+    var sum_z: f64 = 0.0;
+    for (var i = 0; i < 1000; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            root = _tawami_more(root, f64_abs(drawn_at(out, 21 * i, k) - drawn_at(plain, 21 * i, k)));
+        }
+        for (var m = 4; m <= 20; m = m + 1) {
+            var x: f64 = drawn_at(out, 21 * i + m, 0) - drawn_at(plain, 21 * i + m, 0);
+            var z: f64 = drawn_at(out, 21 * i + m, 2) - drawn_at(plain, 21 * i + m, 2);
+            wide = _tawami_more(wide, f64_abs(f64_sqrt(x * x + z * z) - 0.003));
+            if (m == 4) {
+                sum_x = sum_x + x / 3.0;
+                sum_z = sum_z + z / 3.0;
+                continue;
+            }
+            var u: f64 = drawn_at(out, 21 * i + m - 1, 0) - drawn_at(plain, 21 * i + m - 1, 0);
+            var v: f64 = drawn_at(out, 21 * i + m - 1, 2) - drawn_at(plain, 21 * i + m - 1, 2);
+            var c: f64 = (x * u + z * v) / 0.000009;
+            turn = _tawami_more(turn, f64_abs(c - 0.7071067811865476));      # 5 mm further on: an eighth of a turn
+        }
+    }
+    told("furthest from 3 mm, m", wide);
+    told("furthest from the cosine of an eighth of a turn", turn);
+    assert(root == 0.0, "they begin at the root itself");
+    assert(wide < 0.00000003, "their radius is right");
+    assert(turn < 0.00003, "and so is how long a turn is");
+    assert(f64_abs(sum_x) < 0.05 && f64_abs(sum_z) < 0.05, "they begin on all sides");
+    fl_free(plain);
+    fl_free(out);
+    tawami_drop(&w);
+    return 0;
+}
+
+# Fewer hairs of the same head: the same ones, broader, and spread over all of it. That `n` points of a half ball leave
+# nobody further away than its radius times the root of 2 / n is the best there could be, by the areas of the caps.
+fn test_fewer() {
+    test_group("a far head is drawn with fewer");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var hair = haired(&w, 200, 8, 25.0);
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    tawami_hair_sow(&w, hair, 4000, &style);
+    var all = draw_all(&w, hair, 4000, 1);
+    var few = draw_all(&w, hair, 1000, 1);
+    var least = draw_all(&w, hair, 12, 1);
+    assert(drawn_at(all, 0, 3) == f32_to(f32_from(0.0005)), "half a millimetre at the root");
+    assert(drawn_at(all, 8, 3) == f32_to(f32_from(0.0005 * (1.0 - (1.0 - 0.2)))), "and a fifth of that at its end");
+    assert(drawn_at(few, 0, 3) == f32_to(f32_from(0.002)), "a quarter of them are four times as broad");
+    assert(drawn_at(least, 0, 3) == f32_to(f32_from(0.004)), "and none is more than eight times as broad");
+    var same = 1;
+    for (var i = 0; i < 9000; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) { if (drawn_at(few, i, k) != drawn_at(all, i, k)) { same = 0; } }
+    }
+    assert(same == 1, "they are the first ones of all");
+    var far: f64 = 0.0;
+    for (var i = 0; i < 200; i = i + 1) {
+        var p: f64[3];
+        tawami_where(&w, tawami_hair_point(&w, hair, i, 0), &p);
+        var near: f64 = 1000.0;
+        for (var n = 0; n < 12; n = n + 1) {
+            var x: f64 = drawn_at(least, 9 * n, 0) - p[0];
+            var y: f64 = drawn_at(least, 9 * n, 1) - p[1];
+            var z: f64 = drawn_at(least, 9 * n, 2) - p[2];
+            near = _tawami_less(near, f64_sqrt(x * x + y * y + z * z));
+        }
+        far = _tawami_more(far, near);
+    }
+    var best: f64 = 0.091 * f64_sqrt(2.0 / 12.0);
+    told("furthest from the nearest of the first twelve, m", far);
+    told("the best there could be, m", best);
+    assert(far < 1.6 * best, "the first twelve are spread over all of the head");
+    fl_free(all);
+    fl_free(few);
+    fl_free(least);
+    tawami_drop(&w);
+    return 0;
+}
+
+# How deep the deepest point of a drawing is in a body, but for the roots, in m. How many are deeper than 1 mm is added
+# to the i64 at `deep`.
+fn deepest_drawn(w: *TawamiWorld, out, many, rows, deep: *i64): f64 {
+    var most: f64 = -1000.0;
+    for (var i = 0; i < many * rows; i = i + 1) {
+        if (i % rows == 0) { continue; }
+        var p: f64[3];
+        var n: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { p[k] = drawn_at(out, i, k); }
+        var far: f64 = -1000.0;
+        for (var b = 0; b < tawami_bodies(w); b = b + 1) {
+            far = _tawami_more(far, -_tawami_gap(_tawami_body_at(w, b), &p, &n));
+        }
+        if (far > 0.001) { *deep = *deep + 1; }
+        most = _tawami_more(most, far);
+    }
+    return most;
+}
+
+# A head that nods, walks off, and stops: its hair falls to both sides. A mean of what falls to the left and of what
+# falls to the right would run through the middle of the head.
+fn test_not_through_the_head() {
+    test_group("no hair runs through the head");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 5);
+    tawami_drag(&w, 1.0);
+    var hair = haired(&w, 200, 12, 25.0);
+    var style: TawamiStyle;
+    bare(&style);
+    tawami_hair_sow(&w, hair, 1200, &style);
+    var most: f64 = -1.0;
+    var deep: i64[1];
+    deep[0] = 0;
+    var out = 0;
+    var at: f64[3];
+    var q: f64[4];
+    var axis: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        at[k] = 0.0;
+        axis[k] = f64_from(k == 0);
+    }
+    for (var i = 1; i <= 100; i = i + 1) {
+        var nod: f64 = 0.0;
+        if (i > 40) { nod = 0.6 * f64_sin(0.15 * f64_from(i - 40)); }
+        turned_by(&axis, nod, &q);
+        if (i > 60 && i < 80) { at[2] = at[2] + 0.03; }
+        tawami_carry(&w, &at, &q);
+        tawami_frame(&w);
+        if (i % 20 != 0) { continue; }
+        out = draw_all(&w, hair, 1200, 2);
+        most = _tawami_more(most, deepest_drawn(&w, out, 1200, 25, &deep));
+        fl_free(out);
+    }
+    told("the deepest point of all, m", most);
+    told("part of the points that is deeper than 1 mm", f64_from(deep[0]) / 144000.0);
+    assert(most < 0.008, "none is deeper in the head than 8 mm, as it lies between strands that are outside");
+    assert(deep[0] < 1440, "and hardly any is deeper than one");
+    # Gathered, they end where their strands do, wherever the world has been carried to.
+    style.gather = 1.0;
+    tawami_hair_sow(&w, hair, 200, &style);
+    out = draw_all(&w, hair, 200, 1);
+    var ends = 0;
+    for (var i = 0; i < 200; i = i + 1) {
+        for (var s = 0; s < 200; s = s + 1) {
+            var p: f64[3];
+            tawami_where(&w, tawami_hair_point(&w, hair, s, 12), &p);
+            var fits = 1;
+            for (var k = 0; k < 3; k = k + 1) {
+                if (f64_abs(p[k] - drawn_at(out, 13 * i + 12, k)) > 0.0000001) { fits = 0; }
+            }
+            ends = ends + fits;
+        }
+    }
+    assert_eq(ends, 200, "gathered hairs end at the ends of their strands");
+    fl_free(out);
+    tawami_drop(&w);
+    return 0;
+}
+
+# One thread and eight, kernels and loops: the same bits.
+fn test_the_same_bits() {
+    test_group("the same bits");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 5);
+    var hair = haired(&w, 70, 10, 25.0);
+    for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    style.curl = 0.002;
+    tawami_hair_sow(&w, hair, 1500, &style);
+    var one = draw_all(&w, hair, 1500, 3);
+    var fours = w.fours;
+    w.fours = 0;
+    var loops = draw_all(&w, hair, 1500, 3);
+    w.fours = fours;
+    tawami_threads(&w, 8);
+    var eight = draw_all(&w, hair, 1500, 3);
+    var size = 1500 * 31 * 16;
+    assert_eq(memeq(one, loops, size), 1, "without AVX2");
+    assert_eq(memeq(one, eight, size), 1, "with eight threads");
+    var sum: f64 = 0.0;
+    for (var i = 0; i < 1500 * 31; i = i + 1) {
+        sum = sum + drawn_at(one, i, 0) - 2.0 * drawn_at(one, i, 1) + 3.0 * drawn_at(one, i, 2);
+    }
+    told("a sum over all of them", sum);
+    fl_free(one);
+    fl_free(loops);
+    fl_free(eight);
+    tawami_drop(&w);
+    return 0;
+}
+
+# What it refuses, and that a drawing that can't be done is no error of the world.
+fn test_what_it_says() {
+    test_group("what it refuses");
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var hair = haired(&w, 12, 4, 25.0);
+    var room: f64[200];
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    assert_eq(tawami_hair_drawn(&w, hair, 1, 1, &room), 0, "nothing has been sown");
+    assert_eq(tawami_hair_drawn_points(&w, 7, 1), 0, "a head that isn't there has no points");
+    assert_eq(tawami_hair_sow(&w, hair, 10, &style), TAWAMI_ERR_NONE, "ten hairs are few");
+    assert_eq(tawami_hair_drawn(&w, hair, 11, 1, &room), 0, "more than have been sown");
+    assert_eq(tawami_hair_drawn(&w, hair, 1, 0, &room), 0, "no pieces");
+    assert_eq(tawami_hair_drawn(&w, hair, 1, 17, &room), 0, "too many pieces");
+    assert_eq(tawami_hair_drawn(&w, 7, 1, 1, &room), 0, "a head that isn't there");
+    assert_eq(tawami_hair_drawn(&w, hair, 1, 1, 0), 0, "nowhere to write to");
+    assert_eq(tawami_hair_drawn(&w, hair, 10, 1, &room), 50, "and what can be done is done");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "none of that is an error of the world");
+    tawami_drop(&w);
+    style.gather = 1.5;
+    refused(0, 10, &style, TAWAMI_ERR_VALUE, "more gathered than all");
+    tawami_hair_plain(&style);
+    style.curl = 0.01;
+    style.pitch = 0.0;
+    refused(0, 10, &style, TAWAMI_ERR_VALUE, "curls without a pitch");
+    tawami_hair_plain(&style);
+    style.thick = 0.0 / f64_from(0);
+    refused(0, 10, &style, TAWAMI_ERR_VALUE, "a breadth that is no number");
+    tawami_hair_plain(&style);
+    refused(0, 0, &style, TAWAMI_ERR_COUNT, "no hairs");
+    refused(1, 10, &style, TAWAMI_ERR_POINT, "a head that isn't there");
+    return 0;
+}
+
+# A world of its own refuses to sow so.
+fn refused(hair, many, style: *TawamiStyle, error, why: cstring): i64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    haired(&w, 12, 4, 25.0);
+    assert_eq(tawami_hair_sow(&w, hair, many, style), error, why);
+    tawami_drop(&w);
+    return 0;
+}
+
+# All of them.
+fn main() {
+    alloc_init();
+    test_smooth();
+    test_evenly();
+    test_curls();
+    test_fewer();
+    test_not_through_the_head();
+    test_the_same_bits();
+    test_what_it_says();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

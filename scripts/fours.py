@@ -3230,6 +3230,32 @@ their shades, how far it is from one layer to the next in both, and from one row
     return k
 
 
+
+def draw():
+    k = Grid('_tawami_draw_fours', """
+The points of one hair of _tawami_draw_some, from the first row of its strand on. desk: how much of its two mates is in it, its curl and how
+it strays; then `to`, how far it is from its strand's rows to those of either mate, where their fades are, how far it is to the rows
+of the directions across, in bytes, the rows that all hairs share, and where it is written.""",
+             ('pb', 'pc', 'curl_c', 'curl_s', 'to_x', 'to_y'), ('b', 'c', 'fb', 'fc', 'all', 'downs', 'out'),
+             {'r8': 'b', 'r9': 'c', 'r10': 'all', 'r11': 'fb', 'rdi': 'fc', 'rax': 'downs', 'rcx': 'out'})
+    k.label('2')
+    k.raw(f'cmp rsi, {k.word("to")}')
+    k.raw('jae 9f')
+    p = k.load('[rsi]')
+    qb, qc = k.pb * k.broadcast('[r11]'), k.pc * k.broadcast('[rdi]')
+    at = p + qb * (k.load('[rsi+r8]') - p) + qc * (k.load('[rsi+r9]') - p)
+    part, c, s = [k.broadcast(f'[rax+{8 * i}]') for i in range(3)]
+    sx = k.curl_c * c - k.curl_s * s + k.to_x * part
+    sy = k.curl_s * c + k.curl_c * s + k.to_y * part
+    at = at + sx * k.load('[rsi+r10]') + sy * k.load('[rsi+2*r10]')
+    k.node('vmovups [rcx], x{1}', [k.node('vcvtpd2ps x{0}, {1}', [k.with_last(at, k.load('[rax]'))], True)])
+    for r in ('r11', 'rdi'): k.raw(f'add {r}, 8')
+    k.raw('add rax, 32')
+    k.raw('add rcx, 16')
+    k.on(32)
+    return k
+
+
 KERNELS = (pull, pull_back, remember, straighten, bend_remember, flatten, twist_remember, sag, dip,
            lambda: tile_moves(0), lambda: tile_moves(1), tile_begin, lambda: tile_steps(0), lambda: tile_steps(1), room, block, pair,
            lambda: part(0, 0), lambda: part(0, 1), lambda: part(1, 0), lambda: part(1, 1),
@@ -3261,7 +3287,7 @@ SOLIDS = (lambda: cube_hold(False), lambda: cube_hold(True), cube_remember, carr
           lambda: strand_load(True), lambda: strand_load(False), strand_along, strand_forces, strand_spin, strand_move, strand_lengths,
           strand_store, lambda: strand_put(False), lambda: strand_put(True),
           strand_blow, strand_turn, strand_push, turn_speeds,
-          stall, tell, think, hear, feel_others)
+          stall, tell, think, hear, feel_others, draw)
 
 MORE = """# more.cyr — the kernels of soft solids, of sand and of strands: four of them at a time, as machine code for processors
 # with AVX2 (ADR 0026).
