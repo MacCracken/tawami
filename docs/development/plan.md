@@ -193,7 +193,7 @@ What pravash did for this plan before that decision, sand and solids in 3D (its 
 
 ## 6. Requests to other projects
 
-Nothing has been filed. Each is checked against the target's issues first.
+S7 has been filed, the others not yet. Each is checked against the target's issues first.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
@@ -203,7 +203,7 @@ Nothing has been filed. Each is checked against the target's issues first.
 | S4 | garjan | **Cloth that sounds as it moves.** Today it takes a wind from 0 to 1 | M7 |
 | S5 | kiran | **A component for cloth**, after 2.0.0. "Cloth, hair" stands on its roadmap under the graphics card | M7 |
 | S6 | hisab | **A direct solver for sparse symmetric systems**, with an order that adds little. Its two solvers for sparse systems creep up to the answer. tawami has one now, which could move there ([ADR 0013](../adr/0013-a-solver-of-its-own.md)) | nothing waits for it |
-| S7 | soorat | **Draw strands.** Rows of points with a thickness, each as a ribbon that faces the viewer, with the light of hair (Kajiya and Kay, 1989, or Marschner and others, 2003), and edges that don't flicker. New points in every frame, as in S2. ayatsuri asks for the same (its R13) | M8, its phase 8.5 only |
+| S7 | soorat | **Draw strands.** Rows of points with a thickness, each as a ribbon that faces the viewer, with the light of hair (Kajiya and Kay, 1989, or Marschner and others, 2003), and edges that don't flicker. New points in every frame, as in S2. ayatsuri asks for the same (its R13). **Filed** on 2026-12-30 in soorat, as `docs/development/issues/2026-12-30-draw-strands-of-hair.md`, for its next release | M8, its phase 8.5 only |
 
 ---
 
