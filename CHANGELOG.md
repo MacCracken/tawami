@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+Hair. A strand keeps the shape that it is made with, bends and twists as real hair does, and doesn't get longer. Three hundred of them are a head of hair that walks, turns and stands in the wind, with the body of a real ponytail that was measured, and takes about a millisecond for a frame with eight threads. Ten thousand hairs between them come as rows for whoever draws them.
+
+A program from 0.5.0 goes on as it is: the public interface only grew. Worlds without hair move by the same digits as in 0.5.0, and as fast.
+
 ### Added
 - **Hair, and other strands with a shape** (`tawami_strand`, `TawamiFibre`, `tawami_fibre_hair`, [ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md), [guide](docs/guides/hair.md)). A strand keeps the shape that it is made with, every wave and curl: it bends, twists and springs back as a beam does, and doesn't get longer. A straight one sinks as the formula of a beam says, within 0.13 % with 20 links. Rods of silicone that were measured hang where they should, and begin to wind when theory says. A curl gets longer as a spring does. `tawami_fibre_hair` has the numbers of human hair. Hair with links of 1.75 cm wants five small steps in a frame, and `tawami_steps_wanted` says so for any other: with fewer a strand is too soft. Points of a strand are points like any others: they are held, led, pushed, touch bodies and sleep.
 - `tawami_strand_tension`, `tawami_strand_side`, `tawami_strand_links` and `tawami_strands` say how hard a link pulls, to which side it looks, and how many there are.
@@ -19,7 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Performance
 - 300 strands of 16 links on a head with a neck take 3.2 ms for a frame with one thread and 0.8 with eight, with the five small steps that they want. When the head walks and turns in the wind it is 3.6 and 1.0. With 32 links and the 18 small steps that these want it is 20 and 4.5. A fifth of it is that strands feel each other.
-- 10,000 drawn hairs of 17 points take 2.3 ms with one thread and 0.5 with eight.
+- 10,000 drawn hairs of 17 points take 2.2 ms with one thread and 0.45 with eight.
 - Worlds without strands move by the same digits as in 0.5.0, and as fast: 420 random ones were compared.
 
 ## [0.5.0] - 2026-12-30

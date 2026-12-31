@@ -22,7 +22,7 @@ Whoever draws needs rows of points with a breadth. The strands know their neighb
 
 ## Consequences
 
-- **Positive** — 10,000 hairs with 17 points each take 2.3 ms with one thread and 0.5 with eight. It has to be done only in frames that are drawn, and only for heads that are seen.
+- **Positive** — 10,000 hairs with 17 points each take 2.2 ms with one thread and 0.45 with eight. It has to be done only in frames that are drawn, and only for heads that are seen.
 - **Positive** — The world doesn't know about it: whether something is drawn or how changes no bit of what moves.
 - **Positive** — Without fading, hairs would run up to 8 cm deep through the head, and 4 to 7 % of all points would be in it. With it 0.1 to 0.3 % are deeper than a millimetre, where nobody sees them.
 - **Negative** — These can still be up to 5 mm deep: a hair lies between strands that are all outside, on a straight line, and the head is round. The roots lie 0.3 to 0.4 mm deep for that reason. Bodies aren't asked.

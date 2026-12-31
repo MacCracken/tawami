@@ -1,10 +1,10 @@
 # tawami
 
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
-stretch, dent and tear: cloth and rope, rubber and other soft solids, and the sand and snow that lie on them, with the numbers of real materials.
+stretch, dent and tear: cloth and rope, rubber and other soft solids, the sand and snow that lie on them, and hair, with the numbers of real materials.
 
-> **Status: 0.5.0, sand and snow.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. Hair is there on `main`, and the engine kiran comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> **Status: 0.6.0, hair.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. A head of hair moves as real hair does, and comes with the ten thousand hairs that are drawn. The engine kiran comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -26,7 +26,7 @@ In `cyrius.cyml`, then `cyrius deps`:
 ```toml
 [deps.tawami]
 git = "https://github.com/MacCracken/tawami.git"
-tag = "0.5.0"
+tag = "0.6.0"
 modules = ["dist/tawami.cyr"]           # or dist/tawami-model.cyr, see below
 ```
 
@@ -141,7 +141,7 @@ var hair = tawami_hair(&w, places, 300, 16, &lock, 0.001);      # 300 of them on
 tawami_carry(&w, &at, &turn);                                   # before each frame: where the figure will be
 ```
 
-A strand has a shape of its own, and comes back to it: it bends and twists as a beam does, and hardly stretches ([guide](docs/guides/hair.md)). Rods of silicone that were measured hang as they should, within a millimetre of 20 cm with 20 links, and begin to wind when theory says ([ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md)). The head [walks](docs/examples/walk.cyr), turns and stops, and its hair feels it exactly as if it were led through a world at rest ([ADR 0038](docs/adr/0038-the-world-is-carried.md)). Where strands crowd they push each other apart as in a real ponytail that was measured, and shelter each other from the wind ([ADR 0039](docs/adr/0039-hair-among-hair-by-a-grid.md)). 300 strands take 0.8 to 1.0 ms for a frame with eight threads. Between them lie 10,000 hairs and more that are drawn, which takes half a millisecond ([ADR 0040](docs/adr/0040-hairs-that-are-drawn.md)). It is on `main`, and comes with 0.6.0.
+A strand has a shape of its own, and comes back to it: it bends and twists as a beam does, and hardly stretches ([guide](docs/guides/hair.md)). Rods of silicone that were measured hang as they should, within a millimetre of 20 cm with 20 links, and begin to wind when theory says ([ADR 0037](docs/adr/0037-a-strand-is-solved-whole.md)). The head [walks](docs/examples/walk.cyr), turns and stops, and its hair feels it exactly as if it were led through a world at rest ([ADR 0038](docs/adr/0038-the-world-is-carried.md)). Where strands crowd they push each other apart as in a real ponytail that was measured, and shelter each other from the wind ([ADR 0039](docs/adr/0039-hair-among-hair-by-a-grid.md)). 300 strands take 0.8 to 1.0 ms for a frame with eight threads. Between them lie 10,000 hairs and more that are drawn, which takes half a millisecond ([ADR 0040](docs/adr/0040-hairs-that-are-drawn.md)).
 
 ![Six heads of hair: standing, walking, turning, in the wind, wavy, and with small curls](docs/images/hair.png)
 

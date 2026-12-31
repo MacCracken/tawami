@@ -84,7 +84,7 @@ tawami_hair_drawn(&w, hair, 10000, 2, out);              # hair by hair, each fr
 
 **For a head that is far away, draw fewer**: `tawami_hair_drawn(&w, hair, 1000, 1, out)` takes the first thousand, which are spread over all of the head, and makes each as much broader as there are fewer, up to eight times. One piece for each link is enough there.
 
-10,000 hairs take 2.3 ms with one thread and 0.5 with eight. Where neighbours fall to different sides, at a parting, a hair goes along with the nearest strand ([ADR 0040](../adr/0040-hairs-that-are-drawn.md)).
+10,000 hairs take 2.2 ms with one thread and 0.45 with eight. Where neighbours fall to different sides, at a parting, a hair goes along with the nearest strand ([ADR 0040](../adr/0040-hairs-that-are-drawn.md)).
 
 ## Single strands
 

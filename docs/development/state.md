@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.5.0**, 2026-12-30: M6, sand and snow ([roadmap](roadmap.md)). Before it, on the same day, 0.4.0 with M5, dents and tears, and all on 2026-12-29 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
+**0.6.0**, 2026-12-30: M8, hair ([roadmap](roadmap.md)). Before it, on the same day, 0.5.0 with M6, sand and snow, and 0.4.0 with M5, dents and tears, and all on 2026-12-29 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -54,7 +54,7 @@
 - **Phase 8.3 is done**: a head of hair in one call (`tawami_hair`), wind for strands, and worlds that are carried along with a figure (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)).
 - **Phase 8.4 is done**: hair among hair, by a grid and a measured pressure (`tawami_hair_crowds`, [ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md)). It sees nothing that is finer than a cell, 2.5 cm for 300 strands.
 - **Phase 8.5 is done**: the many hairs that are drawn, between the strands that move (`tawami_hair_sow`, `tawami_hair_drawn`, [ADR 0040](../adr/0040-hairs-that-are-drawn.md)). Nobody draws them yet: that is S7 in soorat.
-- **Next**: the release 0.6.0, hair (M8), which waits for nobody. In the engine (M7) is 0.7.0 now, after kiran's port. The maintainer changed the two around on 2026-12-30.
+- **Next**: 0.7.0, in the engine (M7), which waits for kiran's port, and for S2 in soorat. Hair (M8) came before it, as it waited for nobody. The maintainer changed the two around on 2026-12-30.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -142,7 +142,7 @@ Hair, on 2026-12-30, on the same machine while one or two of its 16 hardware thr
 | the same, when they don't feel each other | 5 | 2.8 | 0.7 |
 | the same as in the first, and the head walks and turns in the wind | 5 | 3.6 | 1.0 |
 | 300 strands of 32 links | 18 | 20 | 4.5 |
-| 10,000 hairs of the first are drawn, 17 points each | | 2.3 | 0.5 |
+| 10,000 hairs of the first are drawn, 17 points each | | 2.2 | 0.45 |
 
 So the goal of 0.6.0, 2 ms for 300 strands with eight threads, is met by strands of 16 links.
 
