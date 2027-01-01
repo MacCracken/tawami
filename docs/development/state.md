@@ -60,8 +60,8 @@
 - **Phase 7.3 is done**: clothes on a figure of ayatsuri, by its capsules, and sound by garjan. Whether it sounds right nobody has listened to. With them M7 is done.
 - **Waits for kiran**: that it takes all of this, as a bundle with words for levels ([request](kiran-cloth.md)).
 - **Phase 9.1, the hardening pass, is under way**, the first of 0.8.0. Each public call is tried with numbers that it wasn't meant for, and with one allocation after the other refused (`tests/every.cyr`). What that and the [audit](../audit/2026-12-31-audit.md) (9.2) found is repaired: a frame that never ended,
-  three calls that crashed, seven that left something half made, a world that was lost without memory, and what took time by the square of its number. **Still open** is what is flung far away in a large cloth that touches itself ([roadmap](roadmap.md#080--hardening)).
-- **Next**: how much of the code the suites run, and benchmarks. Then 0.8.0, and 0.9.0 freezes the calls ([what has to be settled](before-the-freeze.md)).
+  three calls that crashed, seven that left something half made, a world that was lost without memory, and what took time by the square of its number. **Still open** are what is flung far away in a large cloth that touches itself, and soft solids under a very fast plate ([roadmap](roadmap.md#080--hardening)).
+- **Next**: what is open of 9.1, then 0.8.0. 0.9.0 freezes the calls ([what has to be settled](before-the-freeze.md)).
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -71,7 +71,7 @@
 
 ## Tests
 
-- 73 suites with 2,799 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,262 numbers, is the same on all of them to
+- 74 suites with 2,813 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,267 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check

@@ -161,7 +161,9 @@ As katachi has it: first what is there is made hard, and then, with 0.9.0, it is
   - [ ] **What is flung far away costs too much.** When the upper edge of a cape of 625 points, which touches itself, is led 5 m away within one frame, that frame takes some 15 s on a busy machine, as everything flies past everything. It was a minute. The search for pairs should go
         by the way that each part sweeps, and not by how far it goes. Tried and no good: to ask each crossing pair only once instead of for each part of the step. Then more of them are stopped for nothing, clumps grow, and it takes four times as long
   - [x] Dead code (2026-12-31): four functions and a constant were named by nobody
-  - [ ] How much of the code the suites run
+  - [x] How much of the code the suites run (2026-12-31): 1,567 of 1,575 functions with the fuzzers, and all public ones. Seven of the other eight have suites now: lumps under a plate, and a cut that has a hole in it
+  - [ ] **A soft solid under a very fast plate gets into the floor.** Three boxes of jelly, on which a plate comes down with 20 m/s until there is half a millimetre left: 9.3 mm deep in the floor, with 30 small steps and with 60, and 22 with ten. Nothing that stands still
+        should give way to what moves. With 2 m/s it doesn't (`tests/pressed.tcyr`). It was so in 0.7.0
   - [x] Before and after (2026-12-31): a falling cloth takes 0.09 % more instructions than in 0.7.0, and a room with everything in it ends with the same bits
 - [x] **9.2 Security audit** (2026-12-31): [what was found](../audit/2026-12-31-audit.md), and what stays
 - [ ] **9.3 Documents**

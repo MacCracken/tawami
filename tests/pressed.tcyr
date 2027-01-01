@@ -1,0 +1,104 @@
+# pressed.tcyr — lumps of jelly on a floor, on which a plate comes down further than there is room for them. Two rules
+# can't both be kept then, and what src/dips.cyr and src/ride.cyr have as a last resort is needed: whole lumps stay
+# where they were, or go along with the plate. The floor stands still, so nothing gets into it.
+
+include "lib/float_text.cyr"
+include "lib/assert.cyr"
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+
+# Three f64s into `v`.
+fn set(v: *f64, x: f64, y: f64, z: f64) {
+    v[0] = x;
+    v[1] = y;
+    v[2] = z;
+    return 0;
+}
+
+# How deep the surface of any lump is below y = 0.
+fn below_floor(w: *TawamiWorld): f64 {
+    var deep: f64 = 0.0;
+    var b: *TawamiBuf = _tawami_patches(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var e: *TawamiPatch = _tawami_as_patches(b.ptr) + i;
+        deep = _tawami_more(deep, -height(w, e.a));
+        deep = _tawami_more(deep, -height(w, e.b));
+    }
+    return deep;
+}
+
+# Two lumps lie one on the other. The plate comes down with 2 m/s until it is a millimetre above the floor, trembles
+# there, and goes up again. kind 0: boxes, whose surface is their lattice; 1: balls, whose surface rides in it.
+fn press(kind) {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 10);
+    var o: f64[3];
+    var x: f64[3];
+    var y: f64[3];
+    set(&o, 0.0, 0.0, 0.0);
+    set(&y, 0.0, 1.0, 0.0);
+    tawami_floor(&w, &o, &y, 0.4);
+    var h: *Shape = new_shape();
+    for (var i = 0; i < 2; i = i + 1) {
+        var s: *TawamiShape = begin(h);
+        if (kind == 0) {
+            add_box(s, -0.03, -0.02, -0.02, 0.03, 0.02, 0.02, 0);
+        } else {
+            var far: f64[40];
+            for (var k = 0; k < 40; k = k + 1) { far[k] = 0.025; }
+            add_ball(s, 8, 4, &far);
+        }
+        var id = tawami_solid(&w, s, 0.02, stuff());
+        set(&o, 0.01 * f64_from(i), 0.03 + 0.055 * f64_from(i), 0.0);
+        set(&x, 1.0, 0.0, 0.0);
+        tawami_solid_put(&w, id, &o, &x, &y);
+    }
+    fl_free(h);
+    tawami_each_other(&w, 0.3);
+    set(&o, 0.0, 0.0, 0.0);
+    set(&x, 0.2, 0.0, 0.0);
+    set(&y, 0.0, 0.05, 0.0);
+    var plate = tawami_box(&w, &o, &x, &y, 0.2, 0.4);
+    var top: f64 = 0.22;
+    var high: f64 = top;
+    var way: f64 = -1.0;
+    var at: f64[7];
+    for (var k = 0; k < 7; k = k + 1) { at[k] = f64_from(k == 6); }
+    at[1] = high + 0.05;
+    tawami_body_put(&w, plate, &at, &at + 24);
+    var deep: f64 = 0.0;
+    for (var i = 0; i < 90; i = i + 1) {
+        high = high + way * 2.0 / 60.0;
+        if (high < 0.001) {
+            high = 0.001;
+            way = 1.0;
+        }
+        if (high > top) { high = top; }
+        at[1] = high + 0.05;
+        at[3] = 0.02 * f64_from(i % 3);
+        tawami_body_lead(&w, plate, &at, &at + 24);
+        tawami_frame(&w);
+        deep = _tawami_more(deep, below_floor(&w));
+    }
+    told("how deep the lumps were in the floor, at most", deep);
+    assert(deep < 0.00002, "nothing gets into what stands still");
+    told("what they have of energy afterwards, J", tawami_energy(&w));
+    assert(tawami_energy(&w) < 1.0, "and they aren't flung away");
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+    tawami_drop(&w);
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    test_group("lumps under a plate");
+    press(0);
+    press(1);
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

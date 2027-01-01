@@ -21,6 +21,7 @@ Hardening. Nothing new is in here but tests, and no call has changed. **Take thi
 
 ### Added
 - **Every public call is tried** with numbers that it wasn't meant for, and with one allocation after the other refused (`tests/every.tcyr` on all targets, and `tests/every.fcyr`, the twentieth fuzzer). The gate says when a call is missing there. At home all of them were tried: 6,176 calls with odd numbers, and 1,152 refused allocations.
+- Suites for what no suite had reached: lumps of jelly under a plate (`tests/pressed.tcyr`), and a cut through a box with a thin hollow. All public functions are run now, and all but one of the others.
 - `scripts/fresh.sh` tries what is committed in two fresh projects before a release, with a cache of its own. Such a trial had left its copy of 0.7.0 in cyrius's cache on the maintainer's machine, in place of the release.
 - **[All calls on one page](docs/reference.md)**, written from the comments in the code.
 - **[A security audit](docs/audit/2026-12-31-audit.md)**: what can come from a stranger, what was found, and what stays.
