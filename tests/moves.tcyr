@@ -1,0 +1,214 @@
+# moves.tcyr — bodies that move (src/move.cyr), against a world that is carried (src/carry.cyr), in which the same
+# bodies stand still: for somebody outside both are the same. The two share how a stand goes from one place to the next,
+# and nothing of how contact is worked out.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/shapes.cyr"
+
+# How the bodies stand in frame i, into the seven f64s at `to`: x, y, z and a quaternion. They wander, and with turns =
+# 1 they turn about as well.
+fn walks(i, turns, to: *f64): i64 {
+    var t: f64 = f64_from(i) / 60.0;
+    to[0] = 0.3 * f64_sin(3.0 * t) + 0.5 * t * t;
+    to[1] = 0.05 * (1.0 - f64_cos(7.0 * t));
+    to[2] = 0.4 * t + 0.1 * f64_sin(4.0 * t);
+    var a: f64 = 0.0;
+    if (turns == 1) { a = 0.5 * (1.0 - f64_cos(3.0 * t)); }
+    to[3] = f64_sin(0.5 * a) * 0.36;
+    to[4] = f64_sin(0.5 * a) * 0.8;
+    to[5] = f64_sin(0.5 * a) * -0.48;
+    to[6] = f64_cos(0.5 * a);
+    return 0;
+}
+
+# Turns the place at `p` as the seven f64s at `s` say, into the three f64s at `to`.
+fn outside(s: *f64, p: *f64, to: *f64): i64 {
+    _tawami_turn_by(s + 3, p, to);
+    for (var k = 0; k < 3; k = k + 1) { to[k] = to[k] + s[k]; }
+    return 0;
+}
+
+# One body: 1 a ball, 2 a capsule, 4 a disc, 8 a box, 16 a floor; or several of them.
+fn stand(w: *TawamiWorld, which): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    a[0] = 0.0;
+    a[1] = -0.2;
+    a[2] = 0.0;
+    if ((which & 1) == 1) { tawami_ball(w, &a, 0.15, 0.3); }
+    a[0] = -0.25;
+    b[0] = 0.25;
+    b[1] = -0.1;
+    b[2] = 0.05;
+    if ((which & 2) == 2) { tawami_capsule(w, &a, &b, 0.05, 0.4); }
+    a[0] = 0.02;
+    b[0] = 0.02;
+    b[1] = -0.17;
+    b[2] = 0.0;
+    if ((which & 4) == 4) { tawami_disc(w, &a, &b, 0.14, 0.5); }
+    b[0] = 0.15;
+    b[1] = 0.0;
+    c[0] = 0.0;
+    c[1] = 0.02;
+    c[2] = 0.0;
+    if ((which & 8) == 8) { tawami_box(w, &a, &b, &c, 0.1, 0.2); }
+    a[0] = 0.0;
+    a[1] = -0.35;
+    b[0] = 0.0;
+    b[1] = 1.0;
+    if ((which & 16) == 16) { tawami_floor(w, &a, &b, 0.3); }
+    return tawami_bodies(w);
+}
+
+# What falls on it: 0 a cloth of 11 by 11 meshes, 1 one that touches itself as well, 2 a block of jelly, 3 some grains,
+# 4 a rope. Everything begins a little uneven, and `by` metres elsewhere. The grains lie apart: those that touch each
+# other are worked on in an order that goes by where they are, and that is somewhere else in a world that is carried.
+fn falls(w: *TawamiWorld, what, by: f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = 0.0;
+        c[k] = 0.0;
+    }
+    if (what < 2) {
+        a[0] = -0.25;
+        a[2] = -0.25;
+        b[0] = 0.5;
+        c[2] = 0.5;
+        var f: TawamiFabric;
+        tawami_fabric(1, &f);
+        tawami_cloth(w, &a, &b, &c, 11, 11, &f);
+        tawami_thick(w, 0, tawami_points(w), 0.001);
+    }
+    if (what == 1) { tawami_each_other(w, 0.3); }
+    if (what == 2) {
+        var h: *Shape = new_shape();
+        var s: *TawamiShape = begin(h);
+        add_box(s, 0.0, 0.0, 0.0, 0.12, 0.08, 0.1, 0);
+        var m: *TawamiStuff = stuff_of(1000.0);
+        m.young = 20000.0;
+        m.poisson = 0.45;
+        tawami_solid(w, s, 0.03, m);
+        fl_free(h);
+    }
+    if (what == 3) {
+        var s = TawamiSand { 0.01, 0.1, 2000.0, 0.6, 0.0 };
+        var sand = tawami_sand(w, &s);
+        for (var i = 0; i < 48; i = i + 1) {
+            tawami_grain(w, sand, 0.08 * f64_from(i % 8) - 0.1, 0.0, 0.08 * f64_from(i / 8) - 0.2);
+        }
+    }
+    if (what == 4) {
+        a[0] = -0.3;
+        b[0] = 0.3;
+        b[2] = 0.05;
+        tawami_rope(w, &a, &b, 24, 0.02, 500.0);
+        tawami_thick(w, 0, tawami_points(w), 0.003);
+    }
+    for (var j = 0; j < tawami_points(w); j = j + 1) {
+        var p: *TawamiFour = _tawami_row(_tawami_place(w), j);
+        p.x = p.x + 0.0131 + by * f64_from(j % 3 - 1);
+        p.y = p.y + 0.0007 * f64_sin(f64_from(3 * j)) + 0.03 * p.x + 0.02;
+        p.z = p.z + 0.0077 + 0.0005 * f64_sin(f64_from(5 * j));
+    }
+    return 0;
+}
+
+# A world with both. Searches look everywhere: which pairs they find, and so in which order these are worked on, goes by
+# how fast things are, which is something else for who goes along.
+fn room(w: *TawamiWorld, which, what, fours, by: f64): i64 {
+    tawami_init(w);
+    tawami_rate(w, 60, 20);
+    tawami_drag(w, 0.0);
+    w.fours = w.fours & fours;
+    w.looks = 1.0;
+    stand(w, which);
+    return falls(w, what, by);
+}
+
+# How far two worlds are apart at most. s: how the second one is carried, or 0 when both are.
+fn apart(a: *TawamiWorld, b: *TawamiWorld, s): f64 {
+    var most: f64 = 0.0;
+    for (var j = 0; j < tawami_points(a); j = j + 1) {
+        var p: f64[3];
+        var q: f64[3];
+        tawami_where(a, j, &p);
+        tawami_where(b, j, &q);
+        if (s != 0) {
+            var o: f64[3];
+            outside(s, &q, &o);
+            for (var k = 0; k < 3; k = k + 1) { q[k] = o[k]; }
+        }
+        for (var k = 0; k < 3; k = k + 1) { most = worse(most, p[k] - q[k]); }
+    }
+    return most;
+}
+
+# The same twice: once all bodies are led, and once the world is carried; and a third time it is carried, but everything
+# begins 1e-15 m elsewhere. That one says how much rounding alone does after `frames` frames. The first two may be no
+# further apart than a hundred times that.
+fn both(text: cstring, which, what, turns, fours, threads, frames): i64 {
+    var led: TawamiWorld;
+    var carried: TawamiWorld;
+    var other: TawamiWorld;
+    room(&led, which, what, fours, 0.0);
+    room(&carried, which, what, fours, 0.0);
+    room(&other, which, what, fours, 0.000000000000001);
+    tawami_threads(&led, threads);
+    var s: f64[7];
+    var press: f64 = 0.0;
+    for (var i = 1; i <= frames; i = i + 1) {
+        walks(i, turns, &s);
+        for (var k = 0; k < tawami_bodies(&led); k = k + 1) { tawami_body_lead(&led, k, &s, &s + 24); }
+        tawami_carry(&carried, &s, &s + 24);
+        tawami_carry(&other, &s, &s + 24);
+        tawami_frame(&led);
+        tawami_frame(&carried);
+        tawami_frame(&other);
+        for (var k = 0; k < tawami_bodies(&led); k = k + 1) {
+            var f: f64[3];
+            tawami_pressure(&led, k, &f);
+            press = worse(press, f[1]);
+        }
+    }
+    var off: f64 = apart(&led, &carried, &s);
+    var least: f64 = apart(&other, &carried, 0);
+    told(text, off);
+    told("  and by rounding alone", least);
+    assert_eq(tawami_error(&led) + tawami_error(&carried), 0, text);
+    told("  how hard it pressed", press);
+    assert(press > 0.01, text);
+    assert(off <= 100.0 * least + 0.0000000000001, "what is led and what is carried are the same");
+    tawami_drop(&led);
+    tawami_drop(&carried);
+    return tawami_drop(&other);
+}
+
+# Runs them all.
+fn main(): i64 {
+    alloc_init();
+    both("a cloth on a ball that wanders and turns", 1, 0, 1, 1, 1, 40);
+    both("the same without kernels", 1, 0, 1, 0, 1, 20);
+    both("a cloth on a disc", 4, 0, 1, 1, 1, 40);
+    both("a cloth on a box, by four threads", 8, 0, 1, 1, 4, 40);
+    both("a cloth on a floor that tilts", 16, 0, 1, 1, 1, 40);
+    # How far something is quick goes by x, y and z added up, and that is another number in a world that turns.
+    both("a cloth on a capsule that only wanders", 2, 0, 0, 1, 1, 40);
+    both("a cloth on a ball, a capsule and a box", 11, 0, 0, 1, 1, 30);
+    both("a cloth that touches itself on a ball", 1, 1, 0, 1, 1, 30);
+    both("the same on a ball and a floor, by four threads", 17, 1, 0, 1, 4, 40);
+    both("a block of jelly on a box", 8, 2, 0, 1, 1, 40);
+    both("the same on a box that turns, without kernels", 8, 2, 1, 0, 1, 30);
+    both("a block of jelly on a ball and a floor", 17, 2, 0, 1, 1, 40);
+    both("grains on a box and a floor", 24, 3, 0, 1, 1, 40);
+    both("a rope on a ball and a box", 9, 4, 0, 1, 1, 40);
+    both("a rope on all of them", 31, 4, 0, 1, 1, 40);
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

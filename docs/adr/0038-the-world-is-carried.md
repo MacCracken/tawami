@@ -28,7 +28,7 @@ Bodies that move are planned for the engine (0.7.0), where a ball is thrown at a
 - **Positive** — It costs little: 300 strands took 0.86 ms with eight threads when their head walks in the wind, and 0.74 when it stands where there is none (phase 8.3).
 - **Positive** — A figure can be thousands of kilometres from the origin of its scene, and its hair still has its own small numbers.
 - **Negative** — Two figures with a world each don't touch each other.
-- **Negative** — Bodies that move against each other, an arm that brushes through hair, wait for 0.7.0. A head may turn on its neck, as it is round.
+- **Negative** — Bodies that move against each other, an arm that brushes through hair, wait for 0.7.0 (they are there since: [ADR 0041](0041-a-body-sees-who-goes-along.md)). A head may turn on its neck, as it is round.
 - **Neutral** — As with a point that is led, the speed changes from frame to frame and not within one.
 
 ## Alternatives considered

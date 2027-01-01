@@ -1,0 +1,989 @@
+# move.cyr — bodies that move, and bodies that give way (ADR 0041).
+#
+# A body is made where it is at first, and is moved by saying where that place has got to: its stand, as a world has one
+# (src/carry.cyr). Within a frame it goes there evenly.
+#
+# In a small step a body first goes to where it will be at the end of it. Then the rules of contact ask, for each point,
+# not where that was, but where it would be if it had gone along with the body. From there on everything is as at a body
+# that stands still: how near the point is to it, which way is out, how far it may go, and what it slid. So whoever
+# stands on a body goes along, a body that is fast passes nobody, and all that is known of contact holds as it did. For
+# each body that moves there is a row of these places.
+#
+# A body with a mass is pushed back. Whoever moves it, such as impetus, says how heavy it is, and what of the push has
+# been counted already. What is left moves it in each small step, besides where it is led. At the end of a frame that is
+# told, and what it was pushed with in all.
+
+# A body that can move.
+# - body: which. led: 1 when it has somewhere to go in the next frame. goes: 1 within a small step in which it moves.
+# - made: its place and its three directions as it was made, nine numbers behind three.
+# - base, there: where its stand is led along, and where to. before, here: where it stood at the beginning of a small
+#   step, and where it stands at its end.
+# - row, turn: the row of the places, and how they come from those of the points. ways: how far each point has moved in
+#   a small step, as the body sees it.
+# - light: one over its mass, or 0 when it doesn't give way. middle: where its middle is, seen from its stand. ease:
+#   what turns a torque into how fast it begins to spin, along the axes of the world. push: a force and a torque that
+#   have been counted already.
+# - off, spun, pace: how far its middle has got from where it is led by what pushes it, how far it has turned besides,
+#   and how fast both go on. gave: what it was pushed with in this frame, in N·s and N·m·s. strays: 1 once it has been
+#   pushed anywhere in this frame.
+struct TawamiMover {
+    body; led; goes; made: f64[12];
+    base: TawamiStand; there: TawamiStand; before: TawamiStand; here: TawamiStand;
+    row: TawamiBuf; ways: TawamiBuf; turn: TawamiTurn;
+    light: f64; middle: f64[3]; ease: f64[9]; push: f64[6]; strays;
+    off: f64[3]; spun: f64[4]; pace: f64[6]; gave: f64[6];
+}
+
+#inline
+fn _tawami_movers(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, movers); }
+# The address `p` as a pointer to one.
+#inline
+fn _tawami_as_movers(p): *TawamiMover { return p; }
+# Number k of them, which is in range.
+#inline
+fn _tawami_mover_at(w: *TawamiWorld, k): *TawamiMover {
+    var b: *TawamiBuf = _tawami_movers(w);
+    return b.ptr + k * sizeof(TawamiMover);
+}
+# Parts of one.
+#inline
+fn _tawami_mover_base(m: *TawamiMover): *TawamiStand { var p = m; return p + offsetof(TawamiMover, base); }
+#inline
+fn _tawami_mover_there(m: *TawamiMover): *TawamiStand { var p = m; return p + offsetof(TawamiMover, there); }
+#inline
+fn _tawami_mover_before(m: *TawamiMover): *TawamiStand { var p = m; return p + offsetof(TawamiMover, before); }
+#inline
+fn _tawami_mover_here(m: *TawamiMover): *TawamiStand { var p = m; return p + offsetof(TawamiMover, here); }
+#inline
+fn _tawami_mover_row(m: *TawamiMover): *TawamiBuf { var p = m; return p + offsetof(TawamiMover, row); }
+#inline
+fn _tawami_mover_ways(m: *TawamiMover): *TawamiBuf { var p = m; return p + offsetof(TawamiMover, ways); }
+#inline
+fn _tawami_mover_turn(m: *TawamiMover): *TawamiTurn { var p = m; return p + offsetof(TawamiMover, turn); }
+
+# Gives back what those have that can move.
+fn _tawami_movers_drop(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_movers(w);
+    for (var k = 0; k < b.len; k = k + 1) {
+        _tawami_buf_drop(_tawami_mover_row(_tawami_mover_at(w, k)));
+        _tawami_buf_drop(_tawami_mover_ways(_tawami_mover_at(w, k)));
+    }
+    _tawami_buf_drop(_tawami_meets(w));
+    _tawami_buf_drop(_tawami_met(w));
+    return _tawami_buf_drop(b);
+}
+
+# The record of body i, which is in range, or 0 when it has never moved.
+#inline
+fn _tawami_mover_of(w: *TawamiWorld, i): *TawamiMover {
+    var s: *TawamiBody = _tawami_body_at(w, i);
+    if (s.mover == 0) { return 0; }
+    return _tawami_mover_at(w, s.mover - 1);
+}
+
+# 1 when body i moves in this small step.
+#inline
+fn _tawami_going(w: *TawamiWorld, i): i64 {
+    if (w.goers == 0) { return 0; }
+    var m: *TawamiMover = _tawami_mover_of(w, i);
+    if (m == 0) { return 0; }
+    return m.goes;
+}
+
+# Where the points were at the beginning of the small step as body i has to see it: `row`, which is where they were, or
+# for one that moves where they would be if they had gone along.
+#inline
+fn _tawami_seen_by(w: *TawamiWorld, i, row: *TawamiBuf): *TawamiBuf {
+    if (_tawami_going(w, i) == 0) { return row; }
+    return _tawami_mover_row(_tawami_mover_of(w, i));
+}
+# The same for the row `was`.
+#inline
+fn _tawami_was_by(w: *TawamiWorld, i): *TawamiBuf { return _tawami_seen_by(w, i, _tawami_was(w)); }
+
+# The place q (x, y, z and a fourth number) as a body that moves as `t` says has to see it, into `out`. What
+# _tawami_turn_rows does.
+fn _tawami_gone_along(t: *TawamiTurn, q: *TawamiFour, out: *TawamiFour): i64 {
+    var n: *f64 = _tawami_field(t, offsetof(TawamiTurn, n));
+    var x: f64 = 1.0 * q.x + 0.0 * q.y + 0.0 * q.z + (n[0] * q.x + n[1] * q.y + n[2] * q.z) + n[9];
+    var y: f64 = 0.0 * q.x + 1.0 * q.y + 0.0 * q.z + (n[3] * q.x + n[4] * q.y + n[5] * q.z) + n[10];
+    var z: f64 = 0.0 * q.x + 0.0 * q.y + 1.0 * q.z + (n[6] * q.x + n[7] * q.y + n[8] * q.z) + n[11];
+    out.x = x;
+    out.y = y;
+    out.z = z;
+    out.w = q.w;
+    return 0;
+}
+
+# The same place as body i has to see it, whether it moves or not.
+fn _tawami_seen(w: *TawamiWorld, i, q: *TawamiFour, out: *TawamiFour): i64 {
+    if (_tawami_going(w, i) == 1) { return _tawami_gone_along(_tawami_mover_turn(_tawami_mover_of(w, i)), q, out); }
+    out.x = q.x;
+    out.y = q.y;
+    out.z = q.z;
+    out.w = q.w;
+    return 0;
+}
+
+# What is in body i is moved along n (three f64s) without a speed: along which way the place where it was at the
+# beginning of the small step is moved for that, into `out`. At a body that turns that isn't quite n: the place has to
+# lie as it does for this body once it has gone along.
+fn _tawami_way_back(w: *TawamiWorld, i, n: *TawamiFour, out: *TawamiFour): i64 {
+    var x: f64 = n.x;
+    var y: f64 = n.y;
+    var z: f64 = n.z;
+    if (_tawami_going(w, i) == 1) {
+        var t: *TawamiTurn = _tawami_mover_turn(_tawami_mover_of(w, i));
+        x = n.x + (t.n[0] * n.x + t.n[3] * n.y + t.n[6] * n.z);
+        y = n.y + (t.n[1] * n.x + t.n[4] * n.y + t.n[7] * n.z);
+        z = n.z + (t.n[2] * n.x + t.n[5] * n.y + t.n[8] * n.z);
+    }
+    out.x = x;
+    out.y = y;
+    out.z = z;
+    return 0;
+}
+
+# Point `id` was moved without a speed: what it feels of body i from where it was now, and where that is for this body.
+fn _tawami_feel_again(w: *TawamiWorld, i, id): i64 {
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    if (_tawami_going(w, i) == 1) {
+        var o: *TawamiFour = _tawami_row(_tawami_was_by(w, i), id);
+        _tawami_seen(w, i, q, o);
+        q = o;
+    }
+    var f: *TawamiFour = _tawami_felt(w, i, id);
+    f.w = _tawami_gap(_tawami_body_at(w, i), q, f);
+    return 0;
+}
+
+# ── what there is to call ───────────────────────────────────────────────────────────────────────────────────────────
+
+# Body i as one that can move: its record, or 0 when there is no such body or memory is refused, and the error is noted.
+fn _tawami_mover(w: *TawamiWorld, i): *TawamiMover {
+    if (w.error != TAWAMI_ERR_NONE) { return 0; }
+    if (i < 0 || i >= tawami_bodies(w)) { _tawami_fail(w, TAWAMI_ERR_BODY); return 0; }
+    var s: *TawamiBody = _tawami_body_at(w, i);
+    if (s.mover > 0) { return _tawami_mover_at(w, s.mover - 1); }
+    var b: *TawamiBuf = _tawami_movers(w);
+    var m: *TawamiMover = _tawami_as_movers(_tawami_buf_add(b, 1, sizeof(TawamiMover)));
+    if (m == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return 0; }
+    s.mover = b.len;
+    m.body = i;
+    _tawami_mover_first(m, s);
+    return m;
+}
+
+# The stand of a body that was just made.
+fn _tawami_mover_first(m: *TawamiMover, s: *TawamiBody): i64 {
+    var at: i64 = s;
+    memcpy(_tawami_field(m, offsetof(TawamiMover, made)), at + offsetof(TawamiBody, x), 96);
+    var here: *TawamiStand = _tawami_mover_here(m);
+    memset(here, 0, sizeof(TawamiStand));
+    here.turn[3] = 1.0;
+    _tawami_stand_out(here);
+    *_tawami_mover_before(m) = *here;
+    *_tawami_mover_base(m) = *here;
+    *_tawami_mover_there(m) = *here;
+    m.led = 0;
+    m.goes = 0;
+    m.light = 0.0;
+    return 0;
+}
+
+# Notes at `there` where a body is to stand: 1, or 0 when that is no place or no turn, and the error is noted.
+fn _tawami_mover_to(w: *TawamiWorld, m: *TawamiMover, at: *f64, turn: *f64): i64 {
+    if (_tawami_near(at[0], at[1], at[2]) == 0) { _tawami_fail(w, TAWAMI_ERR_PLACE); return 0; }
+    var q: f64[4];
+    for (var k = 0; k < 4; k = k + 1) { q[k] = turn[k]; }
+    var like: *f64 = _tawami_field(_tawami_mover_here(m), offsetof(TawamiStand, turn));
+    if (_tawami_turn_like(&q, like) == 0) { _tawami_fail(w, TAWAMI_ERR_VALUE); return 0; }
+    var there: *TawamiStand = _tawami_mover_there(m);
+    for (var k = 0; k < 3; k = k + 1) { there.at[k] = at[k]; }
+    for (var k = 0; k < 4; k = k + 1) { there.turn[k] = q[k]; }
+    _tawami_stand_out(there);
+    return 1;
+}
+
+# Moves body i: within the next frame its stand goes to `at` (three f64s) and turns as the quaternion at `turn` says
+# (four f64s: x, y, z, w; of any length), evenly. To begin with the stand is at the origin and not turned, and the body
+# is as it was made, seen from there. So a ball that is made at (0, 0, 0) is led to where its middle is to be.
+#
+# What touches it goes along, is pushed out of its way, and rubs on it. Call this before each frame; without it the body
+# stays where it is. An error code.
+fn tawami_body_lead(w: *TawamiWorld, i, at: *f64, turn: *f64): i64 {
+    var m: *TawamiMover = _tawami_mover(w, i);
+    if (m == 0 || _tawami_mover_to(w, m, at, turn) == 0) { return w.error; }
+    m.led = 1;
+    return TAWAMI_ERR_NONE;
+}
+
+# Puts body i somewhere else at once: nobody is pushed by it. What it is in then comes out slowly. at and turn as in
+# tawami_body_lead. An error code.
+fn tawami_body_put(w: *TawamiWorld, i, at: *f64, turn: *f64): i64 {
+    var m: *TawamiMover = _tawami_mover(w, i);
+    if (m == 0 || _tawami_mover_to(w, m, at, turn) == 0) { return w.error; }
+    _tawami_wake_all(w);
+    m.led = 0;
+    *_tawami_mover_here(m) = *_tawami_mover_there(m);
+    *_tawami_mover_before(m) = *_tawami_mover_there(m);
+    *_tawami_mover_base(m) = *_tawami_mover_there(m);
+    w.blocked = -1;                                  # for src/among.cyr
+    _tawami_body_forget(w, i);
+    return _tawami_mover_set(w, m);
+}
+
+# Where the stand of body i is, into the three f64s at `at` and the four at `turn`. 1, or 0 when there is no such body.
+fn tawami_body_stand(w: *TawamiWorld, i, at: *f64, turn: *f64): i64 {
+    if (i < 0 || i >= tawami_bodies(w)) { return 0; }
+    var m: *TawamiMover = _tawami_mover_of(w, i);
+    for (var k = 0; k < 3; k = k + 1) { at[k] = 0.0; }
+    for (var k = 0; k < 4; k = k + 1) { turn[k] = f64_from(k == 3); }
+    if (m == 0) { return 1; }
+    var here: *TawamiStand = _tawami_mover_here(m);
+    for (var k = 0; k < 3; k = k + 1) { at[k] = here.at[k]; }
+    for (var k = 0; k < 4; k = k + 1) { turn[k] = here.turn[k]; }
+    return 1;
+}
+
+# What a body is that gives way (tawami_body_gives), in SI units.
+# - mass: in kg, more than 0. middle: where its middle of mass is, seen from its stand.
+# - ease: the inverse of its inertia about that, along the axes of the world, row by row: what turns a torque in N·m
+#   into how fast it begins to spin. All 0 for one that nothing turns.
+# - push: a force in N and a torque in N·m about its middle that have been counted already where it is led to: what it
+#   was pushed with in the last frame, for somebody who takes that for what comes. All 0 when nothing was counted.
+struct TawamiGives { mass: f64; middle: f64[3]; ease: f64[9]; push: f64[6]; }
+
+# From the next frame on body i is pushed by what touches it: besides where it is led to, it is moved by these forces as
+# its mass has it. Say this anew before each frame, as its inertia turns along with it. gives = 0: it gives way no more.
+# Gravity and all else that moves it are for whoever leads it. tawami_body_gave tells what came of it. An error code.
+fn tawami_body_gives(w: *TawamiWorld, i, gives: *TawamiGives): i64 {
+    var m: *TawamiMover = _tawami_mover(w, i);
+    if (m == 0) { return w.error; }
+    m.light = 0.0;
+    if (gives == 0) { return TAWAMI_ERR_NONE; }
+    if (!(gives.mass > 0.000000001 && gives.mass < 1000000000000.0)) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    var n: *f64 = _tawami_field(gives, offsetof(TawamiGives, middle));
+    for (var k = 0; k < 18; k = k + 1) {
+        if (_tawami_within(n[k], 1000000000000.0) == 0) { return _tawami_fail(w, TAWAMI_ERR_VALUE); }
+    }
+    for (var k = 0; k < 3; k = k + 1) { m.middle[k] = gives.middle[k]; }
+    for (var k = 0; k < 9; k = k + 1) { m.ease[k] = gives.ease[k]; }
+    for (var k = 0; k < 6; k = k + 1) { m.push[k] = gives.push[k]; }
+    m.light = 1.0 / gives.mass;
+    return TAWAMI_ERR_NONE;
+}
+
+# What body i was pushed with in the last frame by all that touched it, into the six f64s at `out`: in N·s, and around
+# its middle in N·m·s. 1, or 0 when there is no such body or it doesn't give way.
+fn tawami_body_gave(w: *TawamiWorld, i, out: *f64): i64 {
+    if (i < 0 || i >= tawami_bodies(w)) { return 0; }
+    for (var k = 0; k < 6; k = k + 1) { out[k] = 0.0; }
+    var m: *TawamiMover = _tawami_mover_of(w, i);
+    if (m == 0) { return 0; }
+    for (var k = 0; k < 6; k = k + 1) { out[k] = m.gave[k]; }
+    return m.light > 0.0;
+}
+
+# Takes body i away. Its number goes to the next one that is added. An error code.
+fn tawami_body_gone(w: *TawamiWorld, i): i64 {
+    var m: *TawamiMover = _tawami_mover(w, i);
+    if (m == 0) { return w.error; }
+    _tawami_wake_all(w);
+    var s: *TawamiBody = _tawami_body_at(w, i);
+    if (s.gone == 1) { return TAWAMI_ERR_NONE; }
+    # Nobody is ever near to a ball whose radius is that far below 0.
+    s.kind = _TAWAMI_BALL;
+    s.gone = 1;
+    s.round = -1000000000.0;
+    s.long = 0.0;
+    s.wide = 0.0;
+    s.deep = 0.0;
+    w.gone_bodies = w.gone_bodies + 1;
+    m.led = 0;
+    m.light = 0.0;
+    _tawami_body_forget(w, i);
+    w.blocked = -1;
+    return TAWAMI_ERR_NONE;
+}
+
+# All that touches body i forgets it.
+fn _tawami_body_forget(w: *TawamiWorld, i): i64 {
+    var b: *TawamiBuf = _tawami_touches(w);
+    if (w.wide > 0 && b.len >= (i + 1) * w.wide) { memset(_tawami_touches_of(w, i), 0, w.wide * sizeof(TawamiTouch)); }
+    b = _tawami_ride_touches(w);
+    if (w.ride_wide > 0 && b.len >= (i + 1) * w.ride_wide) {
+        memset(_tawami_ride_touch_of(w, i, 0), 0, w.ride_wide * sizeof(TawamiTouch));
+    }
+    b = _tawami_holds(w);
+    for (var k = 0; k < b.len; k = k + 1) {
+        var h: *TawamiHold = _tawami_hold_at(w, k);
+        if (h.body != i) { continue; }
+        h.force = 0.0;                               # without any it is dropped
+        h.force_y = 0.0;
+        h.force_z = 0.0;
+        h.knows = 0.0;
+        h.knows_y = 0.0;
+        h.knows_z = 0.0;
+    }
+    return 0;
+}
+
+# Another body has come in the place of one that was gone: its record begins anew.
+fn _tawami_mover_anew(w: *TawamiWorld, s: *TawamiBody): i64 {
+    var m: *TawamiMover = _tawami_mover_at(w, s.mover - 1);
+    s.gone = 0;
+    w.gone_bodies = w.gone_bodies - 1;
+    return _tawami_mover_first(m, s);
+}
+
+# A body that is gone, for one that comes in its place: its number, or -1.
+fn _tawami_body_free(w: *TawamiWorld): i64 {
+    for (var i = 0; i < tawami_bodies(w) && w.gone_bodies > 0; i = i + 1) {
+        var s: *TawamiBody = _tawami_body_at(w, i);
+        if (s.gone == 1) { return i; }
+    }
+    return -1;
+}
+
+# ── a small step ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# a times b, two turns as quaternions: first b and then a. Into `out`, which is neither.
+fn _tawami_turn_twice(a: *f64, b: *f64, out: *f64): i64 {
+    out[0] = a[3] * b[0] + a[0] * b[3] + (a[1] * b[2] - a[2] * b[1]);
+    out[1] = a[3] * b[1] + a[1] * b[3] + (a[2] * b[0] - a[0] * b[2]);
+    out[2] = a[3] * b[2] + a[2] * b[3] + (a[0] * b[1] - a[1] * b[0]);
+    out[3] = a[3] * b[3] - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+    return 0;
+}
+
+# The direction or place v as the stand s turns it, into `out`, which isn't v.
+fn _tawami_stand_turns(s: *TawamiStand, v: *f64, out: *f64): i64 {
+    for (var k = 0; k < 3; k = k + 1) {
+        var j = 3 * k;
+        out[k] = s.out[j] * v[0] + s.out[j + 1] * v[1] + s.out[j + 2] * v[2];
+    }
+    return 0;
+}
+
+# Puts a body where its stand is.
+fn _tawami_mover_set(w: *TawamiWorld, m: *TawamiMover): i64 {
+    var s: *TawamiBody = _tawami_body_at(w, m.body);
+    var here: *TawamiStand = _tawami_mover_here(m);
+    var made: *f64 = _tawami_field(m, offsetof(TawamiMover, made));
+    var to: *f64 = _tawami_field(s, offsetof(TawamiBody, x));
+    for (var k = 0; k < 4; k = k + 1) { _tawami_stand_turns(here, made + 3 * k, to + 3 * k); }
+    for (var k = 0; k < 3; k = k + 1) { to[k] = to[k] + here.at[k]; }
+    return TAWAMI_ERR_NONE;
+}
+
+# Where the middle of a body is, which its stand s takes along, into `out`.
+fn _tawami_mover_middle(m: *TawamiMover, s: *TawamiStand, out: *f64): i64 {
+    _tawami_stand_turns(s, _tawami_field(m, offsetof(TawamiMover, middle)), out);
+    for (var k = 0; k < 3; k = k + 1) { out[k] = out[k] + s.at[k]; }
+    return 0;
+}
+
+# 1 when a body will move in this frame.
+fn _tawami_mover_will(m: *TawamiMover): i64 {
+    if (m.light > 0.0 && m.strays == 1) { return 1; }
+    return m.led == 1 && _tawami_stands_alike(_tawami_mover_base(m), _tawami_mover_there(m)) == 0;
+}
+
+# How far what is led may go in a frame without waking anybody, in metres, and how far it may turn: less than what
+# sleeps would notice.
+#inline
+fn _tawami_unnoticed(): f64 { return 0.0000001; }
+
+# Before a frame: where bodies begin, and whether anybody has to wake for them. A body that hardly moves stays where it
+# is while all sleep, and goes when it has come further.
+fn _tawami_movers_begin(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_movers(w);
+    var wakes = 0;
+    for (var k = 0; k < b.len; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        m.goes = 0;
+        m.strays = 0;
+        *_tawami_mover_base(m) = *_tawami_mover_here(m);
+        for (var j = 0; j < 6; j = j + 1) {
+            m.pace[j] = 0.0;
+            m.gave[j] = 0.0;
+        }
+        for (var j = 0; j < 3; j = j + 1) { m.off[j] = 0.0; }
+        for (var j = 0; j < 4; j = j + 1) { m.spun[j] = f64_from(j == 3); }
+        if (m.led == 0 || w.nappers == 0) { continue; }
+        var far: f64 = 0.0;
+        var here: *TawamiStand = _tawami_mover_here(m);
+        var there: *TawamiStand = _tawami_mover_there(m);
+        for (var j = 0; j < 3; j = j + 1) { far = _tawami_more(far, f64_abs(there.at[j] - here.at[j])); }
+        for (var j = 0; j < 4; j = j + 1) { far = _tawami_more(far, f64_abs(there.turn[j] - here.turn[j])); }
+        if (far > _tawami_unnoticed()) { wakes = 1; }
+    }
+    if (wakes == 1) { _tawami_wake_all(w); }
+    for (var k = 0; k < b.len && w.nappers > 0; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        m.led = 0;
+    }
+    return 0;
+}
+
+# Takes the stand of a body on, with `left` small steps to go in this frame, the coming one included: where it is led,
+# and where it has been pushed besides.
+fn _tawami_mover_on(w: *TawamiWorld, m: *TawamiMover, left): i64 {
+    var base: *TawamiStand = _tawami_mover_base(m);
+    var there: *TawamiStand = _tawami_mover_there(m);
+    var here: *TawamiStand = _tawami_mover_here(m);
+    *_tawami_mover_before(m) = *here;
+    if (m.led == 1 && left == 1) {
+        *base = *there;
+        m.led = 0;
+    } elif (m.led == 1) {
+        _tawami_stand_part(base, there, 1.0 / f64_from(left));
+    }
+    *here = *base;
+    if (m.light == 0.0 || m.strays == 0) { return 0; }
+    var q: f64[4];
+    var spin: f64[4];
+    for (var k = 0; k < 3; k = k + 1) {
+        m.off[k] = m.off[k] + w.small * m.pace[k];
+        spin[k] = 0.5 * w.small * m.pace[3 + k];
+    }
+    spin[3] = 0.0;
+    var spun: *f64 = _tawami_field(m, offsetof(TawamiMover, spun));
+    _tawami_turn_twice(&spin, spun, &q);
+    for (var k = 0; k < 4; k = k + 1) { q[k] = q[k] + spun[k]; }
+    _tawami_turn_like(&q, spun);
+    for (var k = 0; k < 4; k = k + 1) { spun[k] = q[k]; }
+    _tawami_turn_twice(spun, _tawami_field(base, offsetof(TawamiStand, turn)), &q);
+    var middle: f64[3];
+    _tawami_mover_middle(m, base, &middle);
+    for (var k = 0; k < 4; k = k + 1) { here.turn[k] = q[k]; }
+    _tawami_stand_out(here);
+    var back: f64[3];
+    _tawami_stand_turns(here, _tawami_field(m, offsetof(TawamiMover, middle)), &back);
+    for (var k = 0; k < 3; k = k + 1) { here.at[k] = middle[k] + m.off[k] - back[k]; }
+    return 0;
+}
+
+# How a body that goes from `before` to `here` takes a place along: p becomes p + n·p + c.
+fn _tawami_mover_shift(m: *TawamiMover): i64 {
+    var here: *TawamiStand = _tawami_mover_here(m);
+    var before: *TawamiStand = _tawami_mover_before(m);
+    var t: *TawamiTurn = _tawami_mover_turn(m);
+    for (var k = 0; k < 9; k = k + 1) {
+        t.m[k] = f64_from((k & 3) == 0);
+        t.n[k] = 0.0;
+    }
+    var turns = 0;
+    for (var k = 0; k < 4; k = k + 1) { if (here.turn[k] != before.turn[k]) { turns = 1; } }
+    if (turns == 1) {                                # the turn between the two, less none at all
+        var back: f64[4];
+        for (var k = 0; k < 3; k = k + 1) { back[k] = -before.turn[k]; }
+        back[3] = before.turn[3];
+        var q: f64[4];
+        _tawami_turn_twice(_tawami_field(here, offsetof(TawamiStand, turn)), &back, &q);
+        var x: f64 = q[0];
+        var y: f64 = q[1];
+        var z: f64 = q[2];
+        var r: f64 = q[3];
+        t.n[0] = -2.0 * (y * y + z * z);
+        t.n[1] = 2.0 * (x * y - r * z);
+        t.n[2] = 2.0 * (x * z + r * y);
+        t.n[3] = 2.0 * (x * y + r * z);
+        t.n[4] = -2.0 * (x * x + z * z);
+        t.n[5] = 2.0 * (y * z - r * x);
+        t.n[6] = 2.0 * (x * z - r * y);
+        t.n[7] = 2.0 * (y * z + r * x);
+        t.n[8] = -2.0 * (x * x + y * y);
+    }
+    for (var k = 0; k < 3; k = k + 1) {
+        var o: f64 = t.n[3 * k] * before.at[0] + t.n[3 * k + 1] * before.at[1] + t.n[3 * k + 2] * before.at[2];
+        t.c[k] = here.at[k] - before.at[k] - o;
+    }
+    return 0;
+}
+
+# How far the surface of a body can have come at most in this small step, in metres.
+fn _tawami_mover_sweep(w: *TawamiWorld, m: *TawamiMover): f64 {
+    var s: *TawamiBody = _tawami_body_at(w, m.body);
+    if (s.kind == _TAWAMI_FLOOR || s.gone == 1) { return 0.0; }                 # only points meet a floor
+    var t: *TawamiTurn = _tawami_mover_turn(m);
+    var p: TawamiFour;
+    var o: TawamiFour;
+    p.x = s.x;
+    p.y = s.y;
+    p.z = s.z;
+    p.w = 0.0;
+    _tawami_gone_along(t, &p, &o);
+    var far: f64 = _tawami_between_places(&p, &o);
+    var size: f64 = 0.0;
+    for (var k = 0; k < 9; k = k + 1) { size = size + t.n[k] * t.n[k]; }
+    var long: f64 = s.long + s.round + s.wide + s.deep;
+    return far + f64_sqrt(size) * (long + far);
+}
+
+# At the beginning of a small step all bodies go to where they will be at its end, with `left` of them to go in this
+# frame, the coming one included. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_bodies_on(w: *TawamiWorld, left): i64 {
+    var b: *TawamiBuf = _tawami_movers(w);
+    w.goers = 0;
+    w.sweep = 0.0;
+    w.yields = 0;
+    for (var k = 0; k < b.len; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        m.goes = 0;
+        if (_tawami_mover_will(m) == 0) {
+            *_tawami_mover_before(m) = *_tawami_mover_here(m);
+            if (left == 1) { m.led = 0; }
+            continue;
+        }
+        _tawami_mover_on(w, m, left);
+        if (_tawami_stands_alike(_tawami_mover_before(m), _tawami_mover_here(m)) == 1) { continue; }
+        var row: *TawamiBuf = _tawami_mover_row(m);
+        # Four more, as every row of points has them for the kernels.
+        if (_tawami_buf_room(row, tawami_points(w) + 4, _TAWAMI_ROW) == 0) { return 0; }
+        if (_tawami_buf_room(_tawami_mover_ways(m), tawami_points(w) + 4, _TAWAMI_ROW) == 0) { return 0; }
+        row.len = tawami_points(w);
+        _tawami_mover_set(w, m);
+        _tawami_mover_shift(m);
+        m.goes = 1;
+        w.goers = w.goers + 1;
+        w.sweep = _tawami_more(w.sweep, _tawami_mover_sweep(w, m));
+    }
+    if (w.goers == 0) { return 1; }
+    w.swept = w.swept + w.sweep;
+    w.blocked = -1;
+    _tawami_for_points(w, &_tawami_goers_feel, 0);
+    return 1;
+}
+
+# In a world without points bodies go where they are led at once.
+fn _tawami_bodies_alone(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_movers(w);
+    for (var k = 0; k < b.len; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        if (m.led == 0) { continue; }
+        _tawami_mover_on(w, m, 1);
+        *_tawami_mover_before(m) = *_tawami_mover_here(m);
+        _tawami_mover_set(w, m);
+    }
+    return 0;
+}
+
+# Where some points are in the rows of all bodies that move, from the row at `from`: `was`, or `place` before that is
+# made. Their fourth number is that of `was`.
+fn _tawami_goers_see(w: *TawamiWorld, from: *TawamiBuf, first, many): i64 {
+    var b: *TawamiBuf = _tawami_movers(w);
+    for (var k = 0; k < b.len; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        if (m.goes == 0) { continue; }
+        var to: *TawamiFour = _tawami_row(_tawami_mover_row(m), first);
+        var p: *TawamiFour = _tawami_row(from, first);
+        var q: *TawamiFour = _tawami_row(_tawami_was(w), first);
+        for (var i = 0; i < many; i = i + 1) {
+            to.x = p.x;
+            to.y = p.y;
+            to.z = p.z;
+            to.w = q.w;
+            to = to + 1;
+            p = p + 1;
+            q = q + 1;
+        }
+        to = _tawami_row(_tawami_mover_row(m), first);
+        _tawami_turn_rows(w, _tawami_mover_turn(m), to, _tawami_row(from, first), many);
+    }
+    return 0;
+}
+
+# Before the points fall: what some of them feel of the bodies that move, from where they would be if they had gone
+# along. A job.
+fn _tawami_goers_feel(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    var many = _tawami_first_of(w, k + 1) - from;
+    _tawami_goers_see(w, _tawami_place(w), from, many);
+    var b: *TawamiBuf = _tawami_movers(w);
+    var felts: *TawamiBuf = _tawami_felts(w);
+    for (var j = 0; j < b.len; j = j + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, j);
+        if (m.goes == 0) { continue; }
+        var f = felts.ptr + (m.body * w.wide + from) * _TAWAMI_ROW;
+        _tawami_feel_row(w, m.body, _tawami_row(_tawami_mover_row(m), from), f, many);
+    }
+    return 0;
+}
+
+# After something was moved without a speed: the rows of the bodies that move follow `was`. What is felt there has been
+# found out where that was done. A job.
+fn _tawami_goers_see_some(w: *TawamiWorld, about, k): i64 {
+    var from = _tawami_first_of(w, k);
+    return _tawami_goers_see(w, _tawami_was(w), from, _tawami_first_of(w, k + 1) - from);
+}
+fn _tawami_goers_look(w: *TawamiWorld): i64 {
+    if (w.goers == 0) { return 0; }
+    return _tawami_for_points(w, &_tawami_goers_see_some, 0);
+}
+
+# Body number o in the order in which bodies stop points: while some move, those that stand still come first, and the
+# others find what these have done.
+fn _tawami_in_turn(w: *TawamiWorld, o): i64 {
+    if (w.goers == 0) { return o; }
+    var still = tawami_bodies(w) - w.goers;
+    var goes = o >= still;
+    if (goes == 1) { o = o - still; }
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        if (_tawami_going(w, i) != goes) { continue; }
+        if (o == 0) { return i; }
+        o = o - 1;
+    }
+    return 0;
+}
+
+# The same the other way round, for whoever lets the last one have its way: that has to be what stands still.
+fn _tawami_in_turn_back(w: *TawamiWorld, o): i64 {
+    if (w.goers == 0) { return o; }
+    return _tawami_in_turn(w, tawami_bodies(w) - 1 - o);
+}
+
+# ── what pushes back ────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Adds the force f on a point that was at q to what its body gets: six f64s, about the middle c.
+fn _tawami_body_gets(out: *f64, c: *f64, x: f64, y: f64, z: f64, fx: f64, fy: f64, fz: f64): i64 {
+    out[0] = out[0] - fx;
+    out[1] = out[1] - fy;
+    out[2] = out[2] - fz;
+    x = x - c[0];
+    y = y - c[1];
+    z = z - c[2];
+    out[3] = out[3] - (y * fz - z * fy);
+    out[4] = out[4] - (z * fx - x * fz);
+    out[5] = out[5] - (x * fy - y * fx);
+    return 0;
+}
+
+# How hard all points together press on body i in the last small step, in N, and around the place c in N·m: into the six
+# f64s at `out`. As a point is moved by a force from where it was, that is where its body feels it as well; so nothing
+# of a spin gets lost between the two.
+fn _tawami_body_pressed(w: *TawamiWorld, i, c: *f64, out: *f64): i64 {
+    for (var k = 0; k < 6; k = k + 1) { out[k] = 0.0; }
+    var b: *TawamiBuf = _tawami_touches(w);
+    if (w.wide == 0 || i >= b.len / w.wide) { return 0; }
+    var was: *TawamiBuf = _tawami_was(w);
+    var t: *TawamiTouch = _tawami_touches_of(w, i);
+    var q: *TawamiFour = _tawami_row(was, 0);
+    for (var n = w.wide; n > 0; n = n - 1) {
+        if (t.force != 0.0 || t.force_y != 0.0 || t.force_z != 0.0) {
+            _tawami_body_gets(out, c, q.x, q.y, q.z, t.force, t.force_y, t.force_z);
+        }
+        t = t + 1;
+        q = q + 1;
+    }
+    b = _tawami_ride_touches(w);
+    t = _tawami_ride_touch_of(w, i, 0);
+    for (var n = 0; n < w.ride_wide && b.len > i * w.ride_wide; n = n + 1) {
+        if (t.force != 0.0 || t.force_y != 0.0 || t.force_z != 0.0) {
+            var r: *TawamiRider = _tawami_rider_at(w, n);
+            q = _tawami_row(was, r.point);
+            _tawami_body_gets(out, c, q.x, q.y, q.z, t.force, t.force_y, t.force_z);
+        }
+        t = t + 1;
+    }
+    for (var k = 0; k < 2; k = k + 1) {
+        b = _tawami_holds(w);
+        if (k == 1) { b = _tawami_slept_holds(w); }
+        var r: *TawamiHold = _tawami_as_holds(b.ptr);
+        for (var left = b.len; left > 0; left = left - 1) {
+            if (r.body == i) {
+                var qa: *TawamiFour = _tawami_row(was, r.a);
+                var qb: *TawamiFour = _tawami_row(was, r.b);
+                var qc: *TawamiFour = _tawami_row(was, r.c);
+                _tawami_body_gets(out, c, r.wa * qa.x + r.wb * qb.x + r.wc * qc.x,
+                  r.wa * qa.y + r.wb * qb.y + r.wc * qc.y, r.wa * qa.z + r.wb * qb.z + r.wc * qc.z,
+                  r.force, r.force_y, r.force_z);
+            }
+            r = r + 1;
+        }
+    }
+    return 0;
+}
+
+# What touches a body that gives way goes on together with it, at the end of a small step. The body went along in it as
+# fast as it was before, and whatever it met has that speed now. But the body itself has been slowed down by that. When
+# it is heavy that makes no difference. A light one would be thrown back again and again, each time faster. So both get
+# the speed that they have in common, as two lumps of clay do that hit each other:
+#
+#     m·(v + r·w) for each point that touches, and M·v for the body, together are what the contacts gave it,
+#
+# and the same around its middle. Those are six equations for how much faster the body gets, v, and spins, w. What
+# sticks to it goes along with all of that. What slides on it is only pushed less, and so rubs less as well, as Coulomb
+# has it: its force becomes smaller and keeps its direction.
+
+# How a point touches a body: the way out there, how much of the point is held by it, from 0 to 1, and the force on it.
+# sticks: 1 when it doesn't slide.
+struct TawamiMeet { x: f64; y: f64; z: f64; much: f64; fx: f64; fy: f64; fz: f64; sticks; }
+
+#inline
+fn _tawami_meets(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, meets); }
+#inline
+fn _tawami_met(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, met); }
+#inline
+fn _tawami_as_meets(p): *TawamiMeet { return p; }
+
+# Notes that `part` of point `id` is held with the force f, where the way out is n. rub: how the body rubs.
+fn _tawami_meet_note(w: *TawamiWorld, id, part: f64, n: *TawamiFour, fx: f64, fy: f64, fz: f64, rub: f64): i64 {
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    if (!(p.w > 0.0) || !(part > 0.0)) { return 0; }
+    var b: *TawamiBuf = _tawami_meets(w);
+    var e: *TawamiMeet = _tawami_as_meets(b.ptr) + id;
+    if (e.much == 0.0) {                             # there is room for each point
+        b = _tawami_met(w);
+        store64(b.ptr + 8 * b.len, id);
+        b.len = b.len + 1;
+        e.x = 0.0;
+        e.y = 0.0;
+        e.z = 0.0;
+        e.fx = 0.0;
+        e.fy = 0.0;
+        e.fz = 0.0;
+        e.sticks = 0;
+    }
+    e.x = e.x + part * n.x;
+    e.y = e.y + part * n.y;
+    e.z = e.z + part * n.z;
+    e.fx = e.fx + part * fx;
+    e.fy = e.fy + part * fy;
+    e.fz = e.fz + part * fz;
+    e.much = e.much + part;
+    var push: f64 = fx * n.x + fy * n.y + fz * n.z;
+    var side: f64 = fx * fx + fy * fy + fz * fz - push * push;
+    if (side < 0.999 * rub * rub * push * push) { e.sticks = 1; }
+    return 0;
+}
+
+# Notes all points that touch body i. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_meets_of(w: *TawamiWorld, i): i64 {
+    var points = tawami_points(w);
+    var b: *TawamiBuf = _tawami_meets(w);
+    var met: *TawamiBuf = _tawami_met(w);
+    met.len = 0;
+    if (_tawami_buf_room(met, points, 8) == 0) { return 0; }
+    if (b.len < points && _tawami_buf_add(b, points - b.len, sizeof(TawamiMeet)) == 0) { return 0; }
+    var s: *TawamiBody = _tawami_body_at(w, i);
+    var t: *TawamiTouch = _tawami_touches_of(w, i);
+    for (var id = 0; id < w.wide; id = id + 1) {
+        if (t.force != 0.0 || t.force_y != 0.0 || t.force_z != 0.0) {
+            _tawami_meet_note(w, id, 1.0, _tawami_felt(w, i, id), t.force, t.force_y, t.force_z, s.rub);
+        }
+        t = t + 1;
+    }
+    t = _tawami_ride_touch_of(w, i, 0);
+    for (var k = 0; k < w.ride_wide; k = k + 1) {
+        if (t.force != 0.0 || t.force_y != 0.0 || t.force_z != 0.0) {
+            var r: *TawamiRider = _tawami_rider_at(w, k);
+            var ids: *i64 = _tawami_rider_ids(r);
+            var parts: *f64 = _tawami_rider_parts(r);
+            for (var a = 0; a < r.many; a = a + 1) {
+                var n: *TawamiFour = _tawami_felt(w, i, r.point);
+                _tawami_meet_note(w, ids[a], parts[a], n, t.force, t.force_y, t.force_z, s.rub);
+            }
+        }
+        t = t + 1;
+    }
+    b = _tawami_holds(w);
+    var h: *TawamiHold = _tawami_as_holds(b.ptr);
+    for (var left = b.len; left > 0; left = left - 1) {
+        if (h.body == i && (h.force != 0.0 || h.force_y != 0.0 || h.force_z != 0.0)) {
+            var n: TawamiFour;
+            n.x = h.nx;
+            n.y = h.ny;
+            n.z = h.nz;
+            var g: TawamiGrip;
+            _tawami_hold_grip(w, h, &g);
+            for (var a = 0; a < g.many; a = a + 1) {
+                _tawami_meet_note(w, g.ids[a], g.parts[a], &n, h.force, h.force_y, h.force_z, s.rub);
+            }
+        }
+        h = h + 1;
+    }
+    return 1;
+}
+
+# How much of a speed u at a point (three f64s) it has in common with its body, into `out`.
+fn _tawami_meet_share(e: *TawamiMeet, u: *f64, out: *f64): i64 {
+    var much: f64 = _tawami_less(e.much, 1.0);
+    if (e.sticks == 1) {
+        for (var k = 0; k < 3; k = k + 1) { out[k] = much * u[k]; }
+        return 0;
+    }
+    for (var k = 0; k < 3; k = k + 1) { out[k] = 0.0; }
+    var size: f64 = e.x * e.fx + e.y * e.fy + e.z * e.fz;
+    if (!(size > 0.0)) { return 0; }                 # between two sides of a body, that push against each other
+    var along: f64 = much * (e.x * u[0] + e.y * u[1] + e.z * u[2]) / size;
+    out[0] = along * e.fx;
+    out[1] = along * e.fy;
+    out[2] = along * e.fz;
+    return 0;
+}
+
+# Solves six equations by elimination, with the largest number first: m has six rows of seven numbers, of which the last
+# is the other side, and the answer is there afterwards. 1, or 0 when there is none.
+fn _tawami_six(m: *f64): i64 {
+    for (var c = 0; c < 6; c = c + 1) {
+        var best = c;
+        for (var i = c + 1; i < 6; i = i + 1) { if (f64_abs(m[7 * i + c]) > f64_abs(m[7 * best + c])) { best = i; } }
+        if (!(f64_abs(m[7 * best + c]) > 0.0)) { return 0; }
+        for (var k = 0; k < 7 && best != c; k = k + 1) {
+            var x: f64 = m[7 * c + k];
+            m[7 * c + k] = m[7 * best + k];
+            m[7 * best + k] = x;
+        }
+        for (var i = c + 1; i < 6; i = i + 1) {
+            var part: f64 = m[7 * i + c] / m[7 * c + c];
+            for (var k = c; k < 7; k = k + 1) { m[7 * i + k] = m[7 * i + k] - part * m[7 * c + k]; }
+        }
+    }
+    for (var i = 5; i >= 0; i = i - 1) {
+        for (var k = i + 1; k < 6; k = k + 1) { m[7 * i + 6] = m[7 * i + 6] - m[7 * i + k] * m[7 * k + 6]; }
+        m[7 * i + 6] = m[7 * i + 6] / m[7 * i + i];
+    }
+    return 1;
+}
+
+# Gives a body and all that touches it the speed that they have in common. j: what the contacts gave it in this small
+# step, less what was counted already, six f64s; c: where its middle is. What is left of j for the body is there
+# afterwards, and how much faster it gets by that is in the six f64s at `faster`. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_go_together(w: *TawamiWorld, m: *TawamiMover, j: *f64, c: *f64, faster: *f64): i64 {
+    if (_tawami_meets_of(w, m.body) == 0) { return 0; }
+    var met: *TawamiBuf = _tawami_met(w);
+    var b: *TawamiBuf = _tawami_meets(w);
+    # Rows: three for v, and three for w, each times what one over the mass, or the inertia, makes of it.
+    var sums: f64[36];
+    for (var k = 0; k < 36; k = k + 1) { sums[k] = 0.0; }
+    for (var n = 0; n < met.len; n = n + 1) {
+        var id = load64(met.ptr + 8 * n);
+        var e: *TawamiMeet = _tawami_as_meets(b.ptr) + id;
+        var p: *f64 = _tawami_row(_tawami_place(w), id);
+        var v: *f64 = _tawami_row(_tawami_speed(w), id);
+        var r: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { r[k] = p[k] - c[k]; }
+        for (var k = 0; k < 6; k = k + 1) {          # for a speed of 1 along or around each axis
+            var u: f64[3];
+            var one: f64[3];
+            var some: f64[3];
+            var turn: f64[3];
+            for (var l = 0; l < 3; l = l + 1) { one[l] = f64_from(l == k % 3); }
+            if (k < 3) { for (var l = 0; l < 3; l = l + 1) { u[l] = one[l]; } } else { _tawami_cross(&one, &r, &u); }
+            _tawami_meet_share(e, &u, &some);
+            _tawami_cross(&r, &some, &turn);
+            for (var l = 0; l < 3; l = l + 1) {
+                sums[6 * l + k] = sums[6 * l + k] + v[3] * some[l];
+                sums[6 * (3 + l) + k] = sums[6 * (3 + l) + k] + v[3] * turn[l];
+            }
+        }
+    }
+    var a: f64[42];
+    for (var l = 0; l < 3; l = l + 1) {
+        for (var k = 0; k < 6; k = k + 1) {
+            a[7 * l + k] = f64_from(l == k) + m.light * sums[6 * l + k];
+            a[7 * (3 + l) + k] = f64_from(3 + l == k) + m.ease[3 * l] * sums[18 + k] + m.ease[3 * l + 1] * sums[24 + k]
+            + m.ease[3 * l + 2] * sums[30 + k];
+        }
+        a[7 * l + 6] = m.light * j[l];
+        a[7 * (3 + l) + 6] = m.ease[3 * l] * j[3] + m.ease[3 * l + 1] * j[4] + m.ease[3 * l + 2] * j[5];
+    }
+    var fine = _tawami_six(&a);
+    for (var k = 0; k < 6; k = k + 1) { faster[k] = f64_from(fine) * a[7 * k + 6]; }
+    for (var n = 0; n < met.len; n = n + 1) {
+        var id = load64(met.ptr + 8 * n);
+        var e: *TawamiMeet = _tawami_as_meets(b.ptr) + id;
+        var p: *f64 = _tawami_row(_tawami_place(w), id);
+        var v: *f64 = _tawami_row(_tawami_speed(w), id);
+        var r: f64[3];
+        var u: f64[3];
+        var some: f64[3];
+        var turn: f64[3];
+        for (var k = 0; k < 3; k = k + 1) { r[k] = p[k] - c[k]; }
+        _tawami_cross(faster + 3, &r, &u);
+        for (var k = 0; k < 3; k = k + 1) { u[k] = u[k] + faster[k]; }
+        _tawami_meet_share(e, &u, &some);
+        _tawami_cross(&r, &some, &turn);
+        for (var k = 0; k < 3; k = k + 1) {
+            j[k] = j[k] - v[3] * some[k];
+            j[3 + k] = j[3 + k] - v[3] * turn[k];
+            v[k] = v[k] + some[k];
+        }
+        e.much = 0.0;                                # for the next body
+    }
+    return 1;
+}
+
+# How far point `id` has come in this small step, into `out`: what its speed comes from.
+fn _tawami_come_by(w: *TawamiWorld, id, out: *TawamiFour): i64 {
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    out.x = p.x - q.x;
+    out.y = p.y - q.y;
+    out.z = p.z - q.z;
+    return 0;
+}
+# Point `id` was taken along by body i, which moves, as nothing else helped: it had come as `old` says. What it is
+# faster by is a force, that the body feels like any other.
+fn _tawami_taken_by(w: *TawamiWorld, i, id, old: *TawamiFour): i64 {
+    if (_tawami_going(w, i) == 0) { return 0; }
+    var now: f64[3];
+    _tawami_come_by(w, id, &now);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), id);
+    var much: f64 = v.w / (w.small * w.small);
+    var t: *TawamiTouch = _tawami_touches_of(w, i) + id;
+    t.force = t.force + much * (now[0] - old.x);
+    t.force_y = t.force_y + much * (now[1] - old.y);
+    t.force_z = t.force_z + much * (now[2] - old.z);
+    return 0;
+}
+
+# At the end of a small step: bodies that give way get faster by what has pressed on them. `seconds`: how long it did.
+# all: 1 when everybody sleeps, and nobody gets faster. 1, or 0 when memory is refused.
+#must_use
+fn _tawami_bodies_give(w: *TawamiWorld, seconds: f64, all): i64 {
+    var b: *TawamiBuf = _tawami_movers(w);
+    var any = 0;
+    for (var k = 0; k < b.len; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        if (m.light == 0.0) { continue; }
+        var c: f64[3];
+        var f: f64[6];
+        var faster: f64[6];
+        _tawami_mover_middle(m, _tawami_mover_here(m), &c);
+        _tawami_body_pressed(w, m.body, &c, &f);
+        for (var j = 0; j < 6; j = j + 1) { f[j] = seconds * (f[j] - m.push[j]); }
+        if (all == 0) {
+            if (_tawami_go_together(w, m, &f, &c, &faster) == 0) { return 0; }
+            any = 1;
+        }
+        for (var j = 0; j < 6; j = j + 1) {
+            m.gave[j] = m.gave[j] + f[j] + seconds * m.push[j];
+            if (all == 1) { continue; }
+            m.pace[j] = m.pace[j] + faster[j];
+            if (m.pace[j] != 0.0) { m.strays = 1; }
+        }
+    }
+    var solids: *TawamiBuf = _tawami_solids(w);
+    for (var k = 0; k < solids.len && any == 1; k = k + 1) {     # riders go along with their cubes
+        var n: *TawamiSolid = _tawami_solid_at(w, k);
+        if (n.corners > 0) { _tawami_carry_solid(w, n, _tawami_speed(w)); }
+    }
+    return 1;
+}
+
+# The small step is over: until the next one all bodies stand still.
+fn _tawami_bodies_stop(w: *TawamiWorld): i64 {
+    w.goers = 0;
+    var b: *TawamiBuf = _tawami_movers(w);
+    for (var k = 0; k < b.len; k = k + 1) {
+        var m: *TawamiMover = _tawami_mover_at(w, k);
+        m.goes = 0;
+    }
+    return 0;
+}

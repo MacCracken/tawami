@@ -30,13 +30,13 @@ tawami_hair_lead(&w, hair, &at, &turn);                  # before each frame: wh
 
 ### The figure walks
 
-Bodies stand still in this library. So don't lead the hair away from them, but carry the whole world with the figure:
+Don't lead the hair and the head and the shoulders each by themselves, but carry the whole world with the figure, in which they stand still:
 
 ```cyrius
 tawami_carry(&w, &at, &turn);                            # before each frame: where the figure is at its end
 ```
 
-The head, its neck and the roots stay where they are in the world, and everything that isn't held feels how it speeds up, brakes and turns, as people do in a bus. That is exact, and goes for cloth, ropes and all else in it ([ADR 0038](../adr/0038-the-world-is-carried.md)). Give each figure a world of its own. `tawami_where` says where a point is in the world; to draw it, turn and move it as the figure. Gravity and wind are told as they are outside.
+The head, its neck and the roots stay where they are in the world, and everything that isn't held feels how it speeds up, brakes and turns, as people do in a bus. That is exact, and goes for cloth, ropes and all else in it ([ADR 0038](../adr/0038-the-world-is-carried.md)). Give each figure a world of its own. `tawami_where` says where a point is in the world; to draw it, turn and move it as the figure. Gravity and wind are told as they are outside. What moves against the rest of the figure, such as an arm, is led within its world ([bodies that move](bodies-that-move.md)).
 
 When the figure appears in another place, `tawami_jump` puts its world there, and nobody feels it. `tawami_hair_jump` does so for a head within its world.
 

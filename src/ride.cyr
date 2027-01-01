@@ -537,11 +537,51 @@ fn _tawami_ride_home(w: *TawamiWorld, n: *TawamiSolid): i64 {
 #inline
 fn _tawami_shifted(w: *TawamiWorld): i64 { return w.nudged > 0 || (w.each == 1 && w.eased == 1); }
 
-# Solid n stays where it was in this small step, or where that began when it was shifted.
+# Solid n stays where it was in this small step, or where that began when it was shifted. When a body that moves has
+# come over it there, it has gone along with that.
 fn _tawami_ride_back(w: *TawamiWorld, n: *TawamiSolid): i64 {
     w.dip_stops = w.dip_stops + 1;
-    if (_tawami_shifted(w) == 1) { return _tawami_ride_home(w, n); }
-    return _tawami_rein(w, n, _tawami_was(w), _tawami_place(w), 0.0);
+    if (_tawami_shifted(w) == 1) { _tawami_ride_home(w, n); }
+    else { _tawami_rein(w, n, _tawami_was(w), _tawami_place(w), 0.0); }
+    for (var i = 0; i < tawami_bodies(w) && w.goers > 0; i = i + 1) {
+        if (_tawami_going(w, i) == 0 || _tawami_ride_deep_in(w, n, i) <= _tawami_dip()) { continue; }
+        return _tawami_ride_along(w, n, i);
+    }
+    return 0;
+}
+
+# Solid n has gone along with body i, which moves, from where it was in this small step. What is held stays.
+fn _tawami_ride_along(w: *TawamiWorld, n: *TawamiSolid, i): i64 {
+    var walk = 0;
+    var g: TawamiStretch;
+    while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+        for (var id = g.first; id < g.first + g.many && g.rider < 0; id = id + 1) {
+            var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+            if (p.w == 0.0) { continue; }
+            var to: TawamiFour;
+            var old: f64[3];
+            _tawami_come_by(w, id, &old);
+            _tawami_seen(w, i, _tawami_row(_tawami_was(w), id), &to);
+            memcpy(p, &to, 24);
+            _tawami_taken_by(w, i, id, &old);
+        }
+    }
+    return _tawami_carry_solid(w, n, _tawami_place(w));
+}
+
+# How deep a rider of solid n is in body i, where it is now, at most.
+fn _tawami_ride_deep_in(w: *TawamiWorld, n: *TawamiSolid, i): f64 {
+    var deep: f64 = 0.0;
+    var walk = 0;
+    var g: TawamiStretch;
+    while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+        for (var id = g.first; id < g.first + g.many && g.rider >= 0; id = id + 1) {
+            var m: f64[3];
+            var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+            deep = _tawami_more(deep, q.w - _tawami_gap(_tawami_body_at(w, i), _tawami_row(_tawami_place(w), id), &m));
+        }
+    }
+    return deep;
 }
 
 # ── riders and bodies ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -615,10 +655,9 @@ struct TawamiRideContact { rider: *TawamiRider; touch: *TawamiTouch; felt: *Tawa
 fn _tawami_as_ride_contacts(p): *TawamiRideContact { return p; }
 
 # Each of the contacts from `from` to `end` in turn stops its rider, as _tawami_meet stops a point: how far one has
-# moved at most.
-fn _tawami_ride_turn_ones(w: *TawamiWorld, from, end): f64 {
+# moved at most. was: where they were, as their bodies see it.
+fn _tawami_ride_turn_ones(w: *TawamiWorld, from, end, was: *TawamiBuf): f64 {
     var place: *TawamiBuf = _tawami_place(w);
-    var was: *TawamiBuf = _tawami_was(w);
     var h: f64 = w.small;
     var hh: f64 = 1.0 / (h * h);
     var moved: f64 = 0.0;
@@ -706,9 +745,30 @@ fn _tawami_ride_desk(w: *TawamiWorld, desk: *i64): i64 {
 
 # The same with a kernel, where there is one. desk: as _tawami_ride_desk has made it.
 fn _tawami_ride_turn(w: *TawamiWorld, from, end, desk: *i64): f64 {
-    if (w.fours == 0) { return _tawami_ride_turn_ones(w, from, end); }
+    if (w.goers == 0) { return _tawami_ride_turn_at(w, from, end, _tawami_was(w), desk); }
+    # They are in the order of their bodies. Those at one that moves see its row.
+    var felts: *TawamiBuf = _tawami_felts(w);
+    var moved: f64 = 0.0;
+    while (from < end) {
+        var c: *TawamiRideContact = _tawami_as_ride_contacts(from);
+        var at: i64 = c.felt;
+        var i = (at - felts.ptr) / _TAWAMI_ROW / w.wide;
+        var to = from;
+        while (to < end) {
+            c = _tawami_as_ride_contacts(to);
+            at = c.felt;
+            if ((at - felts.ptr) / _TAWAMI_ROW / w.wide != i) { break; }
+            to = to + sizeof(TawamiRideContact);
+        }
+        moved = _tawami_more(moved, _tawami_ride_turn_at(w, from, to, _tawami_was_by(w, i), desk));
+        from = to;
+    }
+    return moved;
+}
+# The same for those that see the row `was`.
+fn _tawami_ride_turn_at(w: *TawamiWorld, from, end, was: *TawamiBuf, desk: *i64): f64 {
+    if (w.fours == 0) { return _tawami_ride_turn_ones(w, from, end, was); }
     var place: *TawamiBuf = _tawami_place(w);
-    var was: *TawamiBuf = _tawami_was(w);
     _tawami_put_four(desk, 4, 0.0);
     desk[20] = end;
     _tawami_ride_turn_fours(from, place.ptr, was.ptr, desk);
@@ -743,6 +803,8 @@ fn _tawami_ride_stop(w: *TawamiWorld, n: *TawamiSolid, again, list: *TawamiBuf):
         }
     }
     # Those that may touch: rider, and body.
+    if (again > 0) { _tawami_goers_see_solid(w, n); }
+    most = most + w.sweep;
     var far: f64 = 3.0 * most + 0.000001;
     var sunk = 0;
     for (var i = 0; i < bodies; i = i + 1) {
@@ -812,7 +874,7 @@ fn _tawami_ride_push(w: *TawamiWorld, n: *TawamiSolid): i64 {
             while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
                 if (g.rider < 0) { continue; }
                 var p: *TawamiFour = _tawami_row(place, g.first);
-                var q: *TawamiFour = _tawami_row(_tawami_was(w), g.first);
+                var q: *TawamiFour = _tawami_row(_tawami_was_by(w, i), g.first);
                 var f: *TawamiFour = _tawami_felt(w, i, g.first);
                 for (var c = 0; c < g.many; c = c + 1) {
                     var into: f64 = (p.x - q.x) * f.x + (p.y - q.y) * f.y + (p.z - q.z) * f.z;
@@ -852,16 +914,30 @@ fn _tawami_ride_out(w: *TawamiWorld, n: *TawamiSolid, list: *TawamiBuf): i64 {
         var y: f64 = q.y;
         var z: f64 = q.z;
         _tawami_carry(was, r);
-        var gone: f64 = (q.x - x) * f.x + (q.y - y) * f.y + (q.z - z) * f.z;
+        var felts: *TawamiBuf = _tawami_felts(w);
+        var at: i64 = f;
+        var back: TawamiFour;
+        _tawami_way_back(w, (at - felts.ptr) / _TAWAMI_ROW / w.wide, f, &back);
+        var gone: f64 = (q.x - x) * back.x + (q.y - y) * back.y + (q.z - z) * back.z;
         if (out > gone) {
-            _tawami_shove(w, was, id, f, out - gone);
+            _tawami_shove(w, was, id, &back, out - gone);
             _tawami_shove(w, place, id, f, out - gone);
         }
         q.x = x;                                     # for the next body that it is in
         q.y = y;
         q.z = z;
     }
-    return _tawami_carry_solid(w, n, was);
+    _tawami_carry_solid(w, n, was);
+    return _tawami_goers_see_solid(w, n);
+}
+
+# After a solid was moved without a speed: the rows of the bodies that move follow.
+fn _tawami_goers_see_solid(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    if (w.goers == 0) { return 0; }
+    var walk = 0;
+    var g: TawamiStretch;
+    while (_tawami_next_stretch(w, n, &walk, &g) == 1) { _tawami_goers_see(w, _tawami_was(w), g.first, g.many); }
+    return 0;
 }
 
 # How deep a rider of solid n is in a body at the end of a small step, further than it was at the beginning, at most:
@@ -874,6 +950,7 @@ fn _tawami_ride_deep(w: *TawamiWorld, n: *TawamiSolid, part: f64): f64 {
     var before: *TawamiBuf = _tawami_was(w);
     if (w.each == 1 && w.eased == 1) { before = _tawami_starts(w); }
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        if (w.yields == 1 && _tawami_going(w, i) == 1) { continue; }
         var s: *TawamiBody = _tawami_body_at(w, i);
         var walk = 0;
         var g: TawamiStretch;
@@ -886,7 +963,9 @@ fn _tawami_ride_deep(w: *TawamiWorld, n: *TawamiSolid, part: f64): f64 {
                 var m: f64[3];
                 var gap: f64 = _tawami_gap(s, p, &m) - q.w;
                 if (gap < -deep || (part <= 1.0 && gap < 0.0)) {
-                    var then: f64 = _tawami_less(_tawami_gap(s, o, &m) - q.w, 0.0);
+                    var before_it: f64[4];
+                    _tawami_seen(w, i, o, &before_it);
+                    var then: f64 = _tawami_less(_tawami_gap(s, &before_it, &m) - q.w, 0.0);
                     deep = _tawami_more(deep, then - gap);
                     if (part <= 1.0 && then - gap > _tawami_dip()) { _tawami_rein_note(w, g.first + g.many - c, part); }
                 }
@@ -966,16 +1045,21 @@ fn _tawami_ride_touch_all(w: *TawamiWorld, last): i64 {
     return 1;
 }
 
-# What the riders of solid n feel of the bodies where the points in `row` are, into the row `into` of all bodies.
+# What the riders of solid n feel of the bodies where the points in `row` are, into the row `into` of all bodies. Where
+# they were at the beginning is for each body as it sees that.
 fn _tawami_ride_feel(w: *TawamiWorld, n: *TawamiSolid, row: *TawamiBuf, into: *TawamiBuf): i64 {
+    var from: *TawamiBuf = row;
+    var first = row == _tawami_was(w);
+    if (first == 1) { _tawami_goers_see_solid(w, n); }
     for (var j = 0; j < tawami_bodies(w); j = j + 1) {
         var s: *TawamiBody = _tawami_body_at(w, j);
+        if (first == 1) { from = _tawami_was_by(w, j); }
         var walk = 0;
         var g: TawamiStretch;
         while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
             if (g.rider < 0) { continue; }
             var f: *TawamiFour = _tawami_fours(into.ptr + (j * w.wide + g.first) * _TAWAMI_ROW);
-            var p: *TawamiFour = _tawami_row(row, g.first);
+            var p: *TawamiFour = _tawami_row(from, g.first);
             for (var i = g.many; i > 0; i = i - 1) {
                 f.w = _tawami_gap(s, p, f);
                 f = f + 1;

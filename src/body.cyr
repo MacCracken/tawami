@@ -1,4 +1,5 @@
-# body.cyr — the simple bodies that points can touch: floor, ball, capsule, disc and box. They stand still.
+# body.cyr — the simple bodies that points can touch: floor, ball, capsule, disc and box. They stand still, unless they
+# are moved (src/move.cyr).
 #
 # Each of them knows how far a place is from its surface, below 0 inside, and in which direction the nearest way out
 # lies. All of them are convex: seen from any place outside, the whole body lies behind the plane that touches it at
@@ -19,12 +20,14 @@ enum TawamiBodyKind {
 # - round: the radius. long: how long the line in a capsule is, or half the thickness of a disc. A box has half its
 #   sides in long (along a), wide (along b) and deep (along c).
 # - rub: how hard it holds back what slides on it, as a part of how hard that presses.
+# - mover: the number of its record when it can move, and 1 more, or 0. gone: 1 when it has been taken away.
 struct TawamiBody {
     kind;
     x: f64; y: f64; z: f64;
     ax: f64; ay: f64; az: f64; bx: f64; by: f64; bz: f64; cx: f64; cy: f64; cz: f64;
     round: f64; long: f64; wide: f64; deep: f64;
     rub: f64;
+    mover; gone;
 }
 
 # The address `p` as a pointer to bodies.
@@ -75,9 +78,15 @@ fn _tawami_body(w: *TawamiWorld, kind, place: *TawamiFour, a: *f64, b, round: f6
     var along: f64 = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
     for (var k = 0; k < 3; k = k + 1) { v[k] = v[k] - along * u[k]; }
     if (fine == 0 || _tawami_unit(&v) == 0.0) { _tawami_fail(w, TAWAMI_ERR_BODY); return -1; }
-    var id = tawami_bodies(w);
-    var s: *TawamiBody = _tawami_as_bodies(_tawami_buf_add(_tawami_bodies(w), 1, sizeof(TawamiBody)));
-    if (s == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var id = _tawami_body_free(w);
+    if (id < 0) {
+        id = tawami_bodies(w);
+        if (_tawami_buf_add(_tawami_bodies(w), 1, sizeof(TawamiBody)) == 0) {
+            _tawami_fail(w, TAWAMI_ERR_MEMORY);
+            return -1;
+        }
+    }
+    var s: *TawamiBody = _tawami_body_at(w, id);
     _tawami_wake_all(w);
     s.kind = kind;
     s.x = place.x;
@@ -97,6 +106,7 @@ fn _tawami_body(w: *TawamiWorld, kind, place: *TawamiFour, a: *f64, b, round: f6
     s.wide = 0.0;
     s.deep = 0.0;
     s.rub = rub;
+    if (s.gone == 1) { _tawami_mover_anew(w, s); }
     return id;
 }
 

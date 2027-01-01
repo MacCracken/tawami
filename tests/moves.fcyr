@@ -1,0 +1,252 @@
+# moves.fcyr — fuzz harness for bodies that move and give way (src/move.cyr): random worlds in which bodies are led
+# about, a free ball falls through everything, and now and then a body is taken away. Nobody gets lost, nothing gets
+# into a floor and hardly anything into what moves, a free ball and what it meets win no energy, and by several threads
+# and without kernels it ends the same.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/pushed.cyr"
+
+var failures = 0;
+var deepest_still: f64 = 0.0;
+var deepest_both: f64 = 0.0;
+var deepest_moving: f64 = 0.0;
+var touched = 0;
+var gained: f64 = 0.0;
+
+# Which worlds: from number FIRST on, so many.
+const FIRST = 1;
+const WORLDS = 30;
+
+# A random number from 0 to 1.
+fn some(): f64 { return f64_abs(part()); }
+
+# The random numbers of one world.
+fn random_from(turn): i64 {
+    seed = 88172645463325252 + 1000003 * turn;
+    for (var i = 0; i < 10; i = i + 1) { next(); }
+    return 0;
+}
+
+# Tells what was wrong in a world.
+fn wrong(what: cstring, turn): i64 {
+    print("WRONG in world ", 15);
+    print_num(turn);
+    print(": ", 2);
+    println(what);
+    failures = failures + 1;
+    return 0;
+}
+
+# A body of any kind, as it is made around the origin.
+fn any_body(w: *TawamiWorld, kind): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = 0.0;
+        b[k] = 0.0;
+        c[k] = 0.0;
+    }
+    var rub: f64 = some() * 0.8;
+    if (kind == 0) { return tawami_ball(w, &a, 0.04 + 0.1 * some(), rub); }
+    if (kind == 1) {
+        a[0] = -0.1 * some();
+        b[0] = 0.1;
+        return tawami_capsule(w, &a, &b, 0.02 + 0.05 * some(), rub);
+    }
+    b[1] = 0.03 + 0.1 * some();
+    if (kind == 2) { return tawami_disc(w, &a, &b, 0.05 + 0.1 * some(), rub); }
+    b[1] = 0.0;
+    b[0] = 0.05 + 0.1 * some();
+    c[1] = 0.03 + 0.05 * some();
+    return tawami_box(w, &a, &b, &c, 0.05 + 0.1 * some(), rub);
+}
+
+# Cloths, ropes, a lump of jelly and some grains, as the seed has it.
+fn any_things(w: *TawamiWorld): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var cloths = 1 + below(2);
+    for (var i = 0; i < cloths; i = i + 1) {
+        for (var k = 0; k < 3; k = k + 1) {
+            a[k] = -0.15 + 0.05 * some();
+            b[k] = 0.0;
+            c[k] = 0.0;
+        }
+        a[1] = 0.2 + 0.1 * f64_from(i);
+        b[0] = 0.3;
+        c[2] = 0.3;
+        var f: TawamiFabric;
+        tawami_fabric(1 + below(tawami_fabrics() - 1), &f);
+        var n = 4 + below(5);
+        var id = tawami_cloth(w, &a, &b, &c, n, n, &f);
+        if (below(2) == 1) { tawami_hold(w, id); }
+    }
+    if (below(2) == 1) {
+        a[1] = 0.45;
+        b[1] = 0.5;
+        tawami_rope(w, &a, &b, 10, 0.03, 200.0);
+    }
+    tawami_thick(w, 0, tawami_points(w), 0.001);
+    if (below(4) == 0) {
+        var h: *Shape = new_shape();
+        var s: *TawamiShape = begin(h);
+        add_box(s, 0.0, 0.5, 0.0, 0.1, 0.6, 0.08, 0);
+        var m: *TawamiStuff = stuff_of(400.0);
+        m.young = 8000.0;
+        m.poisson = 0.4;
+        tawami_solid(w, s, 0.04, m);
+        fl_free(h);
+    }
+    return 0;
+}
+
+# A world from a seed moves for some frames. fours, threads: how. The sum of where everything is in the end.
+fn goes(turn, fours, threads, looks): f64 {
+    random_from(turn);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var steps = 15 + below(20);
+    tawami_rate(&w, 60, steps);
+    w.fours = w.fours & fours;
+    tawami_threads(&w, threads);
+    tawami_drag(&w, 0.5 * some());
+    any_things(&w);
+    var each = below(2);
+    if (each == 1) { tawami_each_other(&w, 0.3); }
+    if (below(3) == 0) { tawami_sleep(&w, 0.001); }
+    var o: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        o[k] = 0.0;
+        up[k] = 0.0;
+    }
+    up[1] = 1.0;
+    o[1] = -0.2;
+    var floor = -1;
+    if (below(2) == 1) { floor = tawami_floor(&w, &o, &up, 0.5 * some()); }
+    # Bodies that wander about, and one that is free.
+    var many = 1 + below(3);
+    var first = tawami_bodies(&w);
+    var paths: f64[30];
+    for (var i = 0; i < many; i = i + 1) {
+        var id = any_body(&w, below(4));
+        for (var k = 0; k < 10; k = k + 1) { paths[10 * i + k] = 2.0 * some() - 1.0; }
+        paths[10 * i + 1] = -0.1 - 0.1 * some() - 0.4 * f64_from(i);
+    }
+    var ball: Ball;
+    var free = below(2);
+    if (free == 1) {
+        ball_init(&w, &ball, 0.1 * some(), 0.8, 0.1 * some(), 0.05 + 0.05 * some(), 0.02 + some(), 0.4);
+    }
+    var s: f64[7];
+    for (var i = 0; i < 50; i = i + 1) {
+        for (var j = 0; j < many; j = j + 1) {
+            var p: *f64 = &paths + 80 * j;
+            var t: f64 = f64_from(i) / 60.0;
+            for (var k = 0; k < 3; k = k + 1) { s[k] = 0.3 * p[k] * f64_cos(8.0 * p[3 + k] * t) + p[6 + k] * t; }
+            s[1] = s[1] - 0.4 * f64_from(j);
+            var a: f64 = 6.0 * p[9] * t;
+            s[3] = 0.6 * f64_sin(a);
+            s[4] = 0.8 * f64_sin(a);
+            s[5] = 0.0;
+            s[6] = f64_cos(a);
+            if (i == 0) { tawami_body_put(&w, first + j, &s, &s + 24); }
+            else { tawami_body_lead(&w, first + j, &s, &s + 24); }
+        }
+        if (free == 1) { ball_frame(&w, &ball, 1.0 / 60.0); } else { tawami_frame(&w); }
+        if (i == 30 && below(4) == 0) { tawami_body_gone(&w, first); many = 0; }
+        # Where several bodies run into each other there is no room for what is between them, so how deep something is
+        # in one that moves is only asked where it is the only one.
+        if (looks == 1 && i > 2) {
+            for (var j = 0; j < tawami_points(&w); j = j + 1) {
+                var q: *TawamiFour = _tawami_row(_tawami_was(&w), j);
+                var at: *TawamiFour = _tawami_row(_tawami_place(&w), j);
+                if (q.w < 0.0 || at.w == 0.0) { continue; }
+                for (var b = 0; b < tawami_bodies(&w); b = b + 1) {
+                    var n: f64[3];
+                    var deep: f64 = q.w - _tawami_gap(_tawami_body_at(&w, b), at, &n);
+                    if (b == floor && each == 0) { deepest_still = _tawami_more(deepest_still, deep); }
+                    elif (b == floor) { deepest_both = _tawami_more(deepest_both, deep); }
+                    elif (many == 1 && free == 0 && floor < 0) { deepest_moving = _tawami_more(deepest_moving, deep); }
+                }
+            }
+            for (var b = 0; b < tawami_bodies(&w); b = b + 1) {
+                var f: f64[3];
+                tawami_pressure(&w, b, &f);
+                if (f[1] != 0.0) { touched = touched + 1; }
+            }
+        }
+    }
+    if (tawami_error(&w) != 0) { wrong("an error", turn); }
+    var sum: f64 = 0.0;
+    for (var j = 0; j < tawami_points(&w); j = j + 1) {
+        var p: f64[3];
+        tawami_where(&w, j, &p);
+        sum = sum + p[0] * f64_from(j + 1) + p[1] * f64_from(2 * j + 1) + p[2] * f64_from(3 * j + 1);
+    }
+    tawami_drop(&w);
+    return sum;
+}
+
+# A free body of any mass among things that fly freely: the energy of all may not grow.
+fn meets(turn): i64 {
+    random_from(turn);
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_gravity(&w, 0.0, 0.0, 0.0);
+    tawami_drag(&w, 0.0);
+    tawami_rate(&w, 60, 20 + below(20));
+    any_things(&w);
+    for (var i = 0; i < tawami_points(&w); i = i + 1) { tawami_let_go(&w, i); }
+    if (below(2) == 1) { tawami_each_other(&w, 0.3); }
+    var ball: Ball;
+    var mass: f64 = 0.001;
+    for (var i = below(12); i > 0; i = i - 1) { mass = 2.0 * mass; }
+    ball_init(&w, &ball, 0.05 * some(), -0.1, 0.05 * some(), 0.03 + 0.07 * some(), mass, some());
+    ball.counts = 0;
+    ball.v[1] = 1.0 + 6.0 * some();
+    ball.spin[0] = 20.0 * some();
+    var before: f64[7];
+    var after: f64[7];
+    ball_sum(&w, &ball, &before);
+    for (var i = 0; i < 40; i = i + 1) {
+        ball_frame(&w, &ball, 1.0 / 60.0);
+        ball_sum(&w, &ball, &after);
+        var more: f64 = after[6] / before[6] - 1.0;
+        gained = _tawami_more(gained, more);
+        if (more > 0.001) { wrong("energy from nowhere", turn); break; }
+    }
+    if (tawami_error(&w) != 0) { wrong("an error", turn); }
+    return tawami_drop(&w);
+}
+
+# Goes through all of them.
+fn main(): i64 {
+    alloc_init();
+    for (var i = FIRST; i < FIRST + WORLDS; i = i + 1) {
+        var a: f64 = goes(i, 1, 1, 1);
+        if (goes(i, 1, 4, 0) != a) { wrong("four threads do something else", i); }
+        if (i % 2 == 0 && goes(i, 0, 1, 0) != a) { wrong("without kernels it is something else", i); }
+        meets(i + 100000);
+    }
+    if (deepest_still > 0.00001) { wrong("something is in the floor", 0); }
+    # That nothing passes through itself has the last word, so what is pressed onto a floor may get into it a little.
+    if (deepest_both > 0.002) { wrong("something that touches itself is in the floor", 0); }
+    if (deepest_moving > 0.01) { wrong("something is deep in a body that moves, though it is the only one", 0); }
+    told("how deep a point got into a floor", deepest_still);
+    told("one of something that touches itself", deepest_both);
+    told("and into the only body that moves", deepest_moving);
+    told("energy won at most, as a part", gained);
+    print("fuzz: 30 random worlds in which bodies move, and as many free balls; times that one was touched: ", 97);
+    print_num(touched);
+    println("");
+    return failures > 0;
+}
+
+var r = main();
+sys_exit_group(r);

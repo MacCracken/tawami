@@ -78,6 +78,7 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
     if (w.drag > drag) { drag = w.drag; }
     var frames = f64_to(seconds * f64_from(w.frames) + 0.5);
     _tawami_wake_all(w);
+    _tawami_movers_begin(w);
     _tawami_crew_up(w);
     for (var i = 0; i < frames && w.error == TAWAMI_ERR_NONE; i = i + 1) {
         _tawami_steps(w, w.steps, drag, drag * 0.5);

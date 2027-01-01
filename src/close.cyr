@@ -1284,10 +1284,7 @@ fn _tawami_ease(w: *TawamiWorld, r: *TawamiClose, out: f64): i64 {
         if (gives[k] == 0.0) { continue; }
         _tawami_add(place + 4 * ids[k], &n, out * gives[k] / light);
         _tawami_add(was + 4 * ids[k], &n, out * gives[k] / light);
-        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
-            var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
-            f.w = _tawami_gap(_tawami_body_at(w, i), was + 4 * ids[k], f);
-        }
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) { _tawami_feel_again(w, i, ids[k]); }
     }
     return 0;
 }
@@ -1330,10 +1327,7 @@ fn _tawami_ease_ride(w: *TawamiWorld, r: *TawamiClose, out: f64): i64 {
     _tawami_carry_mounts(w, place, r.a, r.b, r.c, r.d);
     _tawami_carry_mounts(w, was, r.a, r.b, r.c, r.d);
     for (var k = 0; k < 4; k = k + 1) {
-        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
-            var f: *TawamiFour = _tawami_felt(w, i, ids[k]);
-            f.w = _tawami_gap(_tawami_body_at(w, i), _tawami_row(was, ids[k]), f);
-        }
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) { _tawami_feel_again(w, i, ids[k]); }
     }
     return 0;
 }
@@ -1546,7 +1540,7 @@ fn _tawami_part_some(w: *TawamiWorld, about, k): i64 {
                 else { at = _tawami_part_point_first(from, place.ptr, desk); }
             }
             if (desk[86] != 0 && r.busy < 3) {
-                if (tawami_bodies(w) < 2) {
+                if (tawami_bodies(w) < 2 && w.goers == 0) {
                     if (ease == 0) { ease = _tawami_ease_desk(w, &other); }
                     _tawami_part_ease_four(w, at - 32, desk, ease);
                 } else {
@@ -1650,9 +1644,10 @@ fn _tawami_how_far(row: *TawamiBuf, id, n: *TawamiFour): f64 { return _tawami_do
 # in this small step.
 fn _tawami_out_of(w: *TawamiWorld, id): i64 {
     var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
-    var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
     if (p.w == 0.0) { return 0; }
-    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+    for (var o = 0; o < tawami_bodies(w); o = o + 1) {
+        var i = _tawami_in_turn_back(w, o);
+        var q: *TawamiFour = _tawami_row(_tawami_was_by(w, i), id);
         var f: *TawamiFour = _tawami_felt(w, i, id);
         var into: f64 = (p.x - q.x) * f.x + (p.y - q.y) * f.y + (p.z - q.z) * f.z;
         var short: f64 = -_tawami_more(f.w - q.w, 0.0) - into;

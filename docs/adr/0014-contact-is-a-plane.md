@@ -31,7 +31,7 @@ the nearest side. That fails for whatever is fast or thin. A point that goes 2 c
 - **Negative** — A fast point that would just miss an edge may be stopped by the plane for one small step. The mistake is about as large as its way in that step.
 - **Negative** — Only points are stopped by it. For what lies between them there is [ADR 0015](0015-threads-and-faces-are-held.md), since phase 1.5.
 - **Negative** — Every point is compared with every body. For many bodies a search will be needed (M3).
-- **Neutral** — Bodies stand still. Bodies that move and are pushed back belong to M7.
+- **Neutral** — Bodies stand still. Bodies that move and are pushed back belong to M7. (Since 0.7.0 they are there: [ADR 0041](0041-a-body-sees-who-goes-along.md). All of this holds for them as well.)
 
 ## Alternatives considered
 

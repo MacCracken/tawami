@@ -106,10 +106,12 @@ fn _tawami_clumps_out(w: *TawamiWorld): i64 {
             var c: *TawamiClump = _tawami_clump_at(b, with);
             if (c.held == 1) { continue; }
             var o: *f64 = _tawami_row(_tawami_starts(w), i);
-            for (var k = 0; k < tawami_bodies(w); k = k + 1) {
+            for (var t = 0; t < tawami_bodies(w); t = t + 1) {
+                var k = _tawami_in_turn_back(w, t);
                 var f: *f64 = _tawami_felt(w, k, i);
+                var s: *f64 = _tawami_row(_tawami_was_by(w, k), i);
                 var short: f64 = -_tawami_more(f[3] - q[3], 0.0);
-                for (var a = 0; a < 3; a = a + 1) { short = short - (o[a] + c.far[a] - q[a]) * f[a]; }
+                for (var a = 0; a < 3; a = a + 1) { short = short - (o[a] + c.far[a] - s[a]) * f[a]; }
                 if (!(short > 0.0)) { continue; }
                 for (var a = 0; a < 3; a = a + 1) { c.far[a] = c.far[a] + short * f[a]; }
                 did = did | (short > 0.000000001);

@@ -1,0 +1,101 @@
+# pushed.cyr — a free ball that is moved step by step, as impetus would move it, and is pushed by what it touches: for
+# the suites of bodies that give way.
+
+# One ball: where its middle is, how it is turned, how fast it goes and spins, its mass and its radius, and what it was
+# pushed with in the last frame. counts: 1 when whoever moves it takes that for what comes.
+struct Ball { x: f64[3]; turn: f64[4]; v: f64[3]; spin: f64[3]; mass: f64; radius: f64; push: f64[6]; counts; body; }
+
+# A number out of a field of it.
+#inline
+fn ball_row(b: *Ball, off): *f64 { var p = b; return p + off; }
+
+# Puts a ball into the world, at rest.
+fn ball_init(w: *TawamiWorld, b: *Ball, x: f64, y: f64, z: f64, radius: f64, mass: f64, rub: f64): i64 {
+    memset(b, 0, sizeof(Ball));
+    b.x[0] = x;
+    b.x[1] = y;
+    b.x[2] = z;
+    b.turn[3] = 1.0;
+    b.mass = mass;
+    b.radius = radius;
+    b.counts = 1;
+    var none: f64[3];
+    for (var k = 0; k < 3; k = k + 1) { none[k] = 0.0; }
+    b.body = tawami_ball(w, &none, radius, rub);
+    tawami_body_put(w, b.body, ball_row(b, offsetof(Ball, x)), ball_row(b, offsetof(Ball, turn)));
+    return b.body;
+}
+
+# One over how hard it is to turn.
+fn ball_ease(b: *Ball): f64 { return 1.0 / (0.4 * b.mass * b.radius * b.radius); }
+
+# A frame of `dt` seconds for the ball and the world: first the ball goes on by itself, with gravity and what was
+# counted, and then the world says what came of it. An error code.
+fn ball_frame(w: *TawamiWorld, b: *Ball, dt: f64): i64 {
+    var g: TawamiGives;
+    memset(&g, 0, sizeof(TawamiGives));
+    g.mass = b.mass;
+    var down: f64[3];
+    down[0] = w.gx;
+    down[1] = w.gy;
+    down[2] = w.gz;
+    for (var k = 0; k < 3; k = k + 1) {
+        g.ease[4 * k] = ball_ease(b);
+        if (b.counts == 1) {
+            g.push[k] = b.push[k];
+            g.push[3 + k] = b.push[3 + k];
+        }
+        b.v[k] = b.v[k] + dt * (down[k] + g.push[k] / b.mass);
+        b.spin[k] = b.spin[k] + dt * ball_ease(b) * g.push[3 + k];
+    }
+    var at: f64[3];
+    var q: f64[4];
+    var s: f64[4];
+    for (var k = 0; k < 3; k = k + 1) {
+        at[k] = b.x[k] + dt * b.v[k];
+        s[k] = 0.5 * dt * b.spin[k];
+    }
+    s[3] = 1.0;
+    _tawami_turn_twice(&s, ball_row(b, offsetof(Ball, turn)), &q);
+    tawami_body_lead(w, b.body, &at, &q);
+    tawami_body_gives(w, b.body, &g);
+    tawami_frame(w);
+    var gave: f64[6];
+    tawami_body_gave(w, b.body, &gave);
+    for (var k = 0; k < 3; k = k + 1) {
+        b.v[k] = b.v[k] + (gave[k] - dt * g.push[k]) / b.mass;
+        b.spin[k] = b.spin[k] + (gave[3 + k] - dt * g.push[3 + k]) * ball_ease(b);
+        b.push[k] = gave[k] / dt;
+        b.push[3 + k] = gave[3 + k] / dt;
+    }
+    tawami_body_stand(w, b.body, ball_row(b, offsetof(Ball, x)), ball_row(b, offsetof(Ball, turn)));
+    return tawami_error(w);
+}
+
+# What the world and the ball have together, into the seven f64s at `out`: three of momentum, three of spin about the
+# origin, and the energy of motion.
+fn ball_sum(w: *TawamiWorld, b: *Ball, out: *f64): i64 {
+    for (var k = 0; k < 7; k = k + 1) { out[k] = 0.0; }
+    for (var i = 0; i <= tawami_points(w); i = i + 1) {
+        var p: *f64 = ball_row(b, offsetof(Ball, x));
+        var v: *f64 = ball_row(b, offsetof(Ball, v));
+        var m: f64 = b.mass;
+        if (i < tawami_points(w)) {
+            p = _tawami_row(_tawami_place(w), i);
+            v = _tawami_row(_tawami_speed(w), i);
+            m = v[3];
+        }
+        for (var k = 0; k < 3; k = k + 1) {
+            var j = (k + 1) % 3;
+            var l = (k + 2) % 3;
+            out[k] = out[k] + m * v[k];
+            out[3 + k] = out[3 + k] + m * (p[j] * v[l] - p[l] * v[j]);
+            out[6] = out[6] + 0.5 * m * v[k] * v[k];
+        }
+    }
+    for (var k = 0; k < 3; k = k + 1) {
+        out[3 + k] = out[3 + k] + b.spin[k] / ball_ease(b);
+        out[6] = out[6] + 0.5 * b.spin[k] * b.spin[k] / ball_ease(b);
+    }
+    return 0;
+}

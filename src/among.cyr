@@ -501,7 +501,7 @@ fn _tawami_grid_laid(w: *TawamiWorld, g: *TawamiThrong, cell: f64): i64 {
         }
         store8(blocks.ptr + i, inside);
     }
-    w.blocked = tawami_bodies(w);
+    w.blocked = tawami_bodies(w);                    # -1 once one of them has moved (src/move.cyr)
     if (_tawami_buf_room(_tawami_corners_of(w), all, _TAWAMI_ROW) == 0) { return 0; }
     return _tawami_buf_room(_tawami_shades(w), all, 16) != 0;
 }

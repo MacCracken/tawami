@@ -156,16 +156,25 @@ fn _tawami_meet(rub: f64, least: f64, n: *TawamiFour, t: *TawamiTouch, p: *Tawam
     return push > 0.0;
 }
 
-# The part of its way from q to p that a point can go before it is in a body: 1.0 when it can go all of it.
+# The part of its way from q to p that a point can go before it is in a body: 1.0 when it can go all of it. What is
+# squeezed between a body that moves and one that stands still gets into the one that moves.
 fn _tawami_clear(w: *TawamiWorld, p: *TawamiFour, q: *TawamiFour): f64 {
     var part: f64 = 1.0;
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+        if (_tawami_going(w, i) == 1) { continue; }  # it would have to be out of its way, and not where it was
         var n: f64[3];
         var gap: f64 = _tawami_more(_tawami_gap(_tawami_body_at(w, i), q, &n) - q.w, 0.0);
         var into: f64 = (p.x - q.x) * n[0] + (p.y - q.y) * n[1] + (p.z - q.z) * n[2];
         if (gap + into < -0.000000000001 && gap < -into * part) { part = gap / -into; }
     }
     return part;
+}
+
+# A point that goes from q to p stops before it gets into a body that stands still.
+fn _tawami_keep_clear(w: *TawamiWorld, p: *f64, q: *f64): i64 {
+    var part: f64 = _tawami_clear(w, p, q);
+    for (var k = 0; k < 3 && part < 1.0; k = k + 1) { p[k] = q[k] + part * (p[k] - q[k]); }
+    return 0;
 }
 
 # Point j touches a body, and there are others within its reach, `least` in all or more. What one body does changes
@@ -176,13 +185,16 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64, least): i64 {
     var q: *f64 = _tawami_row(_tawami_was(w), j);
     var v: *TawamiFour = _tawami_row(_tawami_speed(w), j);
     if (!(v.w > 0.0)) { return 0; }                  # a rider, which src/ride.cyr looks after
-    var reach: f64 = f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
     var gaps: f64[8];
     var ways: f64[24];
+    var seen: f64[32];                               # where it was, as each of them has to see it
     var ids: i64[8];
     var many = 0;
     for (var i = 0; i < tawami_bodies(w) && many < 8; i = i + 1) {
-        gaps[many] = _tawami_gap(_tawami_body_at(w, i), q, &ways + 24 * many) - q[3];
+        var o: *f64 = &seen + 32 * many;
+        _tawami_seen(w, i, q, o);
+        var reach: f64 = f64_abs(p[0] - o[0]) + f64_abs(p[1] - o[1]) + f64_abs(p[2] - o[2]);
+        gaps[many] = _tawami_gap(_tawami_body_at(w, i), o, &ways + 24 * many) - q[3];
         if (gaps[many] <= 2.0 * reach) {
             ids[many] = i;
             many = many + 1;
@@ -196,15 +208,25 @@ fn _tawami_between(w: *TawamiWorld, j, hh: f64, least): i64 {
         for (var k = 0; k < many; k = k + 1) {
             var s: *TawamiBody = _tawami_body_at(w, ids[k]);
             var t: *TawamiTouch = _tawami_touches_of(w, ids[k]);
-            _tawami_meet(s.rub, -_tawami_more(gaps[k], 0.0), &ways + 24 * k, t + j, p, q, v.w * hh);
+            _tawami_meet(s.rub, -_tawami_more(gaps[k], 0.0), &ways + 24 * k, t + j, p, &seen + 32 * k, v.w * hh);
         }
         var moved: f64 = f64_abs(p[0] - x) + f64_abs(p[1] - y) + f64_abs(p[2] - z);
         var far: f64 = f64_abs(p[0] - q[0]) + f64_abs(p[1] - q[1]) + f64_abs(p[2] - q[2]);
         if (moved <= 0.0000000001 * far + 0.0000000000000001) { break; }
     }
-    var part: f64 = _tawami_clear(w, p, q);
-    for (var k = 0; k < 3 && part < 1.0; k = k + 1) { p[k] = q[k] + part * (p[k] - q[k]); }
-    return 0;
+    return _tawami_keep_clear(w, p, q);
+}
+
+# 1 when point `id` may come out of body i, which moves, along n: not when that would press it into a body that stands
+# still. It waits until there is room again.
+fn _tawami_may_out(w: *TawamiWorld, i, id, n: *TawamiFour): i64 {
+    var q: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    for (var k = 0; k < tawami_bodies(w); k = k + 1) {
+        if (k == i || _tawami_going(w, k) == 1) { continue; }
+        var f: *TawamiFour = _tawami_felt(w, k, id);
+        if (f.w - q.w < _tawami_creep() * w.small && f.x * n.x + f.y * n.y + f.z * n.z < 0.0) { return 0; }
+    }
+    return 1;
 }
 
 # Every body in turn stops those of some points that would get into it. w.teach as in _tawami_pull. A job.
@@ -215,11 +237,15 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
     var bodies = tawami_bodies(w);
     var from = _tawami_first_of(w, k);
     var many = _tawami_first_of(w, k + 1) - from;
-    for (var i = 0; i < bodies; i = i + 1) {
+    for (var o = 0; o < bodies; o = o + 1) {
+        var i = _tawami_in_turn(w, o);
+        var goes = _tawami_going(w, i);
+        # What stands still may have moved some of these places (note 002).
+        if (w.goers > 0 && o == bodies - w.goers) { _tawami_goers_see(w, _tawami_was(w), from, many); }
         var s: *TawamiBody = _tawami_body_at(w, i);
         var t: *TawamiTouch = _tawami_touches_of(w, i) + from;
         var p: *TawamiFour = _tawami_row(_tawami_place(w), from);
-        var q: *TawamiFour = _tawami_row(_tawami_was(w), from);
+        var q: *TawamiFour = _tawami_row(_tawami_was_by(w, i), from);
         var v: *TawamiFour = _tawami_row(_tawami_speed(w), from);
         var l: *TawamiFour = _tawami_row(_tawami_load(w), from);
         var n: *TawamiFour = _tawami_felt(w, i, from);
@@ -239,7 +265,7 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
             _tawami_put_four(busy, 3, s.rub);
             _tawami_put_four(busy, 4, 1.0);
             _tawami_put_four(busy, 5, _tawami_creep() * h);
-            for (var j = 24; j < 28; j = j + 1) { busy[j] = 0 - (i > 0); }
+            for (var j = 24; j < 28; j = j + 1) { busy[j] = 0 - (o > 0); }
         }
         for (var left = many; left > 0; left = left - 1) {
             # Past those that are free, and then past those that aren't, four at a time.
@@ -255,7 +281,7 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
                 desk[15] = desk[15] - at;
                 desk[16] = t;
                 desk[17] = 0;
-                if (i == 0) {
+                if (o == 0) {
                     desk[17] = l;
                     desk[17] = desk[17] - at;
                 }
@@ -263,7 +289,9 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
                 for (var j = 12; j < 17; j = j + 1) { busy[j + 16] = desk[j]; }
                 busy[33] = l;
                 busy[33] = busy[33] - begin;
-                if (at + 4 * _TAWAMI_ROW <= desk[12]) { at = _tawami_touch_fours(at, busy); }
+                # One that moves, and that a point is in, would have to move where it was as well: see below.
+                if (at + 4 * _TAWAMI_ROW <= desk[12] && goes == 0) { at = _tawami_touch_fours(at, busy); }
+                elif (at == begin) { break; }
                 var did = (at - begin) / _TAWAMI_ROW;
                 left = left - did;
                 p = p + did;
@@ -278,16 +306,22 @@ fn _tawami_touch(w: *TawamiWorld, about, k): i64 {
             t.force = t.knows;
             t.force_y = t.knows_y;
             t.force_z = t.knows_z;
-            if (i == 0) { l.w = 0.0; }
+            if (o == 0) { l.w = 0.0; }
             if (p.w > 0.0 && v.w > 0.0) {            # what has no mass is a rider, and has its own turn
                 var gap: f64 = n.w - q.w;
                 # Not into the body, or not further than it was.
                 if (_tawami_meet(s.rub, -_tawami_more(gap, 0.0), n, t, p, q, v.w * hh) == 1) { l.w = 1.0; }
-                if (gap < 0.0) {                     # inside: out of the body, without a speed
+                if (gap < 0.0 && (goes == 0 || _tawami_may_out(w, i, from + many - left, n) == 1)) {
+                    # Inside: out of the body, without a speed.
                     var out: f64 = _tawami_creep() * h;
                     if (out > -gap) { out = -gap; }
                     _tawami_add(p, n, out);
                     _tawami_add(q, n, out);
+                    if (goes == 1) {
+                        var back: f64[3];
+                        _tawami_way_back(w, i, n, &back);
+                        _tawami_add(_tawami_row(_tawami_was(w), from + many - left), &back, out);
+                    }
                 }
             } elif (p.w > 0.0) {                     # -0 becomes 0, as in all others
                 p.x = p.x + 0.0;

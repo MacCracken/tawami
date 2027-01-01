@@ -1,0 +1,297 @@
+# moved.tcyr — what bodies that move do besides (src/move.cyr): one that is fast passes nobody, what is squeezed, who
+# wakes, and bodies that are put elsewhere or taken away.
+
+include "src/lib.cyr"
+include "tests/tell.cyr"
+
+# A stand at (x, y, z), turned by `a` radians about z, into the seven f64s at `to`.
+fn stand(to: *f64, x: f64, y: f64, z: f64, a: f64): i64 {
+    to[0] = x;
+    to[1] = y;
+    to[2] = z;
+    to[3] = 0.0;
+    to[4] = 0.0;
+    to[5] = f64_sin(0.5 * a);
+    to[6] = f64_cos(0.5 * a);
+    return 0;
+}
+
+# A level cloth of `n` by `n` meshes and half a metre, with its middle at (0, high, 0).
+fn level(w: *TawamiWorld, n, high: f64): i64 {
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        a[k] = -0.25;
+        b[k] = 0.0;
+        c[k] = 0.0;
+    }
+    a[1] = high;
+    b[0] = 0.5;
+    c[2] = 0.5;
+    var f: TawamiFabric;
+    tawami_fabric(1, &f);
+    var id = tawami_cloth(w, &a, &b, &c, n, n, &f);
+    tawami_thick(w, 0, tawami_points(w), 0.001);
+    return id;
+}
+
+# How deep the deepest point of a thread or a face is in body i: each is asked at many places.
+fn deepest(w: *TawamiWorld, i): f64 {
+    var b: *TawamiBuf = _tawami_patches(w);
+    var deep: f64 = 0.0;
+    for (var k = 0; k < b.len; k = k + 1) {
+        var e: *TawamiPatch = _tawami_as_patches(b.ptr) + k;
+        var c = e.c;
+        if (c < 0) { c = e.a; }
+        for (var u = 0; u <= 6; u = u + 1) {
+            for (var v = 0; v <= 6 - u; v = v + 1) {
+                var p: f64[3];
+                var x: f64[3];
+                var y: f64[3];
+                var z: f64[3];
+                var n: f64[3];
+                tawami_where(w, e.a, &x);
+                tawami_where(w, e.b, &y);
+                tawami_where(w, c, &z);
+                for (var l = 0; l < 3; l = l + 1) {
+                    p[l] = (f64_from(u) * x[l] + f64_from(v) * y[l] + f64_from(6 - u - v) * z[l]) / 6.0;
+                }
+                deep = _tawami_more(deep, 0.001 - _tawami_gap(_tawami_body_at(w, i), &p, &n));
+            }
+        }
+    }
+    return deep;
+}
+
+# A ball is shot up through a cloth that hangs at two corners, with `v` m/s: how deep anything gets into it at most.
+fn shot(v: f64, each): f64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 20);
+    level(&w, 10, 0.0);
+    tawami_hold(&w, 0);
+    tawami_hold(&w, 120);
+    if (each == 1) { tawami_each_other(&w, 0.3); }
+    var o: f64[3];
+    for (var k = 0; k < 3; k = k + 1) { o[k] = 0.0; }
+    var ball = tawami_ball(&w, &o, 0.08, 0.4);
+    var s: f64[7];
+    stand(&s, 0.03, -0.3, 0.02, 0.0);
+    tawami_body_put(&w, ball, &s, &s + 24);
+    var deep: f64 = 0.0;
+    for (var i = 1; i <= 30; i = i + 1) {
+        stand(&s, 0.03, -0.3 + v * f64_from(i) / 60.0, 0.02, 0.1 * f64_from(i));
+        tawami_body_lead(&w, ball, &s, &s + 24);
+        tawami_frame(&w);
+        deep = _tawami_more(deep, deepest(&w, ball));
+        # As long as the cloth reaches around it, it lies on the ball.
+        if (s[1] > 0.0 && s[1] < 0.1) { assert(height(&w, 60) > s[1] + 0.07, "the ball takes the cloth along"); }
+    }
+    assert_eq(tawami_error(&w), 0, "a ball that is shot");
+    tawami_drop(&w);
+    return deep;
+}
+
+# A plate comes down on a cloth that lies on a floor, as far as there is no more room for it, and goes up again.
+fn squeezed(each): i64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 20);
+    level(&w, 8, 0.002);
+    if (each == 1) { tawami_each_other(&w, 0.3); }
+    var o: f64[3];
+    var x: f64[3];
+    var y: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        o[k] = 0.0;
+        x[k] = 0.0;
+        y[k] = 0.0;
+    }
+    y[1] = 1.0;
+    var floor = tawami_floor(&w, &o, &y, 0.4);
+    o[0] = 0.1;
+    x[0] = 0.2;
+    y[1] = 0.05;
+    var plate = tawami_box(&w, &o, &x, &y, 0.3, 0.4);
+    var s: f64[7];
+    stand(&s, 0.0, 0.2, 0.0, 0.0);
+    tawami_body_put(&w, plate, &s, &s + 24);
+    var low: f64 = 0.0;
+    for (var i = 1; i <= 60; i = i + 1) {
+        var high: f64 = 0.0505 + 0.15 * f64_abs(f64_from(30 - i)) / 30.0;         # down to half a millimetre
+        stand(&s, 0.0, high, 0.0, 0.0);
+        tawami_body_lead(&w, plate, &s, &s + 24);
+        tawami_frame(&w);
+        for (var j = 0; j < tawami_points(&w); j = j + 1) { low = _tawami_more(low, 0.001 - height(&w, j)); }
+    }
+    told("squeezed: how deep in the floor", low);
+    assert(low < 0.00001, "what is squeezed doesn't get into what stands still");
+    assert(deepest(&w, plate) < 0.00001, "it is out of the plate once there is room");
+    var v: f64[3];
+    var fast: f64 = 0.0;
+    for (var j = 0; j < tawami_points(&w); j = j + 1) {
+        tawami_how_fast(&w, j, &v);
+        fast = worse(fast, v[1]);
+    }
+    told("  how fast it is afterwards", fast);
+    assert(fast < 0.5, "and isn't flung away");
+    assert_eq(tawami_error(&w), 0, "a cloth that is squeezed");
+    return tawami_drop(&w);
+}
+
+# A cloth falls asleep on a box. It sleeps on as long as the box rests, and when it is led to where it is. When the box
+# moves, the cloth wakes, and when it has gone, it falls.
+fn sleeps(): i64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    tawami_rate(&w, 60, 20);
+    tawami_drag(&w, 4.0);
+    tawami_sleep(&w, 0.001);
+    level(&w, 6, 0.002);
+    var o: f64[3];
+    var x: f64[3];
+    var y: f64[3];
+    for (var k = 0; k < 3; k = k + 1) {
+        o[k] = 0.0;
+        x[k] = 0.0;
+        y[k] = 0.0;
+    }
+    o[1] = -0.1;
+    x[0] = 0.4;
+    y[1] = 0.1;
+    var box = tawami_box(&w, &o, &x, &y, 0.4, 0.4);
+    var s: f64[7];
+    stand(&s, 0.0, 0.0, 0.0, 0.0);
+    var g: TawamiGives;
+    memset(&g, 0, sizeof(TawamiGives));
+    g.mass = 1000000.0;
+    for (var i = 0; i < 300; i = i + 1) {
+        tawami_body_lead(&w, box, &s, &s + 24);
+        tawami_body_gives(&w, box, &g);
+        tawami_frame(&w);
+        tawami_body_stand(&w, box, &s, &s + 24);
+    }
+    assert_eq(tawami_asleep(&w, 0), 1, "a cloth on a box sleeps, though that is led to where it is");
+    var gave: f64[6];
+    assert_eq(tawami_body_gave(&w, box, &gave), 1, "it is told how hard it is pressed");
+    var weight: f64 = 0.0;
+    for (var j = 0; j < tawami_points(&w); j = j + 1) {
+        var v: *f64 = _tawami_row(_tawami_speed(&w), j);
+        weight = weight + 9.81 * v[3];
+    }
+    told("a sleeper presses, over its weight", -60.0 * gave[1] / weight);
+    assert(f64_abs(-60.0 * gave[1] / weight - 1.0) < 0.001, "with its weight, also in its sleep");
+    s[1] = s[1] + 0.01;
+    tawami_body_lead(&w, box, &s, &s + 24);
+    tawami_frame(&w);
+    assert_eq(tawami_asleep(&w, 0), 0, "it wakes when the box moves");
+    assert(height(&w, 24) > 0.0099, "and is lifted");
+    tawami_body_gone(&w, box);
+    assert_eq(tawami_bodies(&w), 1, "its place stays");
+    for (var i = 0; i < 30; i = i + 1) { tawami_frame(&w); }
+    assert(height(&w, 24) < -0.5, "it falls when the box is gone");
+    o[1] = -2.0;
+    assert_eq(tawami_ball(&w, &o, 0.3, 0.4), box, "the next body gets the number");
+    assert_eq(tawami_body_stand(&w, box, &s, &s + 24), 1, "and a stand of its own");
+    assert(s[1] == 0.0, "where nobody has moved it");
+    for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+    assert(deepest(&w, box) < 0.00001, "and it is there");
+    assert_eq(tawami_error(&w), 0, "no error");
+    return tawami_drop(&w);
+}
+
+# In a world without a point a body goes where it is led all the same.
+fn alone(): i64 {
+    var w: TawamiWorld;
+    tawami_init(&w);
+    var s: f64[7];
+    stand(&s, 0.0, 0.0, 0.0, 0.0);
+    var ball = tawami_ball(&w, &s, 0.1, 0.1);
+    stand(&s, 1.0, 2.0, 3.0, 0.5);
+    tawami_body_lead(&w, ball, &s, &s + 24);
+    tawami_frame(&w);
+    var at: f64[7];
+    tawami_body_stand(&w, ball, &at, &at + 24);
+    var off: f64 = f64_abs(at[0] - 1.0) + f64_abs(at[1] - 2.0) + f64_abs(at[2] - 3.0) + f64_abs(at[5] - s[5]);
+    assert(off < 0.000000000000001, "a body alone is led");
+    return tawami_drop(&w);
+}
+
+# Calls with odd numbers.
+fn odd(): i64 {
+    var w: TawamiWorld;
+    var s: f64[7];
+    var g: TawamiGives;
+    var out: f64[6];
+    stand(&s, 0.0, 0.0, 0.0, 0.0);
+    for (var what = 0; what < 7; what = what + 1) {
+        tawami_init(&w);
+        var ball = tawami_ball(&w, &s, 0.1, 0.1);
+        memset(&g, 0, sizeof(TawamiGives));
+        g.mass = 1.0;
+        var got = 0;
+        var want = TAWAMI_ERR_BODY;
+        if (what == 0) { got = tawami_body_lead(&w, 1, &s, &s + 24); }
+        if (what == 1) { got = tawami_body_put(&w, -1, &s, &s + 24); }
+        if (what == 2) { got = tawami_body_gone(&w, 7); }
+        if (what == 3) {
+            g.mass = 0.0;
+            got = tawami_body_gives(&w, ball, &g);
+            want = TAWAMI_ERR_VALUE;
+        }
+        if (what == 4) {
+            s[6] = 0.0;
+            got = tawami_body_lead(&w, ball, &s, &s + 24);
+            want = TAWAMI_ERR_VALUE;
+            s[6] = 1.0;
+        }
+        if (what == 5) {
+            s[1] = 0.0 / (s[0] - s[0]);
+            got = tawami_body_lead(&w, ball, &s, &s + 24);
+            want = TAWAMI_ERR_PLACE;
+            s[1] = 0.0;
+        }
+        if (what == 6) {
+            g.ease[4] = 1.0 / (s[0] - s[0]);
+            got = tawami_body_gives(&w, ball, &g);
+            want = TAWAMI_ERR_VALUE;
+        }
+        assert_eq(got, want, "an odd call is refused");
+        assert_eq(tawami_body_gave(&w, 5, &out) + tawami_body_stand(&w, -1, &s, &s + 24), 0, "nobody is there");
+        tawami_drop(&w);
+    }
+    return 0;
+}
+
+# Runs them all.
+fn main(): i64 {
+    alloc_init();
+    var deep: f64 = 0.0;
+    for (var i = 0; i < 5; i = i + 1) {
+        var v: f64 = 2.0;
+        if (i == 1) { v = 10.0; }
+        if (i == 2) { v = 50.0; }
+        if (i == 3) { v = 300.0; }
+        if (i == 4) { v = -2.0; }
+        deep = shot(v, 0);
+        told("a ball is shot into a cloth: how deep it gets into it", deep);
+        assert(deep < 0.000011, "no thread and no face gets into it");
+    }
+    # One that touches itself as well may not pass through itself either. When both can't be kept in a small step, a
+    # fast ball gets in by a part of its way, and is out again after a frame or two.
+    for (var i = 1; i < 5; i = i + 1) {
+        deep = shot(2.0 * f64_from(i * i), 1);
+        told("the same with one that touches itself", deep);
+        assert(deep < 0.002, "it gets in by no more than a part of its way");
+    }
+    squeezed(0);
+    squeezed(1);
+    sleeps();
+    alone();
+    odd();
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

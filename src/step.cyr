@@ -412,7 +412,11 @@ fn _tawami_steps(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
 # As many of `count` small steps as go by until something tears: how many. When the world has an error, that is why it
 # stopped.
 fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
-    if (tawami_points(w) == 0) { w.done = w.done + count; return count; }
+    if (tawami_points(w) == 0) {
+        _tawami_bodies_alone(w);
+        w.done = w.done + count;
+        return count;
+    }
     var h: f64 = w.small;
     w.keep = ganita_f64_exp_cr(-drag * h);
     w.teach = learn * h;
@@ -485,6 +489,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
         if (touch == 1 && (i > 0 || woke == 1) && _tawami_was_ahead(w, _TAWAMI_AHEAD_FELT) == 0) {
             _tawami_for_awake(w, &_tawami_feel_some, 0);
         }
+        if (touch == 1 && _tawami_bodies_on(w, count - i) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         if (touch == 1 && woke == 1 && _tawami_pair_up(w, _tawami_place(w), w.reach) == 0) {
             return _tawami_fail(w, TAWAMI_ERR_MEMORY);
         }
@@ -538,6 +543,7 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             _tawami_carry_all(w, _tawami_place(w));
         }
         if (touch == 1) {
+            _tawami_goers_look(w);
             if (_tawami_skin(w, 1) < 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
             if (w.each == 1) {
                 var both = _TAWAMI_AHEAD_STIRRED | _TAWAMI_AHEAD_NEXT;
@@ -560,6 +566,10 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
             _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
             _tawami_for_two(w, &_tawami_speed_up, &_tawami_speed_feel, _TAWAMI_AHEAD_FELT, touch == 1 && i + 1 < count);
         }
+        if (touch == 1) {
+            if (_tawami_bodies_give(w, h, 0) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+            _tawami_bodies_stop(w);
+        }
         if (w.keep_cubes < 1.0 && solids.len > 0) {
             _tawami_do(w, &_tawami_calm_some, 0, _tawami_tasks(solids.len, 1));
         }
@@ -579,11 +589,14 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     _tawami_riders_ready(w);
+    _tawami_movers_begin(w);
     if (w.nap > 0.0) {
         if (_tawami_nap_ready(w) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
         var moved = _tawami_nap_look(w);
         if (w.nappers > 0 && w.lively == 0 && (moved == 0 || (w.each == 0 && tawami_grains(w) == 0))) {
             w.done = w.done + w.steps;               # everybody sleeps
+            var long: f64 = f64_from(w.steps) * w.small;
+            if (_tawami_bodies_give(w, long, 1) == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
             if (w.carried == 1) { _tawami_carry_asleep(w, w.steps); }
             return TAWAMI_ERR_NONE;
         }

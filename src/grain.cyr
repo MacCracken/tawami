@@ -1395,10 +1395,7 @@ fn _tawami_grains_apart(w: *TawamiWorld, list: *TawamiBuf): i64 {
 
 # A grain has been put somewhere else: it feels the bodies from there. q: where it was, and its radius.
 fn _tawami_grain_feels(w: *TawamiWorld, id, q: *TawamiFour): i64 {
-    for (var i = 0; i < tawami_bodies(w); i = i + 1) {
-        var f: *TawamiFour = _tawami_felt(w, i, id);
-        f.w = _tawami_gap(_tawami_body_at(w, i), q, f);
-    }
+    for (var i = 0; i < tawami_bodies(w); i = i + 1) { _tawami_feel_again(w, i, id); }
     return 0;
 }
 
