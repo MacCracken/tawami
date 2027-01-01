@@ -56,6 +56,12 @@ fn _tawami_box_of(row: *TawamiBuf, e: *TawamiPatch, box: *TawamiBox): i64 {
     return 0;
 }
 
+# A search that looks this many times further than it should, as something is so fast, does so only for what is as fast:
+# else one corner that is pulled away makes everybody look at everybody (src/tiles.cyr). That has to be done anew in
+# each small step, so it is worth it only from so many threads and faces on. With fewer, all pairs are found once.
+const _TAWAMI_HASTY = 8;
+const _TAWAMI_HASTY_FROM = 1500;
+
 # How far a search may look: not quite half as far as a thread is long, on the average. In the coat of a solid it is
 # twice that, as what is less than a cube apart there is left out (_tawami_no_kin).
 fn _tawami_measure_mesh(w: *TawamiWorld): i64 {
@@ -652,18 +658,25 @@ fn _tawami_near_desk(w: *TawamiWorld, s: *TawamiSearch, room): *i64 {
 # numbers. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_pair_all(out: *TawamiBuf, r: *TawamiClose, ids: *i64, dists: *f64, many): i64 {
-    for (var i = 1; i < many; i = i + 1) {
-        var x = ids[i];
-        var far: f64 = dists[i];
-        var j = i;
-        while (j > 0) {
-            if (ids[j - 1] <= x) { break; }
-            ids[j] = ids[j - 1];
-            dists[j] = dists[j - 1];
-            j = j - 1;
+    # Mostly there are a few. When something is very fast there are thousands: then first those that are far from each
+    # other in the list change places (Shell, 1959).
+    var wide = 1;
+    while (wide < many / 9) { wide = 3 * wide + 1; }
+    while (wide > 0) {
+        for (var i = wide; i < many; i = i + 1) {
+            var x = ids[i];
+            var far: f64 = dists[i];
+            var j = i;
+            while (j >= wide) {
+                if (ids[j - wide] <= x) { break; }
+                ids[j] = ids[j - wide];
+                dists[j] = dists[j - wide];
+                j = j - wide;
+            }
+            ids[j] = x;
+            dists[j] = far;
         }
-        ids[j] = x;
-        dists[j] = far;
+        wide = wide / 3;
     }
     if (_tawami_buf_room(out, out.len + many, sizeof(TawamiFound)) == 0) { return 0; }
     var to: *TawamiFound = _tawami_as_founds(out.ptr) + out.len;
@@ -932,6 +945,7 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved):
     }
     w.thickest = 2.0 * thickest;
     w.bulky = alone > thickest;
+    w.hasty = patches >= _TAWAMI_HASTY_FROM && far > f64_from(_TAWAMI_HASTY) * w.mesh;
     w.horizon = far + w.thickest;
     w.gone = 0.0;
     var old: *TawamiBuf = _tawami_closes(w);

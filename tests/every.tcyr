@@ -1,0 +1,48 @@
+# every.tcyr — each public call of both bundles with numbers that it wasn't meant for, and with one allocation after the
+# other refused (tests/every.cyr). This is a part of it, for every target; tests/every.fcyr has more.
+
+include "lib/sort.cyr"
+include "lib/args.cyr"
+include "lib/hisab.cyr"
+include "lib/katachi.cyr"
+include "lib/dravya.cyr"
+include "src/model.cyr"
+include "tests/tell.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/every.cyr"
+include "tests/every-model.cyr"
+
+# Both for the calls that are tried now.
+fn trials(what: cstring) {
+    test_group(what);
+    tried = 0;
+    turned_down = 0;
+    wrong = 0;
+    odd_numbers(0, many_calls, 71);
+    told("calls with something else in them", f64_from(tried));
+    told("of these refused", f64_from(turned_down));
+    assert(turned_down > 0 && turned_down < tried, "some are refused, and some are not");
+    assert_eq(wrong, 0, "nobody crashes, and who is refused changes nothing");
+    wrong = 0;
+    var sum = refused_memory(0, many_calls, 9);
+    assert(sum > 20, "there are allocations");       # how many depends on the processor: kernels need some of their own
+    assert_eq(wrong, 0, "without memory each call says so, and changes nothing");
+    return 0;
+}
+
+# Runs the suite.
+fn main() {
+    alloc_init();
+    trials("each call");
+    test_group("the world with everything in it");
+    wrong = 0;
+    assert(refused_world(19) > 200, "it takes some hundred allocations");
+    assert_eq(wrong, 0, "without memory it is none, and leaves nothing behind");
+    try_models();
+    trials("each call of the second bundle");
+    return verdict();
+}
+
+var r = main();
+sys_exit_group(r);

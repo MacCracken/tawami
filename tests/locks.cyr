@@ -9,6 +9,8 @@ fn silicone(f: *TawamiFibre): i64 {
     f.bend = 1290000.0 * flat * r * r / 4.0;
     f.twist = f.bend * 2.0 / 3.0;
     f.stretch = 1290000.0 * flat;
+    f.hairs = 0.0;                                   # it is no hair
+    f.broad = 0.0;
     return 0;
 }
 

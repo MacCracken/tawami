@@ -33,7 +33,6 @@ const _TAWAMI_CELLS = 65536;
 
 # How many points a task has at least, and cells.
 const _TAWAMI_STALLS = 512;
-const _TAWAMI_CORNERS = 1024;
 
 # Where a point is in the grid: how far from the corner that is nearest, as parts of a cell, and the number of the first
 # of the 27 corners around that.

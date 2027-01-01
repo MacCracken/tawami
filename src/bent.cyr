@@ -22,7 +22,8 @@
 # x being the distance and g the force, both over those at the first yield. Going back it is elastic for twice as far,
 # and then takes 2·g(x/2) from where it turned, until it is back where it had turned before that (Masing 1926; the turns
 # that are still to come back to are what Madelung's rules keep). This is what a section of fibres does that are
-# elastic up to a limit (scripts/probes/bent.py). harden: the part of its stiffness that is left when all of it flows.
+# elastic up to a limit (scripts/probes/bending.py). harden: the part of its stiffness that is left when all of it
+# flows.
 # - limit: the force at the first yield. rest: the distance at which it has no force. low, high: between which forces,
 #   as pulls, it is elastic; they are 2·limit apart.
 # - way: in which direction it has yielded last, 1 or -1, and 0 before it ever has. top: how far it was then, over the
@@ -59,8 +60,6 @@ fn _tawami_as_creases(p): *TawamiCrease { return p; }
 fn _tawami_as_meshes(p): *TawamiMesh { return p; }
 #inline
 fn _tawami_as_plates(p): *TawamiPlate { return p; }
-#inline
-fn _tawami_as_play(p): *TawamiPlay { return p; }
 
 # Crease `i`, mesh `i` or plate `i`, which is in range.
 #inline

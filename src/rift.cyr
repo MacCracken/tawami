@@ -117,7 +117,8 @@ fn _tawami_rifts_drop(w: *TawamiWorld): i64 {
 # takes: how many joules a square metre of tearing takes. An error code.
 #
 # This has to come right after tawami_solid, before anything else is added to the world (else TAWAMI_ERR_SOLID): its
-# surface is made anew, cut along its cubes. To draw a solid that can tear, take tawami_skin.
+# surface is made anew, cut along its cubes. To draw a solid that can tear, take tawami_rind_places
+# and the others of its kind.
 fn tawami_solid_tears(w: *TawamiWorld, solid, s: *TawamiShape, strength: f64, takes: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     var n: *TawamiSolid = _tawami_solid_of(w, solid);
@@ -192,7 +193,17 @@ fn tawami_solid_tears(w: *TawamiWorld, solid, s: *TawamiShape, strength: f64, ta
 # Gives a solid that can tear another coat, in place of the one that it has. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_rift_coat_on(w: *TawamiWorld, r: *TawamiRift, n: *TawamiSolid, s: *TawamiShape): i64 {
-    # The old one is all that comes last in each list.
+    # The old one is all that comes last in each list. Its rims begin with the first of its
+    # points that has some, which may be one of the lattice.
+    var rims: *TawamiBuf = _tawami_rims(w);
+    var of: *TawamiBuf = _tawami_rim_of(w);
+    var until = rims.len;
+    for (var i = of.len - 1; i >= n.first; i = i - 1) {
+        var at = load64(of.ptr + 8 * i);
+        if (at > 0) { until = at; }
+    }
+    rims.len = until;
+    if (of.len > n.first) { of.len = n.first; }
     var row: *TawamiBuf = _tawami_place(w);
     row.len = n.corner;
     row = _tawami_was(w);
@@ -251,7 +262,7 @@ fn _tawami_rift_coat_on(w: *TawamiWorld, r: *TawamiRift, n: *TawamiSolid, s: *Ta
     }
     _tawami_count_anew(w);
     w.horizon = 0.0;
-    return fine & _tawami_rims_anew(w);
+    return fine & _tawami_coat_rims(w, n.patch);
 }
 
 # Where cube `i` stands in the lattice of its solid, three words at `out`.

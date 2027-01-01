@@ -397,7 +397,7 @@ def beside(k, a, b, c, knows):
 
 
 def straighten():
-    k = Rules('_tawami_straighten_fours', '_tawami_straighten, four bends at a time.')
+    k = Rules('_tawami_straighten_fours', '_tawami_straighten_ones, four bends at a time.')
     a, b, c = k.rows(0), k.rows(8), k.rows(16)
     soft, *knows = k.fields(24)
     e, u, ee, t, f = beside(k, a, b, c, knows)
@@ -419,7 +419,7 @@ def straighten():
 
 
 def bend_remember():
-    k = Rules('_tawami_bend_remember_fours', '_tawami_bend_remember, four bends at a time. others: the speeds.')
+    k = Rules('_tawami_bend_remember_fours', '_tawami_bend_remember_ones, four bends at a time. others: the speeds.')
     a, b, c = k.rows(0), k.rows(8), k.rows(16)
     soft, *knows = k.fields(24)
     e, u, ee, t, f = beside(k, a, b, c, knows)
@@ -444,7 +444,7 @@ def pass_by(k, a, b, c, d):
 
 
 def flatten():
-    k = Rules('_tawami_flatten_fours', '_tawami_flatten, four twists at a time.')
+    k = Rules('_tawami_flatten_fours', '_tawami_flatten_ones, four twists at a time.')
     a, b, c, d = k.rows(0), k.rows(8), k.rows(16), k.rows(24)
     n, apart, t, u = pass_by(k, a, b, c, d)
     last, soft, knows, force = k.fields(24)
@@ -463,7 +463,7 @@ def flatten():
 
 
 def twist_remember():
-    k = Rules('_tawami_twist_remember_fours', '_tawami_twist_remember, four twists at a time. others: the speeds.')
+    k = Rules('_tawami_twist_remember_fours', '_tawami_twist_remember_ones, four twists at a time. others: the speeds.')
     a, b, c, d = k.rows(0), k.rows(8), k.rows(16), k.rows(24)
     n, apart, t, u = pass_by(k, a, b, c, d)
     last, soft, knows, force = k.fields(24)
@@ -494,7 +494,7 @@ class Loop(Kernel):
 
 def sag():
     k = Loop('_tawami_sag_fours', """
-_tawami_next_sag, for four pairs with a body at a time, from `from` on: where the first four begin of which one may get
+_tawami_next_sag_ones, for four pairs with a body at a time, from `from` on: where the first four begin of which one may get
 into its body, or `to`, where they end. was: the row of places; moved: the row `load`. desk: _tawami_quick, its flat
 and that turned round, four times each, `to`, the bytes of the row of each body in `felts`, these, and a bit for each of the four that may.""",
              ('from', 'was', 'moved', 'desk'), ('quick', 'flat', 'up'), ('wide', 'felts', 'which'), 4 * 56)

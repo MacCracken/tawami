@@ -585,6 +585,12 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     return count;
 }
 
+# What is refused a place while the world moves, as a thread that tears far away, has flown off.
+fn _tawami_gone_far(w: *TawamiWorld): i64 {
+    if (w.error == TAWAMI_ERR_PLACE) { w.error = TAWAMI_ERR_LOST; }
+    return 0;
+}
+
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
@@ -604,6 +610,7 @@ fn tawami_frame(w: *TawamiWorld): i64 {
     _tawami_crew_up(w);
     _tawami_steps(w, w.steps, w.drag, 0.0);
     _tawami_crew_down(w);
+    _tawami_gone_far(w);
     if (w.nap > 0.0 && w.error == TAWAMI_ERR_NONE) { _tawami_nap_off(w); }
     return w.error;
 }

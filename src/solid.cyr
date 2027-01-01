@@ -689,10 +689,13 @@ fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, stuff: *TawamiStuff
     var words = _TAWAMI_CELL * cells + _TAWAMI_FLOOR_SUMS * over + knots;
     for (var i = 0; i < words; i = i + 1) { desk[i] = 0.0; }
     for (var i = 0; i < knots; i = i + 1) { l.number[i] = -1; }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = _tawami_lay(w, s, &l, stuff);
     fl_free(desk);
-    if (first < 0 && w.error == TAWAMI_ERR_NONE) { _tawami_fail(w, TAWAMI_ERR_SHAPE); }
-    return first;
+    if (first >= 0) { return first; }
+    if (w.error == TAWAMI_ERR_NONE) { _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    return _tawami_take_back(w, &all);
 }
 
 # The same, once there is a desk to work on: the number of the first point, or -1 with an error, or without one when the

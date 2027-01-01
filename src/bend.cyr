@@ -90,7 +90,10 @@ fn tawami_stiffen(w: *TawamiWorld, first, links, stiffness: f64): i64 {
     if (_tawami_buf_room(_tawami_bends(w), tawami_bends(w) + links, sizeof(TawamiBend)) == 0) {
         return _tawami_fail(w, TAWAMI_ERR_MEMORY);
     }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     for (var i = 1; i < links; i = i + 1) { tawami_bend(w, first + i - 1, first + i, first + i + 1, stiffness); }
+    if (w.error != TAWAMI_ERR_NONE) { _tawami_take_back(w, &all); }
     return w.error;
 }
 

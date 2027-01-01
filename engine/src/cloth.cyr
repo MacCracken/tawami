@@ -328,11 +328,16 @@ fn _kiran_cloth_uneven(m: *KiranClothMade, place: *f64): i64 {
     return 0;
 }
 
+# How many meshes a cloth may have. 1,000 take a millisecond or two for each frame, and these a tenth of a second: a
+# level that asks for more would only look as if the game hung.
+const KIRAN_CLOTH_MOST = 40000;
+
 # Makes a cloth where its entity is. Returns 0, or an error of tawami's.
 fn _kiran_cloth_make(c: *KiranCloth, all: *KiranCloths, place: *f64, seconds: f64): i64 {
     if (!(c.width > 0.0 && c.height > 0.0 && c.mesh > 0.0)) { return TAWAMI_ERR_FABRIC; }
     var across = f64_to(f64_min(f64_max(c.width / c.mesh + 0.5, 1.0), 1000.0));
     var down = f64_to(f64_min(f64_max(c.height / c.mesh + 0.5, 1.0), 1000.0));
+    if (across * down > KIRAN_CLOTH_MOST) { return TAWAMI_ERR_COUNT; }
     var m: *KiranClothMade = _kiran_cloth_begin();
     if (m == 0) { return TAWAMI_ERR_MEMORY; }
     c.made = m;

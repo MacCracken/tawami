@@ -105,6 +105,8 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
         return -1;
     }
     # Every point stands for the fabric around it: half as much at a side, a quarter at a corner. So do the threads.
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = tawami_points(w);
     for (var j = 0; j <= n; j = j + 1) {
         var v: f64 = f64_from(j) / f64_from(n);
@@ -114,8 +116,9 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
             var u: f64 = f64_from(i) / f64_from(m);
             var wide: f64 = x;
             if (i == 0 || i == m) { wide = 0.5 * x; }
-            tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
+            var id = tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
               corner[2] + u * side[2] + v * down[2], f.mass * wide * high);
+            if (id < 0) { return _tawami_take_back(w, &all); }
             _tawami_weave(w, first + j * row + i, first, f64_from(i) * x, f64_from(j) * y);
         }
     }
@@ -172,7 +175,7 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
             }
         }
     }
-    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_take_back(w, &all); }
     var c: *TawamiCloth = _tawami_as_cloths(_tawami_buf_add(kept, 1, sizeof(TawamiCloth)));
     c.first = first;
     c.m = m;

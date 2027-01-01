@@ -1,0 +1,75 @@
+# every-model.cyr — the same as tests/every.cyr for the calls of the second bundle: the last calculation, models of
+# katachi, and materials of dravya. Include it after tests/every.cyr, with katachi and dravya.
+
+var MODEL_ROOM: i64[512];                            # a KatachiMesh fits into that, for good (katachi's ADR 0042)
+var CRUST = 0;                                       # its materials
+var CRUMB = 0;
+
+const MODEL_CALLS = 7;
+
+# What a call gets: new for each.
+fn the_model(): *KatachiMesh { return &MODEL_ROOM; }
+
+# The name of call `k`.
+fn model_name(k): cstring {
+    if (k == 0) { return "tawami_to_katachi"; }
+    if (k == 1) { return "tawami_from_katachi"; }
+    if (k == 2) { return "tawami_into_katachi"; }
+    if (k == 3) { return "tawami_rind_to_katachi"; }
+    if (k == 4) { return "tawami_from_dravya"; }
+    if (k == 5) { return "tawami_sheet_from_dravya"; }
+    if (k == 6) { return "tawami_rest"; }
+    return "?";
+}
+
+# A new model with two materials and a box, of which a solid can be made.
+fn before_model(w: *TawamiWorld, k): i64 {
+    katachi_init(the_model());
+    CRUST = katachi_material(the_model(), "crust", 0xB03A2E, 0.0, 0.9);
+    CRUMB = katachi_material(the_model(), "crumb", 0xF0E0C0, 0.0, 0.9);
+    katachi_box(the_model(), "box", 0.06, 0.04, 0.04);
+    return 0;
+}
+
+# What a material of a call is made of, as dravya has it.
+fn a_material(): *f64 {
+    var m: *DravyaMaterial = a_material_at(&SLOTS + 2176);
+    dravya_material_rubber(m);
+    var p: *f64 = floats(&SLOTS + 2176);
+    for (var i = 1; i < sizeof(DravyaMaterial) / 8; i = i + 1) { p[i] = one(p[i]); }
+    return p;
+}
+
+# The address `p` as a pointer to one.
+fn a_material_at(p): *DravyaMaterial { return p; }
+
+# Makes call `k`, as every_call does.
+fn model_call(w: *TawamiWorld, k): i64 {
+    if (k == 0) {
+        return tawami_to_katachi(w, num(THINGS[CLOTH]), the_model(), "cloth", CRUST, one(0.1), one(0.001));
+    }
+    if (k == 1) { return tawami_from_katachi(w, the_model(), num(1), one(0.02), a_stuff()); }
+    if (k == 2) { return tawami_into_katachi(w, num(THINGS[LUMP]), the_model(), num(1)); }
+    if (k == 3) {
+        return tawami_rind_to_katachi(w, num(THINGS[LOAF]), the_model(), "loaf", CRUST, CRUMB, one(0.1));
+    }
+    if (k == 4) { return tawami_from_dravya(as_stuff(&SLOTS + 1280), a_material()); }
+    if (k == 5) { return tawami_sheet_from_dravya(a_sheet_at(&SLOTS + 1152), a_material(), one(0.001)); }
+    return f64_to(tawami_rest(w));
+}
+
+# The model goes. One that was refused its part isn't written.
+fn after_model(w: *TawamiWorld, k): i64 {
+    katachi_drop(the_model());
+    return 0;
+}
+
+# From now on it is these calls that are tried.
+fn try_models() {
+    many_calls = MODEL_CALLS;
+    its_name = &model_name;
+    its_before = &before_model;
+    its_call = &model_call;
+    its_after = &after_model;
+    return 0;
+}

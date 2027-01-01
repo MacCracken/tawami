@@ -2,7 +2,8 @@
 #
 # A world keeps the first error that happened to it, and after that every operation on it does nothing. So a scene can
 # be written without checking each call: tawami_error(w) at the end tells whether all of it worked. An operation that
-# is refused leaves the world as it was, but for that error.
+# is refused leaves the world as it was, but for that error. Only where memory runs out in the middle of a frame, of a
+# cut, or of tawami_solid_tears, things stay as they are by then, and no longer as they were.
 
 # Codes are append-only and never renumbered.
 enum TawamiErrorCode {
@@ -12,7 +13,7 @@ enum TawamiErrorCode {
     TAWAMI_ERR_MASS = 3;             # a mass outside its range
     TAWAMI_ERR_POINT = 4;            # there is no such point, or a spring from a point to itself
     TAWAMI_ERR_SPRING = 5;           # there is no such spring, or its length or stiffness is out of range
-    TAWAMI_ERR_COUNT = 6;            # too few or too many links, frames or steps
+    TAWAMI_ERR_COUNT = 6;            # too few or too many links, meshes, frames or steps
     TAWAMI_ERR_VALUE = 7;            # gravity, drag or a time that is not finite, negative or too large
     TAWAMI_ERR_LOST = 8;             # a point flew off to where no place is
     TAWAMI_ERR_BEND = 9;             # a stiffness against bending out of range, or points too close to bend
@@ -35,7 +36,7 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_MASS) { return "a mass is not above zero, or too large"; }
     if (code == TAWAMI_ERR_POINT) { return "there is no such point, or a spring goes from a point to itself"; }
     if (code == TAWAMI_ERR_SPRING) { return "there is no such spring, or its length or stiffness is out of range"; }
-    if (code == TAWAMI_ERR_COUNT) { return "too few or too many links, frames or steps"; }
+    if (code == TAWAMI_ERR_COUNT) { return "too few or too many links, meshes, frames or steps"; }
     if (code == TAWAMI_ERR_VALUE) { return "gravity, drag or a time is not finite, negative or too large"; }
     if (code == TAWAMI_ERR_LOST) { return "a point flew off: a speed or a stiffness is too large"; }
     if (code == TAWAMI_ERR_BEND) { return "a stiffness against bending is out of range, or points are too close"; }

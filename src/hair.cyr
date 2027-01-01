@@ -64,11 +64,13 @@ fn tawami_hair(w: *TawamiWorld, places: *f64, strands, links, f: *TawamiFibre, a
     fine = fine & (_tawami_buf_room(heads, heads.len + 1, sizeof(TawamiHead)) != 0);
     fine = fine & (_tawami_buf_room(roots, begin + strands, sizeof(TawamiRoot)) != 0);
     if (fine == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var from = tawami_points(w);
     for (var i = 0; i < strands; i = i + 1) {
         var row: *f64 = places + 3 * (links + 1) * i;
         var first = tawami_strand(w, row, links, f);
-        if (first < 0) { return -1; }
+        if (first < 0) { return _tawami_take_back(w, &all); }
         tawami_hold(w, first);
         tawami_hold(w, first + 1);
         var r: *TawamiRoot = _tawami_as_roots(_tawami_buf_add(roots, 1, sizeof(TawamiRoot)));
@@ -101,7 +103,8 @@ fn tawami_hair(w: *TawamiWorld, places: *f64, strands, links, f: *TawamiFibre, a
     h.cell = _tawami_cell_for(places, strands, links, f.hairs);
     h.away = away;
     h.ranks = _tawami_ranked(w, strands, links);
-    if (h.ranks < 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    if (h.ranks < 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_take_back(w, &all); }
     tawami_hair_crowds(w, heads.len - 1, 1.0);
     return heads.len - 1;
 }
@@ -141,6 +144,9 @@ fn tawami_hair_point(w: *TawamiWorld, hair, strand, j): i64 {
 fn tawami_hair_touches(w: *TawamiWorld, hair): i64 {
     var h: *TawamiHead = _tawami_head_at(w, hair);
     if (h == 0) { return w.error; }
+    if (_tawami_buf_room(_tawami_patches(w), tawami_patches(w) + h.strands * h.links, sizeof(TawamiPatch)) == 0) {
+        return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+    }
     for (var i = 0; i < h.strands; i = i + 1) {
         var first = h.first + i * (h.links + 1);
         for (var j = 1; j < h.links; j = j + 1) { tawami_thread(w, first + j, first + j + 1); }
@@ -160,9 +166,9 @@ fn _tawami_turn_by(q: *f64, v: *f64, out: *f64): i64 {
 }
 
 # Where root `r` goes: to `at` (three f64s), or with whole = 1 to where its home goes when the head's origin goes there;
-# turned as the quaternion at `turn` says. The places of its first two points into the six f64s at `out`, and its turn
-# into r.to. 1, or 0 when that is no place or no turn, and the error is noted.
-fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whole, out: *f64): i64 {
+# turned as the quaternion at `turn` says. The places of its first two points into the six f64s at `out`, and with
+# really = 1 its turn into r.to. 1, or 0 when that is no place or no turn, and the error is noted.
+fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whole, out: *f64, really): i64 {
     var q: f64[4];
     for (var k = 0; k < 4; k = k + 1) { q[k] = turn[k]; }
     if (_tawami_turn_like(&q, _tawami_field(r, offsetof(TawamiRoot, now))) == 0) {
@@ -178,7 +184,7 @@ fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whol
         _tawami_fail(w, TAWAMI_ERR_PLACE);
         return 0;
     }
-    for (var k = 0; k < 4; k = k + 1) { r.to[k] = q[k]; }
+    for (var k = 0; k < 4 && really == 1; k = k + 1) { r.to[k] = q[k]; }
     return 1;
 }
 
@@ -187,18 +193,26 @@ fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whol
 fn _tawami_head_goes(w: *TawamiWorld, hair, at: *f64, turn: *f64, whole, jump): i64 {
     var h: *TawamiHead = _tawami_head_at(w, hair);
     if (h == 0) { return w.error; }
+    var to: f64[6];
+    # First whether all of them can go there, so that a refusal moves none.
+    var leads: *TawamiBuf = _tawami_leads(w);
+    if (jump == 0 && _tawami_buf_room(leads, leads.len + 2 * h.strands, sizeof(TawamiLead)) == 0) {
+        return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+    }
+    for (var i = 0; i < h.strands; i = i + 1) {
+        var by = 7 * i * (whole == 0);
+        if (_tawami_root_goes(w, _tawami_root_at(w, h.root + i), at + by, turn + by, whole, &to, 0) == 0) {
+            return w.error;
+        }
+    }
     for (var i = 0; i < h.strands; i = i + 1) {
         var r: *TawamiRoot = _tawami_root_at(w, h.root + i);
-        var to: f64[6];
-        if (_tawami_root_goes(w, r, at, turn, whole, &to) == 0) { return w.error; }
+        var by = 7 * i * (whole == 0);
+        _tawami_root_goes(w, r, at + by, turn + by, whole, &to, 1);
         if (jump == 1) {
             _tawami_root_jumps(w, h, r, &to);
         } else {
             _tawami_root_leads(w, r, &to);
-        }
-        if (whole == 0) {
-            at = at + 7;
-            turn = turn + 7;
         }
     }
     return w.error;
@@ -222,8 +236,8 @@ fn _tawami_root_leads(w: *TawamiWorld, r: *TawamiRoot, to: *f64): i64 {
 # and each strand leaves the head as it grew, and turns about itself with it. As tawami_lead, it is called before each
 # frame in which the head moves. An error code.
 #
-# Bodies stand still. So this is for a head that turns on its neck, or for hair without bodies. When a figure walks,
-# carry its world (tawami_carry).
+# This is for a head that turns on its neck, or for hair without bodies. When a figure walks, carry its world
+# (tawami_carry): then the head, as a body, and the hair stay where they are in it, and nothing has to be led.
 fn tawami_hair_lead(w: *TawamiWorld, hair, at: *f64, turn: *f64): i64 {
     return _tawami_head_goes(w, hair, at, turn, 1, 0);
 }

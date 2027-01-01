@@ -1,0 +1,68 @@
+# begun.cyr — what a call has begun can be taken back.
+#
+# A cloth is made of points, springs and much else, one after the other. When one of them is refused in the middle, by
+# a number or because there is no memory, all that came before it has to go again: whoever is refused leaves the world
+# as it was, but for the error (src/error.cyr). All of it stands at the ends of lists, so it is enough to know how long
+# these were.
+
+const _TAWAMI_LISTS = 27;
+
+# How long each of the lists was, and how many strands there were.
+struct _TawamiSoFar { many: i64[27]; strands; }
+
+# List `k` of those in which something is put behind the rest when it is added to a world.
+fn _tawami_grows(w: *TawamiWorld, k): *TawamiBuf {
+    if (k == 0) { return _tawami_place(w); }
+    if (k == 1) { return _tawami_was(w); }
+    if (k == 2) { return _tawami_speed(w); }
+    if (k == 3) { return _tawami_load(w); }
+    if (k == 4) { return _tawami_woven_row(w); }
+    if (k == 5) { return _tawami_springs(w); }
+    if (k == 6) { return _tawami_bends(w); }
+    if (k == 7) { return _tawami_twists(w); }
+    if (k == 8) { return _tawami_creases(w); }
+    if (k == 9) { return _tawami_meshes(w); }
+    if (k == 10) { return _tawami_plates(w); }
+    if (k == 11) { return _tawami_patches(w); }
+    if (k == 12) { return _tawami_cloths(w); }
+    if (k == 13) { return _tawami_solids(w); }
+    if (k == 14) { return _tawami_cubes(w); }
+    if (k == 15) { return _tawami_spots(w); }
+    if (k == 16) { return _tawami_riders(w); }
+    if (k == 17) { return _tawami_rides(w); }
+    if (k == 18) { return _tawami_rims(w); }
+    if (k == 19) { return _tawami_rim_of(w); }
+    if (k == 20) { return _tawami_kins(w); }
+    if (k == 21) { return _tawami_dents(w); }
+    if (k == 22) { return _tawami_heads(w); }
+    if (k == 23) { return _tawami_roots(w); }
+    if (k == 24) { return _tawami_ranks(w); }
+    if (k == 25) { return _tawami_tresses(w); }
+    return _tawami_knots(w);
+}
+
+# Notes how long the lists are, before a call begins to add to them.
+fn _tawami_so_far(w: *TawamiWorld, m: *_TawamiSoFar): i64 {
+    for (var k = 0; k < _TAWAMI_LISTS; k = k + 1) {
+        var b: *TawamiBuf = _tawami_grows(w, k);
+        m.many[k] = b.len;
+    }
+    m.strands = w.strands;
+    return 0;
+}
+
+# Takes away all that has come since then. Returns -1, as a call does that has nothing to show.
+fn _tawami_take_back(w: *TawamiWorld, m: *_TawamiSoFar): i64 {
+    # New strands also stand beside older ones, by fours (src/strand.cyr).
+    var b: *TawamiBuf = _tawami_tresses(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTress = _tawami_tress_at(w, i);
+        while (t.many > 0 && t.first[t.many - 1] >= m.many[0]) { t.many = t.many - 1; }
+    }
+    w.strands = m.strands;
+    for (var k = 0; k < _TAWAMI_LISTS; k = k + 1) {
+        b = _tawami_grows(w, k);
+        if (b.len > m.many[k]) { b.len = m.many[k]; }
+    }
+    return -1;
+}

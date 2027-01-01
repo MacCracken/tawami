@@ -1,0 +1,40 @@
+# every.fcyr — each public call of both bundles with numbers that it wasn't meant for, and with one allocation after the
+# other refused, all of these under poisoned memory (tests/every.cyr). tests/every.tcyr has a part of it for every
+# target. All odd numbers in all places were tried at home: that takes a minute.
+
+include "lib/sort.cyr"
+include "lib/args.cyr"
+include "lib/hisab.cyr"
+include "lib/katachi.cyr"
+include "lib/dravya.cyr"
+include "src/model.cyr"
+include "tests/random.cyr"
+include "tests/shapes.cyr"
+include "tests/every.cyr"
+include "tests/every-model.cyr"
+
+# Prints a text and a number.
+fn say(what: cstring, n) {
+    print(what, strlen(what));
+    fmt_int(n);
+    return 0;
+}
+
+# The harness.
+fn main() {
+    alloc_init();
+    odd_numbers(0, many_calls, 5);
+    var sum = refused_memory(0, many_calls, 1) + refused_world(1);
+    try_models();
+    odd_numbers(0, many_calls, 1);
+    sum = sum + refused_memory(0, many_calls, 1);
+    if (wrong > 0) { broken("a promise, so many times: ", wrong); }
+    say("fuzz: ", tried);
+    say(" times a public call with an odd number, refused: ", turned_down);
+    say("; and as many allocations refused, one after the other: ", sum);
+    println("");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

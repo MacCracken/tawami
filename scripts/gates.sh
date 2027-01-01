@@ -88,6 +88,15 @@ part_hygiene() {
     else
         skip "python3 or binutils, to write the kernels anew"
     fi
+    # docs/reference.md is what the comments say.
+    bash scripts/reference.sh > "$OUT/reference.md" && diff "$OUT/reference.md" docs/reference.md > "$OUT/reference.diff" \
+        || { head -12 "$OUT/reference.diff"; bad "docs/reference.md: bash scripts/reference.sh > docs/reference.md"; }
+    # Each public call is tried with odd numbers and without memory (tests/every.cyr).
+    local call
+    for call in $(grep -ohE '^fn tawami_[a-z_0-9]+' src/*.cyr | sed 's/^fn //') ; do
+        case $call in tawami_init | tawami_drop) continue ;; esac        # which make and end the world that is tried
+        grep -q "return \"$call\"; }" tests/every.cyr tests/every-model.cyr || bad "$call isn't among the calls of tests/every.cyr"
+    done
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current"; }
     each clean src/*.cyr programs/*.cyr tests/*.*cyr engine/src/*.cyr engine/tests/*.*cyr engine/programs/*.cyr
     each program programs/*.cyr

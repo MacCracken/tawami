@@ -30,10 +30,6 @@ struct TawamiBody {
     mover; gone;
 }
 
-# The address `p` as a pointer to bodies.
-#inline
-fn _tawami_as_bodies(p): *TawamiBody { return p; }
-
 # Body `i`, which is in range.
 #inline
 fn _tawami_body_at(w: *TawamiWorld, i): *TawamiBody {

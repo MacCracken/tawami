@@ -1258,7 +1258,7 @@ fn _tawami_next_sag_ones(w: *TawamiWorld, r: *TawamiPair, left): i64 {
     return 0;
 }
 
-# Prepares the desk of the kernel of _tawami_next_sag in the room at `room`.
+# Prepares the desk of the kernel of _tawami_next_sag_ones in the room at `room`.
 fn _tawami_sag_desk(w: *TawamiWorld, room): *i64 {
     var desk: *f64 = _tawami_f64s((room + 63) & (0 - 64));
     for (var k = 0; k < 4; k = k + 1) {

@@ -4,6 +4,7 @@
 include "src/error.cyr"
 include "src/buf.cyr"
 include "src/world.cyr"
+include "src/begun.cyr"
 include "src/crew.cyr"
 include "src/fours.cyr"
 include "src/more.cyr"

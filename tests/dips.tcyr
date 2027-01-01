@@ -5,6 +5,7 @@
 include "src/lib.cyr"
 include "tests/tell.cyr"
 include "tests/random.cyr"
+include "tests/surface.cyr"
 
 # Three f64s into `v`.
 fn set(v: *f64, x: f64, y: f64, z: f64) {
@@ -198,11 +199,53 @@ fn test_rest() {
     return 0;
 }
 
+# A cloth lies on a ball, and somebody leads a corner of it past the ball and down, a metre within a frame. Nobody can
+# stop a point that is led, and its threads have to go into the ball for that, whatever else stays where it was. Until
+# 0.7.0 the library waited for ever for that to be put right.
+fn test_led() {
+    test_group("a corner that is led past a ball");
+    var deep: f64 = 0.0;
+    var late: f64 = 0.0;
+    for (var steps = 4; steps <= 20; steps = steps + 8) {
+        var w: TawamiWorld;
+        var a: f64[3];
+        var b: f64[3];
+        var c: f64[3];
+        var f: TawamiFabric;
+        tawami_init(&w);
+        tawami_rate(&w, 60, steps);
+        set(&a, 0.05, 0.05, 0.05);
+        tawami_ball(&w, &a, 0.05, 0.4);
+        tawami_fabric(TAWAMI_COTTON_TWILL_253, &f);
+        set(&a, 0.0, 0.102, 0.0);
+        set(&b, 0.1, 0.0, 0.0);
+        set(&c, 0.0, 0.0, 0.1);
+        tawami_cloth(&w, &a, &b, &c, 4, 4, &f);
+        tawami_each_other(&w, 0.3);
+        for (var i = 0; i < 2; i = i + 1) { tawami_frame(&w); }
+        tawami_lead(&w, 0, 0.01, -1.0, 0.01);
+        tawami_frame(&w);
+        var p: f64[3];
+        tawami_where(&w, 0, &p);
+        deep = worse(deep, p[1] + 1.0);
+        for (var i = 0; i < 60; i = i + 1) { tawami_frame(&w); }
+        late = worse(late, deepest_patch(&w, 40));
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it goes on");
+        tawami_drop(&w);
+    }
+    told("how far the corner is from where it was led, m", deep);
+    told("how deep anything is in the ball a second later, m", late);
+    assert(deep == 0.0, "the corner is where it was led");
+    assert(late < 0.00001, "and the cloth has come out of the ball");
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
     test_flung();
     test_rest();
+    test_led();
     return verdict();
 }
 

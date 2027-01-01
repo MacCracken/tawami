@@ -412,6 +412,51 @@ fn test_refused() {
     return 0;
 }
 
+# A corner of a cloth is a metre away at once. Only what goes as fast as it has to look that far: when everybody did, a
+# cloth of 1,000 points took half a minute for two frames. Nothing may pass through anything all the same, which the
+# second program looks at in every small step.
+fn test_far() {
+    test_group("a corner that is pulled away");
+    var w: TawamiWorld;
+    var a: f64[3];
+    var b: f64[3];
+    var c: f64[3];
+    var f: TawamiFabric;
+    tawami_init(&w);
+    tawami_rate(&w, 1000, 1);
+    cotton(&f);
+    set(&a, 0.0, 0.0, 0.0);
+    set(&b, 0.5, 0.0, 0.0);
+    set(&c, 0.0, 0.0, 0.5);
+    tawami_cloth(&w, &a, &b, &c, 20, 20, &f);
+    tawami_each_other(&w, 0.3);
+    for (var i = 0; i < 20; i = i + 1) { tawami_frame(&w); }
+    var before: TawamiBuf;
+    _tawami_buf_init(&before);
+    assert(_tawami_buf_add(&before, tawami_points(&w), _TAWAMI_ROW) != 0, "there is memory");
+    var place: *TawamiBuf = _tawami_place(&w);
+    tawami_move(&w, 0, 0.7, 0.3, 0.7);
+    var found = 0;
+    var through = 0;
+    var most = 0;
+    for (var i = 0; i < 40; i = i + 1) {
+        memcpy(before.ptr, place.ptr, before.len * _TAWAMI_ROW);
+        tawami_frame(&w);
+        found = found + passed(&w, &before);
+        var pairs: *TawamiBuf = _tawami_closes(&w);
+        if (pairs.len > most) { most = pairs.len; }
+    }
+    through = crossings(&w);
+    told("pairs that are asked at the most, for each point", f64_from(most) / f64_from(tawami_points(&w)));
+    assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it goes on");
+    assert_eq(found, 0, "nothing passes through anything in 40 small steps");
+    assert_eq(through, 0, "and no thread goes through a face in the end");
+    assert(most < 300 * tawami_points(&w), "and not everybody is asked about everybody");      # it was 2357
+    _tawami_buf_drop(&before);
+    tawami_drop(&w);
+    return 0;
+}
+
 # Runs the suite.
 fn main() {
     alloc_init();
@@ -424,6 +469,7 @@ fn main() {
     test_fine();
     test_changes();
     test_refused();
+    test_far();
     return verdict();
 }
 

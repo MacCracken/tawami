@@ -288,8 +288,8 @@ fn _tawami_coat_sew(w: *TawamiWorld, c: *TawamiCoat): i64 {
     return fine;
 }
 
-# Notes for each corner of a coat, whose threads begin with patch `patch`, which others a side joins it to. 1, or 0
-# when memory is refused.
+# Notes for each corner of a coat, that of the solid which came last and whose threads begin with patch `patch`, which
+# others a side joins it to. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
     var rims: *TawamiBuf = _tawami_rims(w);
@@ -299,6 +299,8 @@ fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
     if (_tawami_buf_add(of, points - of.len, 8) == 0) { return 0; }
     var at: *i64 = _tawami_i64s(of.ptr);
     var b: *TawamiBuf = _tawami_patches(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var n: *TawamiSolid = _tawami_as_solids(solids.ptr) + solids.len - 1;
     # First how many each has, then where its list begins, and then who is in it.
     for (var turn = 0; turn < 2; turn = turn + 1) {
         var list: *i64 = _tawami_i64s(rims.ptr);
@@ -319,9 +321,8 @@ fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
                 }
             }
         }
-        for (var i = 0; i < points && turn == 0; i = i + 1) {
+        for (var i = n.first; i < points && turn == 0; i = i + 1) {
             var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), i);
-            var solids: *TawamiBuf = _tawami_solids(w);
             if (woven.w != -f64_from(solids.len) || at[i] == 0) { continue; }
             var many = at[i];
             at[i] = rims.len;

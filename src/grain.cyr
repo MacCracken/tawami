@@ -267,14 +267,19 @@ fn tawami_grains(w: *TawamiWorld): i64 {
 #must_use
 fn tawami_grain_radius(w: *TawamiWorld, id): f64 {
     var spans: *TawamiBuf = _tawami_g_spans(_tawami_grains(w));
-    for (var i = 0; i < spans.len; i = i + 1) {
-        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
-        if (id >= s.first && id < s.first + s.many) {
-            var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
-            return keep.w;
-        }
+    # The last span that begins at or before it: there can be as many as there are grains.
+    var low = 0;
+    var high = spans.len;
+    while (low < high) {
+        var half = (low + high) / 2;
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + half;
+        if (s.first <= id) { low = half + 1; } else { high = half; }
     }
-    return 0.0;
+    if (low == 0) { return 0.0; }
+    var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + low - 1;
+    if (id >= s.first + s.many) { return 0.0; }
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    return keep.w;
 }
 
 # ── who is near whom ────────────────────────────────────────────────────────────────────────────────────────────────

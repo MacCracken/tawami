@@ -82,6 +82,7 @@ fn shot(v: f64, each): f64 {
     var deep: f64 = 0.0;
     for (var i = 1; i <= 30; i = i + 1) {
         stand(&s, 0.03, -0.3 + v * f64_from(i) / 60.0, 0.02, 0.1 * f64_from(i));
+        if (f64_abs(s[1]) > 1.5) { break; }          # from there on it only tugs at what it has taken along
         tawami_body_lead(&w, ball, &s, &s + 24);
         tawami_frame(&w);
         deep = _tawami_more(deep, deepest(&w, ball));

@@ -21,7 +21,8 @@ include "lib/chrono.cyr"
 #
 # A world keeps the first error that happened to it, and after that every operation on it does nothing. So a scene can
 # be written without checking each call: tawami_error(w) at the end tells whether all of it worked. An operation that
-# is refused leaves the world as it was, but for that error.
+# is refused leaves the world as it was, but for that error. Only where memory runs out in the middle of a frame, of a
+# cut, or of tawami_solid_tears, things stay as they are by then, and no longer as they were.
 
 # Codes are append-only and never renumbered.
 enum TawamiErrorCode {
@@ -31,7 +32,7 @@ enum TawamiErrorCode {
     TAWAMI_ERR_MASS = 3;             # a mass outside its range
     TAWAMI_ERR_POINT = 4;            # there is no such point, or a spring from a point to itself
     TAWAMI_ERR_SPRING = 5;           # there is no such spring, or its length or stiffness is out of range
-    TAWAMI_ERR_COUNT = 6;            # too few or too many links, frames or steps
+    TAWAMI_ERR_COUNT = 6;            # too few or too many links, meshes, frames or steps
     TAWAMI_ERR_VALUE = 7;            # gravity, drag or a time that is not finite, negative or too large
     TAWAMI_ERR_LOST = 8;             # a point flew off to where no place is
     TAWAMI_ERR_BEND = 9;             # a stiffness against bending out of range, or points too close to bend
@@ -54,7 +55,7 @@ fn tawami_error_text(code): cstring {
     if (code == TAWAMI_ERR_MASS) { return "a mass is not above zero, or too large"; }
     if (code == TAWAMI_ERR_POINT) { return "there is no such point, or a spring goes from a point to itself"; }
     if (code == TAWAMI_ERR_SPRING) { return "there is no such spring, or its length or stiffness is out of range"; }
-    if (code == TAWAMI_ERR_COUNT) { return "too few or too many links, frames or steps"; }
+    if (code == TAWAMI_ERR_COUNT) { return "too few or too many links, meshes, frames or steps"; }
     if (code == TAWAMI_ERR_VALUE) { return "gravity, drag or a time is not finite, negative or too large"; }
     if (code == TAWAMI_ERR_LOST) { return "a point flew off: a speed or a stiffness is too large"; }
     if (code == TAWAMI_ERR_BEND) { return "a stiffness against bending is out of range, or points are too close"; }
@@ -299,6 +300,7 @@ struct TawamiWorld {
     # points have in common.
     thickest: f64; gone: f64; horizon: f64; turns; stopped;
     bulky;                                           # 1 when a single point is thicker than that (src/tiles.cyr)
+    hasty;                                           # 1 when something goes past several meshes in a small step
     # spare: where the next search puts the pairs; desk: what it works on.
     slacks: TawamiBuf; loaded: TawamiBuf; busy: TawamiBuf; anew;
     spare: TawamiBuf; desk: TawamiBuf;
@@ -801,10 +803,10 @@ fn _tawami_as_leads(p): *TawamiLead { return p; }
 fn tawami_lead(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     if (_tawami_has(w, id) == 0) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
-    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
-    if (p.w > 0.0) { tawami_hold(w, id); }
     var l: *TawamiLead = _tawami_as_leads(_tawami_buf_add(_tawami_leads(w), 1, sizeof(TawamiLead)));
     if (l == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    if (p.w > 0.0) { tawami_hold(w, id); }
     l.id = id;
     l.x = x;
     l.y = y;
@@ -844,6 +846,77 @@ fn tawami_how_fast(w: *TawamiWorld, id, out: *f64): i64 {
     out[1] = v.y;
     out[2] = v.z;
     return 1;
+}
+
+# --- begun.cyr ---
+
+# begun.cyr — what a call has begun can be taken back.
+#
+# A cloth is made of points, springs and much else, one after the other. When one of them is refused in the middle, by
+# a number or because there is no memory, all that came before it has to go again: whoever is refused leaves the world
+# as it was, but for the error (src/error.cyr). All of it stands at the ends of lists, so it is enough to know how long
+# these were.
+
+const _TAWAMI_LISTS = 27;
+
+# How long each of the lists was, and how many strands there were.
+struct _TawamiSoFar { many: i64[27]; strands; }
+
+# List `k` of those in which something is put behind the rest when it is added to a world.
+fn _tawami_grows(w: *TawamiWorld, k): *TawamiBuf {
+    if (k == 0) { return _tawami_place(w); }
+    if (k == 1) { return _tawami_was(w); }
+    if (k == 2) { return _tawami_speed(w); }
+    if (k == 3) { return _tawami_load(w); }
+    if (k == 4) { return _tawami_woven_row(w); }
+    if (k == 5) { return _tawami_springs(w); }
+    if (k == 6) { return _tawami_bends(w); }
+    if (k == 7) { return _tawami_twists(w); }
+    if (k == 8) { return _tawami_creases(w); }
+    if (k == 9) { return _tawami_meshes(w); }
+    if (k == 10) { return _tawami_plates(w); }
+    if (k == 11) { return _tawami_patches(w); }
+    if (k == 12) { return _tawami_cloths(w); }
+    if (k == 13) { return _tawami_solids(w); }
+    if (k == 14) { return _tawami_cubes(w); }
+    if (k == 15) { return _tawami_spots(w); }
+    if (k == 16) { return _tawami_riders(w); }
+    if (k == 17) { return _tawami_rides(w); }
+    if (k == 18) { return _tawami_rims(w); }
+    if (k == 19) { return _tawami_rim_of(w); }
+    if (k == 20) { return _tawami_kins(w); }
+    if (k == 21) { return _tawami_dents(w); }
+    if (k == 22) { return _tawami_heads(w); }
+    if (k == 23) { return _tawami_roots(w); }
+    if (k == 24) { return _tawami_ranks(w); }
+    if (k == 25) { return _tawami_tresses(w); }
+    return _tawami_knots(w);
+}
+
+# Notes how long the lists are, before a call begins to add to them.
+fn _tawami_so_far(w: *TawamiWorld, m: *_TawamiSoFar): i64 {
+    for (var k = 0; k < _TAWAMI_LISTS; k = k + 1) {
+        var b: *TawamiBuf = _tawami_grows(w, k);
+        m.many[k] = b.len;
+    }
+    m.strands = w.strands;
+    return 0;
+}
+
+# Takes away all that has come since then. Returns -1, as a call does that has nothing to show.
+fn _tawami_take_back(w: *TawamiWorld, m: *_TawamiSoFar): i64 {
+    # New strands also stand beside older ones, by fours (src/strand.cyr).
+    var b: *TawamiBuf = _tawami_tresses(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTress = _tawami_tress_at(w, i);
+        while (t.many > 0 && t.first[t.many - 1] >= m.many[0]) { t.many = t.many - 1; }
+    }
+    w.strands = m.strands;
+    for (var k = 0; k < _TAWAMI_LISTS; k = k + 1) {
+        b = _tawami_grows(w, k);
+        if (b.len > m.many[k]) { b.len = m.many[k]; }
+    }
+    return -1;
 }
 
 # --- crew.cyr ---
@@ -1371,7 +1444,7 @@ fn _tawami_remember_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_straighten, four bends at a time.
+# _tawami_straighten_ones, four bends at a time.
 fn _tawami_straighten_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -1466,7 +1539,7 @@ fn _tawami_straighten_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_bend_remember, four bends at a time. others: the speeds.
+# _tawami_bend_remember_ones, four bends at a time. others: the speeds.
 fn _tawami_bend_remember_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -1553,7 +1626,7 @@ fn _tawami_bend_remember_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_flatten, four twists at a time.
+# _tawami_flatten_ones, four twists at a time.
 fn _tawami_flatten_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -1661,7 +1734,7 @@ fn _tawami_flatten_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_twist_remember, four twists at a time. others: the speeds.
+# _tawami_twist_remember_ones, four twists at a time. others: the speeds.
 fn _tawami_twist_remember_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -1769,10 +1842,10 @@ fn _tawami_twist_remember_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_next_sag, for four pairs with a body at a time, from `from` on: where the first four begin of which one may
-# get into its body, or `to`, where they end. was: the row of places; moved: the row `load`. desk: _tawami_quick, its
-# flat and that turned round, four times each, `to`, the bytes of the row of each body in `felts`, these, and a bit for
-# each of the four that may.
+# _tawami_next_sag_ones, for four pairs with a body at a time, from `from` on: where the first four begin of which one
+# may get into its body, or `to`, where they end. was: the row of places; moved: the row `load`. desk: _tawami_quick,
+# its flat and that turned round, four times each, `to`, the bytes of the row of each body in `felts`, these, and a bit
+# for each of the four that may.
 fn _tawami_sag_fours(from, was, moved, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -18742,6 +18815,8 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
         _tawami_fail(w, TAWAMI_ERR_MEMORY);
         return -1;
     }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = tawami_points(w);
     for (var i = 0; i <= links; i = i + 1) {
         var part: f64 = f64_from(i) / n;
@@ -18754,6 +18829,7 @@ fn tawami_rope(w: *TawamiWorld, from: *f64, to: *f64, links, mass: f64, stretch:
             _tawami_patch(w, first + i - 1, first + i, -1);
         }
     }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_take_back(w, &all); }
     return first;
 }
 
@@ -18851,7 +18927,10 @@ fn tawami_stiffen(w: *TawamiWorld, first, links, stiffness: f64): i64 {
     if (_tawami_buf_room(_tawami_bends(w), tawami_bends(w) + links, sizeof(TawamiBend)) == 0) {
         return _tawami_fail(w, TAWAMI_ERR_MEMORY);
     }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     for (var i = 1; i < links; i = i + 1) { tawami_bend(w, first + i - 1, first + i, first + i + 1, stiffness); }
+    if (w.error != TAWAMI_ERR_NONE) { _tawami_take_back(w, &all); }
     return w.error;
 }
 
@@ -19338,8 +19417,6 @@ fn _tawami_combs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 #inline
 fn _tawami_as_tresses(p): *TawamiTress { return p; }
 #inline
-fn _tawami_as_knots(p): *TawamiKnot { return p; }
-#inline
 fn _tawami_as_combs(p): *TawamiComb { return p; }
 
 # Tress `i`, which is in range.
@@ -19440,7 +19517,7 @@ fn _tawami_turn_along(a: *f64, b: *f64, q: *f64, out: *f64): i64 {
 fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (links < 1 || links > _TAWAMI_LINKS) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
-    if (!(f.broad >= 0.0 && f.broad <= 1000.0) || !(f.hairs >= 0.0 && f.hairs <= 1000000000.0)) {
+    if (!(f.broad >= 0.0 && f.broad <= 1000.0) || !(f.hairs == 0.0 || (f.hairs >= 0.001 && f.hairs <= 1000000000.0))) {
         _tawami_fail(w, TAWAMI_ERR_VALUE);
         return -1;
     }
@@ -20878,11 +20955,13 @@ fn tawami_hair(w: *TawamiWorld, places: *f64, strands, links, f: *TawamiFibre, a
     fine = fine & (_tawami_buf_room(heads, heads.len + 1, sizeof(TawamiHead)) != 0);
     fine = fine & (_tawami_buf_room(roots, begin + strands, sizeof(TawamiRoot)) != 0);
     if (fine == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var from = tawami_points(w);
     for (var i = 0; i < strands; i = i + 1) {
         var row: *f64 = places + 3 * (links + 1) * i;
         var first = tawami_strand(w, row, links, f);
-        if (first < 0) { return -1; }
+        if (first < 0) { return _tawami_take_back(w, &all); }
         tawami_hold(w, first);
         tawami_hold(w, first + 1);
         var r: *TawamiRoot = _tawami_as_roots(_tawami_buf_add(roots, 1, sizeof(TawamiRoot)));
@@ -20915,7 +20994,8 @@ fn tawami_hair(w: *TawamiWorld, places: *f64, strands, links, f: *TawamiFibre, a
     h.cell = _tawami_cell_for(places, strands, links, f.hairs);
     h.away = away;
     h.ranks = _tawami_ranked(w, strands, links);
-    if (h.ranks < 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
+    if (h.ranks < 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_take_back(w, &all); }
     tawami_hair_crowds(w, heads.len - 1, 1.0);
     return heads.len - 1;
 }
@@ -20955,6 +21035,9 @@ fn tawami_hair_point(w: *TawamiWorld, hair, strand, j): i64 {
 fn tawami_hair_touches(w: *TawamiWorld, hair): i64 {
     var h: *TawamiHead = _tawami_head_at(w, hair);
     if (h == 0) { return w.error; }
+    if (_tawami_buf_room(_tawami_patches(w), tawami_patches(w) + h.strands * h.links, sizeof(TawamiPatch)) == 0) {
+        return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+    }
     for (var i = 0; i < h.strands; i = i + 1) {
         var first = h.first + i * (h.links + 1);
         for (var j = 1; j < h.links; j = j + 1) { tawami_thread(w, first + j, first + j + 1); }
@@ -20974,9 +21057,9 @@ fn _tawami_turn_by(q: *f64, v: *f64, out: *f64): i64 {
 }
 
 # Where root `r` goes: to `at` (three f64s), or with whole = 1 to where its home goes when the head's origin goes there;
-# turned as the quaternion at `turn` says. The places of its first two points into the six f64s at `out`, and its turn
-# into r.to. 1, or 0 when that is no place or no turn, and the error is noted.
-fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whole, out: *f64): i64 {
+# turned as the quaternion at `turn` says. The places of its first two points into the six f64s at `out`, and with
+# really = 1 its turn into r.to. 1, or 0 when that is no place or no turn, and the error is noted.
+fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whole, out: *f64, really): i64 {
     var q: f64[4];
     for (var k = 0; k < 4; k = k + 1) { q[k] = turn[k]; }
     if (_tawami_turn_like(&q, _tawami_field(r, offsetof(TawamiRoot, now))) == 0) {
@@ -20992,7 +21075,7 @@ fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whol
         _tawami_fail(w, TAWAMI_ERR_PLACE);
         return 0;
     }
-    for (var k = 0; k < 4; k = k + 1) { r.to[k] = q[k]; }
+    for (var k = 0; k < 4 && really == 1; k = k + 1) { r.to[k] = q[k]; }
     return 1;
 }
 
@@ -21001,18 +21084,26 @@ fn _tawami_root_goes(w: *TawamiWorld, r: *TawamiRoot, at: *f64, turn: *f64, whol
 fn _tawami_head_goes(w: *TawamiWorld, hair, at: *f64, turn: *f64, whole, jump): i64 {
     var h: *TawamiHead = _tawami_head_at(w, hair);
     if (h == 0) { return w.error; }
+    var to: f64[6];
+    # First whether all of them can go there, so that a refusal moves none.
+    var leads: *TawamiBuf = _tawami_leads(w);
+    if (jump == 0 && _tawami_buf_room(leads, leads.len + 2 * h.strands, sizeof(TawamiLead)) == 0) {
+        return _tawami_fail(w, TAWAMI_ERR_MEMORY);
+    }
+    for (var i = 0; i < h.strands; i = i + 1) {
+        var by = 7 * i * (whole == 0);
+        if (_tawami_root_goes(w, _tawami_root_at(w, h.root + i), at + by, turn + by, whole, &to, 0) == 0) {
+            return w.error;
+        }
+    }
     for (var i = 0; i < h.strands; i = i + 1) {
         var r: *TawamiRoot = _tawami_root_at(w, h.root + i);
-        var to: f64[6];
-        if (_tawami_root_goes(w, r, at, turn, whole, &to) == 0) { return w.error; }
+        var by = 7 * i * (whole == 0);
+        _tawami_root_goes(w, r, at + by, turn + by, whole, &to, 1);
         if (jump == 1) {
             _tawami_root_jumps(w, h, r, &to);
         } else {
             _tawami_root_leads(w, r, &to);
-        }
-        if (whole == 0) {
-            at = at + 7;
-            turn = turn + 7;
         }
     }
     return w.error;
@@ -21036,8 +21127,8 @@ fn _tawami_root_leads(w: *TawamiWorld, r: *TawamiRoot, to: *f64): i64 {
 # and each strand leaves the head as it grew, and turns about itself with it. As tawami_lead, it is called before each
 # frame in which the head moves. An error code.
 #
-# Bodies stand still. So this is for a head that turns on its neck, or for hair without bodies. When a figure walks,
-# carry its world (tawami_carry).
+# This is for a head that turns on its neck, or for hair without bodies. When a figure walks, carry its world
+# (tawami_carry): then the head, as a body, and the hair stay where they are in it, and nothing has to be led.
 fn tawami_hair_lead(w: *TawamiWorld, hair, at: *f64, turn: *f64): i64 {
     return _tawami_head_goes(w, hair, at, turn, 1, 0);
 }
@@ -21174,7 +21265,8 @@ fn _tawami_roots_on(w: *TawamiWorld, left): i64 {
 # x being the distance and g the force, both over those at the first yield. Going back it is elastic for twice as far,
 # and then takes 2·g(x/2) from where it turned, until it is back where it had turned before that (Masing 1926; the turns
 # that are still to come back to are what Madelung's rules keep). This is what a section of fibres does that are
-# elastic up to a limit (scripts/probes/bent.py). harden: the part of its stiffness that is left when all of it flows.
+# elastic up to a limit (scripts/probes/bending.py). harden: the part of its stiffness that is left when all of it
+# flows.
 # - limit: the force at the first yield. rest: the distance at which it has no force. low, high: between which forces,
 #   as pulls, it is elastic; they are 2·limit apart.
 # - way: in which direction it has yielded last, 1 or -1, and 0 before it ever has. top: how far it was then, over the
@@ -21211,8 +21303,6 @@ fn _tawami_as_creases(p): *TawamiCrease { return p; }
 fn _tawami_as_meshes(p): *TawamiMesh { return p; }
 #inline
 fn _tawami_as_plates(p): *TawamiPlate { return p; }
-#inline
-fn _tawami_as_play(p): *TawamiPlay { return p; }
 
 # Crease `i`, mesh `i` or plate `i`, which is in range.
 #inline
@@ -21882,6 +21972,8 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
         return -1;
     }
     # Every point stands for the fabric around it: half as much at a side, a quarter at a corner. So do the threads.
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = tawami_points(w);
     for (var j = 0; j <= n; j = j + 1) {
         var v: f64 = f64_from(j) / f64_from(n);
@@ -21891,8 +21983,9 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
             var u: f64 = f64_from(i) / f64_from(m);
             var wide: f64 = x;
             if (i == 0 || i == m) { wide = 0.5 * x; }
-            tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
+            var id = tawami_point(w, corner[0] + u * side[0] + v * down[0], corner[1] + u * side[1] + v * down[1],
               corner[2] + u * side[2] + v * down[2], f.mass * wide * high);
+            if (id < 0) { return _tawami_take_back(w, &all); }
             _tawami_weave(w, first + j * row + i, first, f64_from(i) * x, f64_from(j) * y);
         }
     }
@@ -21949,7 +22042,7 @@ fn _tawami_lay_cloth(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n
             }
         }
     }
-    if (w.error != TAWAMI_ERR_NONE) { return -1; }
+    if (w.error != TAWAMI_ERR_NONE) { return _tawami_take_back(w, &all); }
     var c: *TawamiCloth = _tawami_as_cloths(_tawami_buf_add(kept, 1, sizeof(TawamiCloth)));
     c.first = first;
     c.m = m;
@@ -22084,10 +22177,6 @@ fn tawami_fabric_text(which): cstring {
 #   metals have 0.01 to 0.1.
 struct TawamiSheet { density: f64; young: f64; poisson: f64; thick: f64; yields: f64; harden: f64; }
 
-# The address `p` as a pointer to one.
-#inline
-fn _tawami_as_sheet(p): *TawamiSheet { return p; }
-
 # 1 when a sheet can be made of this.
 #must_use
 fn _tawami_sheet_fits(s: *TawamiSheet): i64 {
@@ -22118,8 +22207,12 @@ fn tawami_sheet(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, s: 
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     var f: TawamiFabric;
     if (tawami_sheet_fabric(&f, s) == 0) { _tawami_fail(w, TAWAMI_ERR_FABRIC); return -1; }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = _tawami_lay_cloth(w, corner, side, down, m, n, &f, s);
-    if (first >= 0 && tawami_thick(w, first, (m + 1) * (n + 1), 0.5 * s.thick) != TAWAMI_ERR_NONE) { return -1; }
+    if (first >= 0 && tawami_thick(w, first, (m + 1) * (n + 1), 0.5 * s.thick) != TAWAMI_ERR_NONE) {
+        return _tawami_take_back(w, &all);
+    }
     return first;
 }
 
@@ -24254,10 +24347,13 @@ fn tawami_solid(w: *TawamiWorld, s: *TawamiShape, size: f64, stuff: *TawamiStuff
     var words = _TAWAMI_CELL * cells + _TAWAMI_FLOOR_SUMS * over + knots;
     for (var i = 0; i < words; i = i + 1) { desk[i] = 0.0; }
     for (var i = 0; i < knots; i = i + 1) { l.number[i] = -1; }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = _tawami_lay(w, s, &l, stuff);
     fl_free(desk);
-    if (first < 0 && w.error == TAWAMI_ERR_NONE) { _tawami_fail(w, TAWAMI_ERR_SHAPE); }
-    return first;
+    if (first >= 0) { return first; }
+    if (w.error == TAWAMI_ERR_NONE) { _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    return _tawami_take_back(w, &all);
 }
 
 # The same, once there is a desk to work on: the number of the first point, or -1 with an error, or without one when the
@@ -26040,8 +26136,8 @@ fn _tawami_coat_sew(w: *TawamiWorld, c: *TawamiCoat): i64 {
     return fine;
 }
 
-# Notes for each corner of a coat, whose threads begin with patch `patch`, which others a side joins it to. 1, or 0
-# when memory is refused.
+# Notes for each corner of a coat, that of the solid which came last and whose threads begin with patch `patch`, which
+# others a side joins it to. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
     var rims: *TawamiBuf = _tawami_rims(w);
@@ -26051,6 +26147,8 @@ fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
     if (_tawami_buf_add(of, points - of.len, 8) == 0) { return 0; }
     var at: *i64 = _tawami_i64s(of.ptr);
     var b: *TawamiBuf = _tawami_patches(w);
+    var solids: *TawamiBuf = _tawami_solids(w);
+    var n: *TawamiSolid = _tawami_as_solids(solids.ptr) + solids.len - 1;
     # First how many each has, then where its list begins, and then who is in it.
     for (var turn = 0; turn < 2; turn = turn + 1) {
         var list: *i64 = _tawami_i64s(rims.ptr);
@@ -26071,9 +26169,8 @@ fn _tawami_coat_rims(w: *TawamiWorld, patch): i64 {
                 }
             }
         }
-        for (var i = 0; i < points && turn == 0; i = i + 1) {
+        for (var i = n.first; i < points && turn == 0; i = i + 1) {
             var woven: *TawamiFour = _tawami_row(_tawami_woven_row(w), i);
-            var solids: *TawamiBuf = _tawami_solids(w);
             if (woven.w != -f64_from(solids.len) || at[i] == 0) { continue; }
             var many = at[i];
             at[i] = rims.len;
@@ -28432,7 +28529,8 @@ fn _tawami_rifts_drop(w: *TawamiWorld): i64 {
 # takes: how many joules a square metre of tearing takes. An error code.
 #
 # This has to come right after tawami_solid, before anything else is added to the world (else TAWAMI_ERR_SOLID): its
-# surface is made anew, cut along its cubes. To draw a solid that can tear, take tawami_skin.
+# surface is made anew, cut along its cubes. To draw a solid that can tear, take tawami_rind_places
+# and the others of its kind.
 fn tawami_solid_tears(w: *TawamiWorld, solid, s: *TawamiShape, strength: f64, takes: f64): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
     var n: *TawamiSolid = _tawami_solid_of(w, solid);
@@ -28507,7 +28605,17 @@ fn tawami_solid_tears(w: *TawamiWorld, solid, s: *TawamiShape, strength: f64, ta
 # Gives a solid that can tear another coat, in place of the one that it has. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_rift_coat_on(w: *TawamiWorld, r: *TawamiRift, n: *TawamiSolid, s: *TawamiShape): i64 {
-    # The old one is all that comes last in each list.
+    # The old one is all that comes last in each list. Its rims begin with the first of its
+    # points that has some, which may be one of the lattice.
+    var rims: *TawamiBuf = _tawami_rims(w);
+    var of: *TawamiBuf = _tawami_rim_of(w);
+    var until = rims.len;
+    for (var i = of.len - 1; i >= n.first; i = i - 1) {
+        var at = load64(of.ptr + 8 * i);
+        if (at > 0) { until = at; }
+    }
+    rims.len = until;
+    if (of.len > n.first) { of.len = n.first; }
     var row: *TawamiBuf = _tawami_place(w);
     row.len = n.corner;
     row = _tawami_was(w);
@@ -28566,7 +28674,7 @@ fn _tawami_rift_coat_on(w: *TawamiWorld, r: *TawamiRift, n: *TawamiSolid, s: *Ta
     }
     _tawami_count_anew(w);
     w.horizon = 0.0;
-    return fine & _tawami_rims_anew(w);
+    return fine & _tawami_coat_rims(w, n.patch);
 }
 
 # Where cube `i` stands in the lattice of its solid, three words at `out`.
@@ -29920,10 +30028,6 @@ struct TawamiBody {
     rub: f64;
     mover; gone;
 }
-
-# The address `p` as a pointer to bodies.
-#inline
-fn _tawami_as_bodies(p): *TawamiBody { return p; }
 
 # Body `i`, which is in range.
 #inline
@@ -33052,7 +33156,7 @@ fn _tawami_next_sag_ones(w: *TawamiWorld, r: *TawamiPair, left): i64 {
     return 0;
 }
 
-# Prepares the desk of the kernel of _tawami_next_sag in the room at `room`.
+# Prepares the desk of the kernel of _tawami_next_sag_ones in the room at `room`.
 fn _tawami_sag_desk(w: *TawamiWorld, room): *i64 {
     var desk: *f64 = _tawami_f64s((room + 63) & (0 - 64));
     for (var k = 0; k < 4; k = k + 1) {
@@ -33531,6 +33635,23 @@ fn _tawami_still(): f64 { return 0.000001; }
 
 # How many turns there are before something has to stop on its way.
 const _TAWAMI_DIP_TURNS = 12;
+
+# How many there are at most. It takes a few more than those until all have stopped that have to. But somebody who is
+# led (tawami_lead) doesn't stop, and takes a thread along into a body: then a turn comes that changes nothing any more.
+const _TAWAMI_DIP_MOST = 200;
+
+# Where all points are, as one number: another one when any of them is somewhere else.
+fn _tawami_seal(w: *TawamiWorld): i64 {
+    var p: *i64 = _tawami_i64s(_tawami_row(_tawami_place(w), 0) + 0);
+    var sum = 1469598103934665603;
+    for (var i = tawami_points(w); i > 0; i = i - 1) {
+        sum = (sum ^ p[0]) * 1099511628211;
+        sum = (sum ^ p[1]) * 1099511628211;
+        sum = (sum ^ p[2]) * 1099511628211;
+        p = p + 4;
+    }
+    return sum;
+}
 
 # The first pair from `r` on, of `left` pairs, whose patch may have dipped into its body: how many are left from there
 # on. As in _tawami_next_sag_ones: the straight line that touches the distance at a point is never above it, so it has
@@ -34012,7 +34133,8 @@ fn _tawami_out_again(w: *TawamiWorld, again): i64 {
     if (sunk.len == 0) { return reined; }
     var hh: f64 = 1.0 / (w.small * w.small);
     _tawami_goers_look(w);
-    for (var turn = 0; sunk.len > 0; turn = turn + 1) {
+    var seal = 0;
+    for (var turn = 0; sunk.len > 0 && turn < _TAWAMI_DIP_MOST; turn = turn + 1) {
         # What is squeezed between a body that moves and something else can't be right for both.
         if (turn == _TAWAMI_DIP_TURNS + 4 && w.goers > 0) { w.yields = 1; }
         w.dip_turns = w.dip_turns + 1;
@@ -34029,6 +34151,12 @@ fn _tawami_out_again(w: *TawamiWorld, again): i64 {
         }
         # The points of a solid may get into a body by it, and what puts them right may dip another part of it in.
         if (_tawami_ride_right(w, turn >= _TAWAMI_DIP_TURNS) < 0 || _tawami_sunk_again(w) == 0) { return -1; }
+        # From then on nothing happens but that they stop. Who is led doesn't, and nobody else can help it.
+        if (turn > _TAWAMI_DIP_TURNS + 4 && sunk.len > 0) {
+            var now = _tawami_seal(w);
+            if (now == seal) { break; }
+            seal = now;
+        }
     }
     w.dips = w.dips + 1;
     _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);     # they have moved since
@@ -34073,7 +34201,8 @@ fn _tawami_go_home(w: *TawamiWorld, i): i64 {
 
 # When neither rule of a small step gives way, that nothing is deeper in a body and that nothing passes through
 # anything: what is in a body stays where it was, and so does what is in its way then, until both are kept. In the end
-# they are, as all of it could have stayed. 1, or 0 when memory is refused.
+# they are, as all of it could have stayed, but for somebody who is led: then it ends when nothing changes any more.
+# 1, or 0 when memory is refused.
 #must_use
 fn _tawami_stay(w: *TawamiWorld): i64 {
     var pairs: *TawamiBuf = _tawami_pairs(w);
@@ -34081,7 +34210,9 @@ fn _tawami_stay(w: *TawamiWorld): i64 {
     var sunk: *TawamiBuf = _tawami_sunk(w);
     var tasks = _tawami_tasks(pairs.len, _TAWAMI_PAIRS);
     if (w.goers > 0) { w.yields = 1; }               # nobody could have stayed in the way of a body that moves
-    while (1 == 1) {
+    var seal = 0;
+    var known = 0;                                   # 1 when what they feel where they are now is in `nexts`
+    for (var turn = 0; turn < _TAWAMI_DIP_MOST && known == 0; turn = turn + 1) {
         _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
         _tawami_for_awake(w, &_tawami_feel_some, 1);
         _tawami_notes_clear(w, tasks);
@@ -34101,12 +34232,18 @@ fn _tawami_stay(w: *TawamiWorld): i64 {
             }
             found = found + 1;
         }
-        if (found == 0) { break; }
+        if (found == 0) {
+            known = 1;
+            break;
+        }
         w.dip_stops = w.dip_stops + found;
         _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);
         if (_tawami_stop_all(w) == 0) { return 0; }
+        var now = _tawami_seal(w);
+        known = now == seal;
+        seal = now;
     }
-    w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT;
+    if (known == 1) { w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT; }
     return 1;
 }
 
@@ -35184,10 +35321,10 @@ fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
 
 # 1 when the last search looked much further than one would now, as something was very fast then, and has found so much
 # that it is worth another one: else everybody goes on asking about pairs that are far from each other. Only where there
-# are thick single points, as grains are.
+# are thick single points, as grains are, or where that was very much further.
 fn _tawami_too_wide(w: *TawamiWorld, far: f64): i64 {
     var b: *TawamiBuf = _tawami_closes(w);
-    if (w.bulky == 0 || b.len < 20 * tawami_points(w)) { return 0; }
+    if ((w.bulky == 0 && w.hasty == 0) || b.len < 20 * tawami_points(w)) { return 0; }
     return w.horizon - w.thickest > 1.5 * _tawami_foresight(w, far);
 }
 
@@ -36968,14 +37105,19 @@ fn tawami_grains(w: *TawamiWorld): i64 {
 #must_use
 fn tawami_grain_radius(w: *TawamiWorld, id): f64 {
     var spans: *TawamiBuf = _tawami_g_spans(_tawami_grains(w));
-    for (var i = 0; i < spans.len; i = i + 1) {
-        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + i;
-        if (id >= s.first && id < s.first + s.many) {
-            var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
-            return keep.w;
-        }
+    # The last span that begins at or before it: there can be as many as there are grains.
+    var low = 0;
+    var high = spans.len;
+    while (low < high) {
+        var half = (low + high) / 2;
+        var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + half;
+        if (s.first <= id) { low = half + 1; } else { high = half; }
     }
-    return 0.0;
+    if (low == 0) { return 0.0; }
+    var s: *TawamiSpan = _tawami_as_spans(spans.ptr) + low - 1;
+    if (id >= s.first + s.many) { return 0.0; }
+    var keep: *TawamiFour = _tawami_row(_tawami_was(w), id);
+    return keep.w;
 }
 
 # ── who is near whom ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -38701,6 +38843,10 @@ const _TAWAMI_TILE_PAIRS = 512;
 #inline
 fn _tawami_tile_steps_ahead(): f64 { return 12.0; }
 
+# The same when something goes past several meshes in one of them. Then the next one looks anew anyway.
+#inline
+fn _tawami_tile_steps_hasty(): f64 { return 1.5; }
+
 # How many times as far as the search itself looks tiles are looked for that may come near.
 #must_use
 #inline
@@ -39314,17 +39460,19 @@ fn _tawami_tile_swell(w: *TawamiWorld, about, k): i64 {
 
 # How far tiles a and b have to look for each other in a search that looks as far as `far` at most: some small steps
 # ahead, by how fast these two go against each other in the one that begins. What lies still beside a fast grain isn't
-# looked at any more closely for that. Where there are no thick single points all look equally far: then most things go
-# as fast as others, and a search lasts longer that way.
+# looked at any more closely for that. Where there are no thick single points, and nothing goes past several meshes at
+# once, all look equally far: then most things go as fast as others, and a search lasts longer that way.
 fn _tawami_tile_far(w: *TawamiWorld, a, b, far: f64): f64 {
-    if (w.bulky == 0) { return far; }
+    if (w.bulky == 0 && w.hasty == 0) { return far; }
     var x: *TawamiTile = _tawami_tile_at(w, a);
     var y: *TawamiTile = _tawami_tile_at(w, b);
     var u: f64 = x.sx - y.sx;
     var v: f64 = x.sy - y.sy;
     var z: f64 = x.sz - y.sz;
     var step: f64 = f64_sqrt(u * u + v * v + z * z) + x.swing + y.swing;
-    return _tawami_less(far, w.thickest + _tawami_more(_tawami_tile_steps_ahead() * step, 0.002));
+    var ahead: f64 = _tawami_tile_steps_ahead();
+    if (w.hasty == 1) { ahead = _tawami_tile_steps_hasty(); }
+    return _tawami_less(far, w.thickest + _tawami_more(ahead * step, 0.002));
 }
 
 # 1 when both of two tiles are single points, which don't touch here.
@@ -39988,6 +40136,12 @@ fn _tawami_box_of(row: *TawamiBuf, e: *TawamiPatch, box: *TawamiBox): i64 {
     return 0;
 }
 
+# A search that looks this many times further than it should, as something is so fast, does so only for what is as fast:
+# else one corner that is pulled away makes everybody look at everybody (src/tiles.cyr). That has to be done anew in
+# each small step, so it is worth it only from so many threads and faces on. With fewer, all pairs are found once.
+const _TAWAMI_HASTY = 8;
+const _TAWAMI_HASTY_FROM = 1500;
+
 # How far a search may look: not quite half as far as a thread is long, on the average. In the coat of a solid it is
 # twice that, as what is less than a cube apart there is left out (_tawami_no_kin).
 fn _tawami_measure_mesh(w: *TawamiWorld): i64 {
@@ -40584,18 +40738,25 @@ fn _tawami_near_desk(w: *TawamiWorld, s: *TawamiSearch, room): *i64 {
 # numbers. 1, or 0 when memory is refused.
 #must_use
 fn _tawami_pair_all(out: *TawamiBuf, r: *TawamiClose, ids: *i64, dists: *f64, many): i64 {
-    for (var i = 1; i < many; i = i + 1) {
-        var x = ids[i];
-        var far: f64 = dists[i];
-        var j = i;
-        while (j > 0) {
-            if (ids[j - 1] <= x) { break; }
-            ids[j] = ids[j - 1];
-            dists[j] = dists[j - 1];
-            j = j - 1;
+    # Mostly there are a few. When something is very fast there are thousands: then first those that are far from each
+    # other in the list change places (Shell, 1959).
+    var wide = 1;
+    while (wide < many / 9) { wide = 3 * wide + 1; }
+    while (wide > 0) {
+        for (var i = wide; i < many; i = i + 1) {
+            var x = ids[i];
+            var far: f64 = dists[i];
+            var j = i;
+            while (j >= wide) {
+                if (ids[j - wide] <= x) { break; }
+                ids[j] = ids[j - wide];
+                dists[j] = dists[j - wide];
+                j = j - wide;
+            }
+            ids[j] = x;
+            dists[j] = far;
         }
-        ids[j] = x;
-        dists[j] = far;
+        wide = wide / 3;
     }
     if (_tawami_buf_room(out, out.len + many, sizeof(TawamiFound)) == 0) { return 0; }
     var to: *TawamiFound = _tawami_as_founds(out.ptr) + out.len;
@@ -40864,6 +41025,7 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved):
     }
     w.thickest = 2.0 * thickest;
     w.bulky = alone > thickest;
+    w.hasty = patches >= _TAWAMI_HASTY_FROM && far > f64_from(_TAWAMI_HASTY) * w.mesh;
     w.horizon = far + w.thickest;
     w.gone = 0.0;
     var old: *TawamiBuf = _tawami_closes(w);
@@ -41720,7 +41882,6 @@ const _TAWAMI_CELLS = 65536;
 
 # How many points a task has at least, and cells.
 const _TAWAMI_STALLS = 512;
-const _TAWAMI_CORNERS = 1024;
 
 # Where a point is in the grid: how far from the corner that is nearest, as parts of a cell, and the number of the first
 # of the 27 corners around that.
@@ -44231,6 +44392,12 @@ fn _tawami_steps_whole(w: *TawamiWorld, count, drag: f64, learn: f64): i64 {
     return count;
 }
 
+# What is refused a place while the world moves, as a thread that tears far away, has flown off.
+fn _tawami_gone_far(w: *TawamiWorld): i64 {
+    if (w.error == TAWAMI_ERR_PLACE) { w.error = TAWAMI_ERR_LOST; }
+    return 0;
+}
+
 # The world moves on by one frame. An error code: TAWAMI_ERR_LOST when a point flew off.
 fn tawami_frame(w: *TawamiWorld): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return w.error; }
@@ -44250,6 +44417,7 @@ fn tawami_frame(w: *TawamiWorld): i64 {
     _tawami_crew_up(w);
     _tawami_steps(w, w.steps, w.drag, 0.0);
     _tawami_crew_down(w);
+    _tawami_gone_far(w);
     if (w.nap > 0.0 && w.error == TAWAMI_ERR_NONE) { _tawami_nap_off(w); }
     return w.error;
 }
@@ -44342,6 +44510,7 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
         _tawami_steps(w, w.steps, drag, drag * 0.5);
     }
     _tawami_crew_down(w);
+    _tawami_gone_far(w);
     return w.error;
 }
 

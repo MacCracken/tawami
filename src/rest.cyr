@@ -84,6 +84,7 @@ fn tawami_settle(w: *TawamiWorld, seconds: f64): i64 {
         _tawami_steps(w, w.steps, drag, drag * 0.5);
     }
     _tawami_crew_down(w);
+    _tawami_gone_far(w);
     return w.error;
 }
 

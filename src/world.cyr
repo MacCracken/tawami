@@ -144,6 +144,7 @@ struct TawamiWorld {
     # points have in common.
     thickest: f64; gone: f64; horizon: f64; turns; stopped;
     bulky;                                           # 1 when a single point is thicker than that (src/tiles.cyr)
+    hasty;                                           # 1 when something goes past several meshes in a small step
     # spare: where the next search puts the pairs; desk: what it works on.
     slacks: TawamiBuf; loaded: TawamiBuf; busy: TawamiBuf; anew;
     spare: TawamiBuf; desk: TawamiBuf;
@@ -646,10 +647,10 @@ fn _tawami_as_leads(p): *TawamiLead { return p; }
 fn tawami_lead(w: *TawamiWorld, id, x: f64, y: f64, z: f64): i64 {
     if (_tawami_has(w, id) == 0) { return w.error; }
     if (_tawami_near(x, y, z) == 0) { return _tawami_fail(w, TAWAMI_ERR_PLACE); }
-    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
-    if (p.w > 0.0) { tawami_hold(w, id); }
     var l: *TawamiLead = _tawami_as_leads(_tawami_buf_add(_tawami_leads(w), 1, sizeof(TawamiLead)));
     if (l == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+    if (p.w > 0.0) { tawami_hold(w, id); }
     l.id = id;
     l.x = x;
     l.y = y;

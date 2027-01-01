@@ -17,6 +17,23 @@ fn _tawami_still(): f64 { return 0.000001; }
 # How many turns there are before something has to stop on its way.
 const _TAWAMI_DIP_TURNS = 12;
 
+# How many there are at most. It takes a few more than those until all have stopped that have to. But somebody who is
+# led (tawami_lead) doesn't stop, and takes a thread along into a body: then a turn comes that changes nothing any more.
+const _TAWAMI_DIP_MOST = 200;
+
+# Where all points are, as one number: another one when any of them is somewhere else.
+fn _tawami_seal(w: *TawamiWorld): i64 {
+    var p: *i64 = _tawami_i64s(_tawami_row(_tawami_place(w), 0) + 0);
+    var sum = 1469598103934665603;
+    for (var i = tawami_points(w); i > 0; i = i - 1) {
+        sum = (sum ^ p[0]) * 1099511628211;
+        sum = (sum ^ p[1]) * 1099511628211;
+        sum = (sum ^ p[2]) * 1099511628211;
+        p = p + 4;
+    }
+    return sum;
+}
+
 # The first pair from `r` on, of `left` pairs, whose patch may have dipped into its body: how many are left from there
 # on. As in _tawami_next_sag_ones: the straight line that touches the distance at a point is never above it, so it has
 # to come deep enough, from each of the points, and to fall. What they feel where they are now is in `nexts`.
@@ -497,7 +514,8 @@ fn _tawami_out_again(w: *TawamiWorld, again): i64 {
     if (sunk.len == 0) { return reined; }
     var hh: f64 = 1.0 / (w.small * w.small);
     _tawami_goers_look(w);
-    for (var turn = 0; sunk.len > 0; turn = turn + 1) {
+    var seal = 0;
+    for (var turn = 0; sunk.len > 0 && turn < _TAWAMI_DIP_MOST; turn = turn + 1) {
         # What is squeezed between a body that moves and something else can't be right for both.
         if (turn == _TAWAMI_DIP_TURNS + 4 && w.goers > 0) { w.yields = 1; }
         w.dip_turns = w.dip_turns + 1;
@@ -514,6 +532,12 @@ fn _tawami_out_again(w: *TawamiWorld, again): i64 {
         }
         # The points of a solid may get into a body by it, and what puts them right may dip another part of it in.
         if (_tawami_ride_right(w, turn >= _TAWAMI_DIP_TURNS) < 0 || _tawami_sunk_again(w) == 0) { return -1; }
+        # From then on nothing happens but that they stop. Who is led doesn't, and nobody else can help it.
+        if (turn > _TAWAMI_DIP_TURNS + 4 && sunk.len > 0) {
+            var now = _tawami_seal(w);
+            if (now == seal) { break; }
+            seal = now;
+        }
     }
     w.dips = w.dips + 1;
     _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);     # they have moved since
@@ -558,7 +582,8 @@ fn _tawami_go_home(w: *TawamiWorld, i): i64 {
 
 # When neither rule of a small step gives way, that nothing is deeper in a body and that nothing passes through
 # anything: what is in a body stays where it was, and so does what is in its way then, until both are kept. In the end
-# they are, as all of it could have stayed. 1, or 0 when memory is refused.
+# they are, as all of it could have stayed, but for somebody who is led: then it ends when nothing changes any more.
+# 1, or 0 when memory is refused.
 #must_use
 fn _tawami_stay(w: *TawamiWorld): i64 {
     var pairs: *TawamiBuf = _tawami_pairs(w);
@@ -566,7 +591,9 @@ fn _tawami_stay(w: *TawamiWorld): i64 {
     var sunk: *TawamiBuf = _tawami_sunk(w);
     var tasks = _tawami_tasks(pairs.len, _TAWAMI_PAIRS);
     if (w.goers > 0) { w.yields = 1; }               # nobody could have stayed in the way of a body that moves
-    while (1 == 1) {
+    var seal = 0;
+    var known = 0;                                   # 1 when what they feel where they are now is in `nexts`
+    for (var turn = 0; turn < _TAWAMI_DIP_MOST && known == 0; turn = turn + 1) {
         _tawami_was_ahead(w, _TAWAMI_AHEAD_NEXT);
         _tawami_for_awake(w, &_tawami_feel_some, 1);
         _tawami_notes_clear(w, tasks);
@@ -586,11 +613,17 @@ fn _tawami_stay(w: *TawamiWorld): i64 {
             }
             found = found + 1;
         }
-        if (found == 0) { break; }
+        if (found == 0) {
+            known = 1;
+            break;
+        }
         w.dip_stops = w.dip_stops + found;
         _tawami_was_ahead(w, _TAWAMI_AHEAD_STIRRED);
         if (_tawami_stop_all(w) == 0) { return 0; }
+        var now = _tawami_seal(w);
+        known = now == seal;
+        seal = now;
     }
-    w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT;
+    if (known == 1) { w.ahead = w.ahead | _TAWAMI_AHEAD_NEXT; }
     return 1;
 }

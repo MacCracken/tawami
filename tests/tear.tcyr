@@ -1,5 +1,5 @@
 # Tests for src/tear.cyr: what a cut leaves of the rules, who may tear, and the strengths. The laws of tearing are in
-# tests/tear-test.tcyr.
+# tests/rip.tcyr.
 
 include "lib/float_text.cyr"
 include "lib/assert.cyr"

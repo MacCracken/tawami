@@ -182,6 +182,14 @@ fn wrong(): i64 {
     assert(t == Err, "a cloth of less than nothing is refused");
     assert(err.entity == e, "and it is said whose it is");
     println(kiran_error_text(&err));
+    # A level may say anything. This cloth would have a million meshes.
+    kiran_cloth_init(&c, 1.0, 1.0);
+    c.mesh = 0.001;
+    t, v = kiran_set(w, e, &c, &err);
+    must(t, &err);
+    t, v = kiran_physics_step(w, &err);
+    assert(t == Err && err.entity == e, "and so is one of a million meshes");
+    println(kiran_error_text(&err));
     return kiran_world_free(w);
 }
 

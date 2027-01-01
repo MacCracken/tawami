@@ -211,7 +211,7 @@ fn _tawami_remember_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_straighten, four bends at a time.
+# _tawami_straighten_ones, four bends at a time.
 fn _tawami_straighten_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -306,7 +306,7 @@ fn _tawami_straighten_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_bend_remember, four bends at a time. others: the speeds.
+# _tawami_bend_remember_ones, four bends at a time. others: the speeds.
 fn _tawami_bend_remember_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -393,7 +393,7 @@ fn _tawami_bend_remember_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_flatten, four twists at a time.
+# _tawami_flatten_ones, four twists at a time.
 fn _tawami_flatten_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -501,7 +501,7 @@ fn _tawami_flatten_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_twist_remember, four twists at a time. others: the speeds.
+# _tawami_twist_remember_ones, four twists at a time. others: the speeds.
 fn _tawami_twist_remember_fours(from, places, others, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86
@@ -609,10 +609,10 @@ fn _tawami_twist_remember_fours(from, places, others, desk): i64 {
     return left;
 }
 
-# _tawami_next_sag, for four pairs with a body at a time, from `from` on: where the first four begin of which one may
-# get into its body, or `to`, where they end. was: the row of places; moved: the row `load`. desk: _tawami_quick, its
-# flat and that turned round, four times each, `to`, the bytes of the row of each body in `felts`, these, and a bit for
-# each of the four that may.
+# _tawami_next_sag_ones, for four pairs with a body at a time, from `from` on: where the first four begin of which one
+# may get into its body, or `to`, where they end. was: the row of places; moved: the row `load`. desk: _tawami_quick,
+# its flat and that turned round, four times each, `to`, the bytes of the row of each body in `felts`, these, and a bit
+# for each of the four that may.
 fn _tawami_sag_fours(from, was, moved, desk): i64 {
     var left = from;
     #ifdef CYRIUS_ARCH_X86

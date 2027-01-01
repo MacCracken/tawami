@@ -1,0 +1,934 @@
+# every.cyr — each public call, on a small world with everything in it, with numbers that it wasn't meant for, and with
+# one allocation after the other refused: for tests/every.tcyr and tests/every.fcyr. Each number that a call is given
+# goes through one() or num(), so that any of them can be something else in its place. Who is refused has to leave the
+# world as it was (src/error.cyr). The calls of the second bundle are in tests/every-model.cyr. The gate looks whether
+# one is missing. Include this after the library, tests/random.cyr and tests/shapes.cyr.
+
+var asked = 0;                                       # how many numbers the call going on has asked for
+var other = -1;                                      # which of them is something else
+var odd_one = 0;                                     # and what: see one() and num()
+
+const ODD = 16;                                      # how many such there are
+
+# A number of a call: x, or something else in its place.
+fn one(x: f64): f64 {
+    asked = asked + 1;
+    if (asked - 1 != other) { return x; }
+    var k = odd_one;
+    if (k == 0) { return 0x7FF8000000000000; }                   # no number
+    if (k == 1) { return 0x7FF0000000000000; }                   # without end
+    if (k == 2) { return 0xFFF0000000000000; }
+    if (k == 3) {                                                # the smallest one
+        var bits: i64[1];
+        bits[0] = 1;
+        var least: f64 = load64(&bits);
+        return least;
+    }
+    if (k == 4) { return 0x7FEFFFFFFFFFFFFF; }                   # the largest one
+    if (k == 5) { return 0xFFEFFFFFFFFFFFFF; }
+    if (k == 6) { return 0x8000000000000000; }                   # -0
+    if (k == 7) { return 0.0; }
+    if (k == 8) { return -1.0; }
+    if (k == 9) { return 1.0; }
+    if (k == 10) { return 0.000000000001; }
+    if (k == 11) { return 999999.0; }
+    if (k == 12) { return 1000000000000000000000000000000.0; }
+    if (k == 13) { return -x; }
+    if (k == 14) { return 1.5 * x; }
+    return 0.5;
+}
+
+# A whole number of a call, such as a count or the number of something.
+fn num(x): i64 {
+    asked = asked + 1;
+    if (asked - 1 != other) { return x; }
+    var k = odd_one;
+    if (k == 0) { return 0; }
+    if (k == 1) { return -1; }
+    if (k == 2) { return x + 1; }
+    if (k == 3) { return x - 1; }
+    if (k == 4) { return 1; }
+    if (k == 5) { return 2; }
+    if (k == 6) { return 65; }
+    if (k == 7) { return 1009; }
+    if (k == 8) { return 100000007; }
+    if (k == 9) { return 0x7FFFFFFFFFFFFFFF; }
+    if (k == 10) { return 0x8000000000000000; }
+    if (k == 11) { return 0x100000000; }
+    if (k == 12) { return 0x2000000000000001; }                  # times 8 or more it is small again
+    return 0x0555555555555556;                                   # and this one times 24 or 48
+}
+
+# How long an array of a call is. More than there is would be a lie that nobody can see through, as a wrong address is:
+# only what can't be true is tried.
+fn count(x): i64 {
+    var n = num(x);
+    if (n > x && n < 0x0100000000000000) { return x; }
+    return n;
+}
+
+var SLOTS: f64[400];                                 # arrays that calls are given, 16 numbers for each
+var WORDS: i64[256];
+
+# The address `p` as a pointer to f64s.
+fn floats(p): *f64 { return p; }
+
+# Three numbers of a call as an array, in slot `i`.
+fn three(i, x: f64, y: f64, z: f64): *f64 {
+    var p: *f64 = floats(&SLOTS + 128 * i);
+    p[0] = one(x);
+    p[1] = one(y);
+    p[2] = one(z);
+    return p;
+}
+
+# A quaternion of a call, in slot `i`.
+fn four(i, x: f64, y: f64, z: f64, w: f64): *f64 {
+    var p: *f64 = three(i, x, y, z);
+    p[3] = one(w);
+    return p;
+}
+
+var THINGS: i64[16];                                 # what is where in the world: see every_world
+const FLOOR = 0;
+const BALL = 1;
+const ROPE = 2;
+const CLOTH = 3;
+const SHEET = 4;
+const LOAF = 5;
+const LUMP = 6;
+const STRAND = 7;
+const HAIR = 8;
+const SAND = 9;
+const LOOSE = 10;
+const PLAIN = 11;
+const FRESH = 12;
+
+var SHAPE = 0;                                       # a box, as a Shape
+var ROOM = 0;                                        # where calls write many numbers
+
+# The fabric of a call.
+fn a_fabric(): *TawamiFabric {
+    var f: *TawamiFabric = a_fabric_at(&SLOTS + 1024);
+    f.mass = one(0.15);
+    f.along = one(2000.0);
+    f.across = one(1500.0);
+    f.shear = one(40.0);
+    f.bend_along = one(0.00001);
+    f.bend_across = one(0.000008);
+    return f;
+}
+
+# The address `p` as a pointer to one.
+fn a_fabric_at(p): *TawamiFabric { return p; }
+
+# The sheet of a call.
+fn a_sheet(): *TawamiSheet {
+    var s: *TawamiSheet = a_sheet_at(&SLOTS + 1152);
+    s.density = one(2700.0);
+    s.young = one(70000000000.0);
+    s.poisson = one(0.33);
+    s.thick = one(0.0003);
+    s.yields = one(30000000.0);
+    s.harden = one(0.02);
+    return s;
+}
+
+# The address `p` as a pointer to one.
+fn a_sheet_at(p): *TawamiSheet { return p; }
+
+# What a solid of a call is made of.
+fn a_stuff(): *TawamiStuff {
+    var s: *TawamiStuff = as_stuff(&SLOTS + 1280);
+    s.density = one(1000.0);
+    s.young = one(50000.0);
+    s.poisson = one(0.45);
+    return s;
+}
+
+# The fibre of a call.
+fn a_fibre(): *TawamiFibre {
+    var f: *TawamiFibre = a_fibre_at(&SLOTS + 1408);
+    tawami_fibre_hair(f, 300.0);
+    f.mass = one(f.mass);
+    f.bend = one(f.bend);
+    f.twist = one(f.twist);
+    f.stretch = one(f.stretch);
+    f.broad = one(f.broad);
+    f.hairs = one(f.hairs);
+    return f;
+}
+
+# The address `p` as a pointer to one.
+fn a_fibre_at(p): *TawamiFibre { return p; }
+
+# The air of a call.
+fn an_air(): *TawamiAir {
+    var a: *TawamiAir = an_air_at(&SLOTS + 1536);
+    a.x = one(2.0);
+    a.y = one(0.0);
+    a.z = one(0.5);
+    a.density = one(1.225);
+    a.plate = one(1.2);
+    a.round = one(1.1);
+    a.skin = one(0.005);
+    return a;
+}
+
+# The address `p` as a pointer to one.
+fn an_air_at(p): *TawamiAir { return p; }
+
+# The sand of a call.
+fn a_sand(): *TawamiSand {
+    var s: *TawamiSand = a_sand_at(&SLOTS + 1664);
+    s.radius = one(0.004);
+    s.uneven = one(0.1);
+    s.density = one(2650.0);
+    s.slope = one(0.67);
+    s.sticks = one(100.0);
+    return s;
+}
+
+# The address `p` as a pointer to one.
+fn a_sand_at(p): *TawamiSand { return p; }
+
+# The places of strands that hang and have a wave: `strands` of them with 4 links, at ROOM. Some of their numbers are
+# those of the call.
+fn places(strands, x: f64): *f64 {
+    var p: *f64 = floats(ROOM);
+    for (var i = 0; i < 5 * strands; i = i + 1) {
+        p[3 * i] = x + 0.01 * f64_from(i / 5) + 0.002 * f64_from(i % 2);
+        p[3 * i + 1] = 0.6 - 0.02 * f64_from(i % 5);
+        p[3 * i + 2] = 0.5;
+    }
+    p[0] = one(p[0]);
+    p[7] = one(p[7]);
+    p[15 * strands - 1] = one(p[15 * strands - 1]);
+    return p;
+}
+
+# The address `p` as a pointer to the room for a shape.
+fn a_shape_at(p): *Shape { return p; }
+
+# The shape of a call: a box from -3 to 3 cm.
+fn a_box(): *TawamiShape {
+    var s: *TawamiShape = begin(a_shape_at(SHAPE));
+    add_box(s, -0.03, -0.02, -0.02, 0.03, 0.02, 0.02, 0);
+    return s;
+}
+
+# The same, with numbers of the call in it.
+fn a_shape(): *TawamiShape {
+    var s: *TawamiShape = a_box();
+    s.places[4] = one(s.places[4]);
+    s.places[21] = one(s.places[21]);
+    s.faces[5] = num(s.faces[5]);
+    s.faces[18] = num(s.faces[18]);
+    s.corners = count(s.corners);
+    s.triangles = count(s.triangles);
+    return s;
+}
+
+# A new world with everything in it, a few of each: five bodies, a rope, a cloth that can tear, a sheet, a solid that
+# can tear and one that yields, a strand, a head of hair, sand, and wind. Its error code. Nothing here is a number of
+# the call.
+fn every_world(w: *TawamiWorld): i64 {
+    var was = other;
+    other = -1;
+    if (SHAPE == 0) {
+        SHAPE = new_shape();
+        ROOM = fl_alloc(4000000);
+    }
+    tawami_init(w);
+    tawami_rate(w, 60, 4);
+    THINGS[LOAF] = tawami_solid(w, a_box(), 0.02, stuff());
+    tawami_solid_tears(w, THINGS[LOAF], a_box(), 20000.0, 5.0);
+    tawami_solid_put(w, THINGS[LOAF], three(0, 0.0, 0.3, -0.3), three(1, 1.0, 0.0, 0.0), three(2, 0.0, 1.0, 0.0));
+    THINGS[LUMP] = tawami_solid(w, a_box(), 0.02, stuff());
+    tawami_solid_yields(w, THINGS[LUMP], 200.0, 0.1);
+    tawami_solid_put(w, THINGS[LUMP], three(0, 0.0, 0.021, -0.3), three(1, 1.0, 0.0, 0.0), three(2, 0.0, 1.0, 0.0));
+    THINGS[FLOOR] = tawami_floor(w, three(0, 0.0, 0.0, 0.0), three(1, 0.0, 1.0, 0.0), 0.4);
+    THINGS[BALL] = tawami_ball(w, three(0, 0.0, 0.0, 0.0), 0.05, 0.4);
+    tawami_body_put(w, THINGS[BALL], three(0, 0.05, 0.05, 0.05), four(1, 0.0, 0.0, 0.0, 1.0));
+    tawami_capsule(w, three(0, 0.5, 0.1, 0.0), three(1, 0.5, 0.1, 0.1), 0.02, 0.4);
+    tawami_disc(w, three(0, 0.5, 0.0, 0.3), three(1, 0.5, 0.05, 0.3), 0.05, 0.4);
+    tawami_box(w, three(0, -0.3, 0.05, 0.0), three(1, 0.05, 0.0, 0.0), three(2, 0.0, 0.05, 0.0), 0.05, 0.4);
+    THINGS[ROPE] = tawami_rope(w, three(0, -0.3, 0.12, 0.0), three(1, -0.1, 0.12, 0.0), 5, 0.02, 1000.0);
+    tawami_stiffen(w, THINGS[ROPE], 5, 0.0001);
+    THINGS[CLOTH] = tawami_cloth(w, three(0, 0.0, 0.102, 0.0), three(1, 0.1, 0.0, 0.0), three(2, 0.0, 0.0, 0.1), 4, 4,
+      a_fabric());
+    var s: TawamiStrength;
+    s.along = 8000.0;
+    s.across = 8000.0;
+    s.longer_along = 0.3;
+    s.longer_across = 0.3;
+    s.tear_along = 10.0;
+    s.tear_across = 10.0;
+    tawami_tears(w, THINGS[CLOTH], &s);
+    THINGS[PLAIN] = tawami_cloth(w, three(0, 0.3, 0.102, -0.3), three(1, 0.1, 0.0, 0.0), three(2, 0.0, 0.0, 0.1), 2, 3,
+      a_fabric());
+    THINGS[SHEET] = tawami_sheet(w, three(0, 0.46, 0.06, 0.26), three(1, 0.08, 0.0, 0.0), three(2, 0.0, 0.0, 0.08), 3,
+      3, a_sheet());
+    THINGS[STRAND] = tawami_strand(w, places(1, 0.8), 4, a_fibre());
+    tawami_hold(w, THINGS[STRAND]);
+    tawami_hold(w, THINGS[STRAND] + 1);
+    THINGS[HAIR] = tawami_hair(w, places(4, 1.0), 4, 4, a_fibre(), 0.001);
+    var style: TawamiStyle;
+    tawami_hair_plain(&style);
+    tawami_hair_sow(w, THINGS[HAIR], 30, &style);
+    THINGS[SAND] = tawami_sand(w, a_sand());
+    for (var i = 0; i < 6; i = i + 1) {
+        tawami_grain(w, THINGS[SAND], 1.5 + 0.007 * f64_from(i % 2), 0.01 + 0.009 * f64_from(i), 0.0);
+    }
+    THINGS[LOOSE] = tawami_point(w, 2.0, 1.0, 0.0, 0.1);
+    tawami_spring(w, THINGS[LOOSE], tawami_point(w, 2.1, 1.0, 0.0, 0.1), 0.1, 100.0);
+    tawami_thick(w, 0, tawami_points(w), 0.0005);
+    tawami_each_other(w, 0.3);
+    tawami_air(w, an_air());
+    tawami_wind_at(w, 0.0, 0.5, 0.0, 0.0);
+    tawami_wind_at(w, 1.0, 2.0, 0.0, 0.0);
+    tawami_sleep(w, 0.001);
+    tawami_frame(w);
+    tawami_frame(w);
+    other = was;
+    asked = 0;
+    return tawami_error(w);
+}
+
+# Where the roots of the head of hair are, for tawami_hair_lead_each: seven numbers each, at ROOM.
+fn roots() {
+    var p: *f64 = floats(ROOM);
+    for (var i = 0; i < 4; i = i + 1) {
+        p[7 * i] = 1.0 + 0.01 * f64_from(i);
+        p[7 * i + 1] = 0.6;
+        p[7 * i + 2] = 0.5;
+        p[7 * i + 3] = 0.0;
+        p[7 * i + 4] = 0.0;
+        p[7 * i + 5] = 0.0;
+        p[7 * i + 6] = 1.0;
+    }
+    p[0] = one(p[0]);
+    p[8] = one(p[8]);
+    p[10] = one(p[10]);
+    p[27] = one(p[27]);
+    return 0;
+}
+
+# How the drawn hairs of a call look.
+fn a_style(): *TawamiStyle {
+    var s: *TawamiStyle = a_style_at(&SLOTS + 1792);
+    s.thick = one(0.0005);
+    s.tip = one(0.2);
+    s.gather = one(0.3);
+    s.curl = one(0.001);
+    s.pitch = one(0.02);
+    s.stray = one(0.004);
+    return s;
+}
+
+# The address `p` as a pointer to one.
+fn a_style_at(p): *TawamiStyle { return p; }
+
+# How the cloth of a call breaks.
+fn a_strength(): *TawamiStrength {
+    var s: *TawamiStrength = a_strength_at(&SLOTS + 1856);
+    s.along = one(8000.0);
+    s.across = one(7000.0);
+    s.longer_along = one(0.3);
+    s.longer_across = one(0.2);
+    s.tear_along = one(10.0);
+    s.tear_across = one(9.0);
+    return s;
+}
+
+# The address `p` as a pointer to one.
+fn a_strength_at(p): *TawamiStrength { return p; }
+
+# The blade of a call: a triangle across the middle of the box.
+fn a_blade(): *f64 {
+    var p: *f64 = three(0, 0.001, -1.0, -1.0);
+    var q: *f64 = three(1, 0.001, 1.0, -1.0);
+    var r: *f64 = three(2, 0.001, 0.0, 2.0);
+    for (var k = 0; k < 3; k = k + 1) {
+        p[3 + k] = q[k];
+        p[6 + k] = r[k];
+    }
+    return p;
+}
+
+# What a body of a call is that gives way.
+fn a_give(): *TawamiGives {
+    var g: *TawamiGives = a_give_at(&SLOTS + 1920);
+    memset(g, 0, sizeof(TawamiGives));
+    g.mass = one(2.0);
+    g.middle[1] = one(0.01);
+    g.ease[0] = one(100.0);
+    g.ease[1] = one(0.5);
+    g.ease[4] = one(100.0);
+    g.ease[8] = one(100.0);
+    g.push[1] = one(0.1);
+    g.push[4] = one(0.01);
+    return g;
+}
+
+# The address `p` as a pointer to one.
+fn a_give_at(p): *TawamiGives { return p; }
+
+const CALLS = 109;
+
+# The name of call `k`.
+fn call_name(k): cstring {
+    if (k == 0) { return "tawami_error_text"; }
+    if (k == 1) { return "tawami_error"; }
+    if (k == 2) { return "tawami_gravity"; }
+    if (k == 3) { return "tawami_drag"; }
+    if (k == 4) { return "tawami_rate"; }
+    if (k == 5) { return "tawami_time"; }
+    if (k == 6) { return "tawami_points"; }
+    if (k == 7) { return "tawami_springs"; }
+    if (k == 8) { return "tawami_point"; }
+    if (k == 9) { return "tawami_hold"; }
+    if (k == 10) { return "tawami_let_go"; }
+    if (k == 11) { return "tawami_move"; }
+    if (k == 12) { return "tawami_lead"; }
+    if (k == 13) { return "tawami_push"; }
+    if (k == 14) { return "tawami_where"; }
+    if (k == 15) { return "tawami_how_fast"; }
+    if (k == 16) { return "tawami_threads"; }
+    if (k == 17) { return "tawami_spring"; }
+    if (k == 18) { return "tawami_tension"; }
+    if (k == 19) { return "tawami_rope"; }
+    if (k == 20) { return "tawami_bends"; }
+    if (k == 21) { return "tawami_twists"; }
+    if (k == 22) { return "tawami_bend"; }
+    if (k == 23) { return "tawami_stiffen"; }
+    if (k == 24) { return "tawami_strands"; }
+    if (k == 25) { return "tawami_fibre_hair"; }
+    if (k == 26) { return "tawami_strand"; }
+    if (k == 27) { return "tawami_strand_links"; }
+    if (k == 28) { return "tawami_strand_side"; }
+    if (k == 29) { return "tawami_strand_tension"; }
+    if (k == 30) { return "tawami_hair"; }
+    if (k == 31) { return "tawami_hair_strands"; }
+    if (k == 32) { return "tawami_hair_links"; }
+    if (k == 33) { return "tawami_hair_point"; }
+    if (k == 34) { return "tawami_hair_touches"; }
+    if (k == 35) { return "tawami_hair_lead"; }
+    if (k == 36) { return "tawami_hair_lead_each"; }
+    if (k == 37) { return "tawami_hair_jump"; }
+    if (k == 38) { return "tawami_hair_jump_each"; }
+    if (k == 39) { return "tawami_hair_crowds"; }
+    if (k == 40) { return "tawami_hair_plain"; }
+    if (k == 41) { return "tawami_hair_sow"; }
+    if (k == 42) { return "tawami_hair_drawn_points"; }
+    if (k == 43) { return "tawami_hair_drawn"; }
+    if (k == 44) { return "tawami_cloth"; }
+    if (k == 45) { return "tawami_fabrics"; }
+    if (k == 46) { return "tawami_fabric"; }
+    if (k == 47) { return "tawami_fabric_thick"; }
+    if (k == 48) { return "tawami_fabric_text"; }
+    if (k == 49) { return "tawami_sheet_fabric"; }
+    if (k == 50) { return "tawami_sheet"; }
+    if (k == 51) { return "tawami_tears"; }
+    if (k == 52) { return "tawami_torn"; }
+    if (k == 53) { return "tawami_mesh"; }
+    if (k == 54) { return "tawami_cut"; }
+    if (k == 55) { return "tawami_solid"; }
+    if (k == 56) { return "tawami_solid_put"; }
+    if (k == 57) { return "tawami_solid_points"; }
+    if (k == 58) { return "tawami_solid_corners"; }
+    if (k == 59) { return "tawami_solid_volume"; }
+    if (k == 60) { return "tawami_solid_surface"; }
+    if (k == 61) { return "tawami_solid_yields"; }
+    if (k == 62) { return "tawami_solid_flowed"; }
+    if (k == 63) { return "tawami_solid_thick"; }
+    if (k == 64) { return "tawami_solid_tears"; }
+    if (k == 65) { return "tawami_solid_cut"; }
+    if (k == 66) { return "tawami_solid_torn"; }
+    if (k == 67) { return "tawami_rind_corners"; }
+    if (k == 68) { return "tawami_rind_triangles"; }
+    if (k == 69) { return "tawami_rind_places"; }
+    if (k == 70) { return "tawami_rind_homes"; }
+    if (k == 71) { return "tawami_rind_faces"; }
+    if (k == 72) { return "tawami_bodies"; }
+    if (k == 73) { return "tawami_floor"; }
+    if (k == 74) { return "tawami_ball"; }
+    if (k == 75) { return "tawami_capsule"; }
+    if (k == 76) { return "tawami_disc"; }
+    if (k == 77) { return "tawami_box"; }
+    if (k == 78) { return "tawami_body_lead"; }
+    if (k == 79) { return "tawami_body_put"; }
+    if (k == 80) { return "tawami_body_stand"; }
+    if (k == 81) { return "tawami_body_gives"; }
+    if (k == 82) { return "tawami_body_gave"; }
+    if (k == 83) { return "tawami_body_gone"; }
+    if (k == 84) { return "tawami_thick"; }
+    if (k == 85) { return "tawami_pressure"; }
+    if (k == 86) { return "tawami_patches"; }
+    if (k == 87) { return "tawami_thread"; }
+    if (k == 88) { return "tawami_face"; }
+    if (k == 89) { return "tawami_each_other"; }
+    if (k == 90) { return "tawami_sand"; }
+    if (k == 91) { return "tawami_grain"; }
+    if (k == 92) { return "tawami_grains"; }
+    if (k == 93) { return "tawami_grain_radius"; }
+    if (k == 94) { return "tawami_still_air"; }
+    if (k == 95) { return "tawami_air"; }
+    if (k == 96) { return "tawami_wind"; }
+    if (k == 97) { return "tawami_wind_at"; }
+    if (k == 98) { return "tawami_wind_here"; }
+    if (k == 99) { return "tawami_carry"; }
+    if (k == 100) { return "tawami_jump"; }
+    if (k == 101) { return "tawami_sleep"; }
+    if (k == 102) { return "tawami_asleep"; }
+    if (k == 103) { return "tawami_frame"; }
+    if (k == 104) { return "tawami_settle"; }
+    if (k == 105) { return "tawami_unrest"; }
+    if (k == 106) { return "tawami_energy"; }
+    if (k == 107) { return "tawami_steps_wanted"; }
+    if (k == 108) { return "tawami_too_long"; }
+    return "?";
+}
+
+# What call `k` needs to be there first: only a solid that was made just now can be told to tear.
+fn before_call(w: *TawamiWorld, k): i64 {
+    if (streq(call_name(k), "tawami_solid_tears") == 0) { return 0; }
+    THINGS[FRESH] = tawami_solid(w, a_box(), 0.02, stuff());
+    return 0;
+}
+
+# Makes call `k`, and returns what it says: a number of something, an error code, or a measured number cut to a whole.
+fn every_call(w: *TawamiWorld, k): i64 {
+    if (k == 0) {
+        if (strlen(tawami_error_text(num(3))) == 0) { return -1; }
+        return 0;
+    }
+    if (k == 1) { return tawami_error(w); }
+    if (k == 2) { return tawami_gravity(w, one(0.1), one(-9.0), one(0.2)); }
+    if (k == 3) { return tawami_drag(w, one(0.3)); }
+    if (k == 4) { return tawami_rate(w, num(50), num(5)); }
+    if (k == 5) { return f64_to(tawami_time(w)); }
+    if (k == 6) { return tawami_points(w); }
+    if (k == 7) { return tawami_springs(w); }
+    if (k == 8) { return tawami_point(w, one(3.0), one(0.5), one(0.1), one(0.2)); }
+    if (k == 9) { return tawami_hold(w, num(THINGS[CLOTH])); }
+    if (k == 10) { return tawami_let_go(w, num(THINGS[STRAND])); }
+    if (k == 11) { return tawami_move(w, num(THINGS[CLOTH]), one(0.01), one(0.11), one(0.01)); }
+    if (k == 12) { return tawami_lead(w, num(THINGS[CLOTH]), one(0.01), one(0.11), one(0.01)); }
+    if (k == 13) { return tawami_push(w, num(THINGS[CLOTH]), one(0.1), one(1.0), one(0.1)); }
+    if (k == 14) { return tawami_where(w, num(3), ROOM); }
+    if (k == 15) { return tawami_how_fast(w, num(3), ROOM); }
+    if (k == 16) { return tawami_threads(w, num(2)); }
+    if (k == 17) { return tawami_spring(w, num(THINGS[LOOSE]), num(THINGS[ROPE]), one(0.1), one(50.0)); }
+    if (k == 18) { return f64_to(tawami_tension(w, num(1))); }
+    if (k == 19) {
+        return tawami_rope(w, three(0, 3.0, 0.5, 0.0), three(1, 3.2, 0.5, 0.0), num(4), one(0.02), one(1000.0));
+    }
+    if (k == 20) { return tawami_bends(w); }
+    if (k == 21) { return tawami_twists(w); }
+    if (k == 22) {
+        return tawami_bend(w, num(THINGS[ROPE]), num(THINGS[ROPE] + 1), num(THINGS[ROPE] + 2), one(0.0001));
+    }
+    if (k == 23) { return tawami_stiffen(w, num(THINGS[ROPE]), num(5), one(0.0001)); }
+    if (k == 24) { return tawami_strands(w); }
+    if (k == 25) { return tawami_fibre_hair(a_fibre_at(&SLOTS + 1408), one(300.0)); }
+    if (k == 26) { return tawami_strand(w, places(1, 3.0), num(4), a_fibre()); }
+    if (k == 27) { return tawami_strand_links(w, num(THINGS[STRAND])); }
+    if (k == 28) { return tawami_strand_side(w, num(THINGS[STRAND]), num(1), ROOM); }
+    if (k == 29) { return f64_to(tawami_strand_tension(w, num(THINGS[STRAND]), num(1))); }
+    if (k == 30) { return tawami_hair(w, places(3, 3.0), num(3), num(4), a_fibre(), one(0.001)); }
+    if (k == 31) { return tawami_hair_strands(w, num(THINGS[HAIR])); }
+    if (k == 32) { return tawami_hair_links(w, num(THINGS[HAIR])); }
+    if (k == 33) { return tawami_hair_point(w, num(THINGS[HAIR]), num(1), num(2)); }
+    if (k == 34) { return tawami_hair_touches(w, num(THINGS[HAIR])); }
+    if (k == 35) {
+        return tawami_hair_lead(w, num(THINGS[HAIR]), three(0, 0.01, 0.0, 0.0), four(1, 0.0, 0.1, 0.0, 1.0));
+    }
+    if (k == 36) {
+        roots();
+        return tawami_hair_lead_each(w, num(THINGS[HAIR]), ROOM);
+    }
+    if (k == 37) {
+        return tawami_hair_jump(w, num(THINGS[HAIR]), three(0, 0.5, 0.0, 0.0), four(1, 0.0, 0.1, 0.0, 1.0));
+    }
+    if (k == 38) {
+        roots();
+        return tawami_hair_jump_each(w, num(THINGS[HAIR]), ROOM);
+    }
+    if (k == 39) { return tawami_hair_crowds(w, num(THINGS[HAIR]), one(0.5)); }
+    if (k == 40) { return tawami_hair_plain(a_style_at(&SLOTS + 1792)); }
+    if (k == 41) { return tawami_hair_sow(w, num(THINGS[HAIR]), num(40), a_style()); }
+    if (k == 42) { return tawami_hair_drawn_points(w, num(THINGS[HAIR]), num(2)); }
+    if (k == 43) { return tawami_hair_drawn(w, num(THINGS[HAIR]), num(20), num(2), ROOM); }
+    if (k == 44) {
+        return tawami_cloth(w, three(0, 3.0, 0.5, 0.0), three(1, 0.1, 0.0, 0.0), three(2, 0.0, 0.0, 0.1), num(3),
+          num(4), a_fabric());
+    }
+    if (k == 45) { return tawami_fabrics(); }
+    if (k == 46) { return tawami_fabric(num(4), a_fabric_at(&SLOTS + 1024)); }
+    if (k == 47) { return f64_to(tawami_fabric_thick(num(4))); }
+    if (k == 48) { return strlen(tawami_fabric_text(num(4))) == 0; }
+    if (k == 49) { return tawami_sheet_fabric(a_fabric_at(&SLOTS + 1024), a_sheet()); }
+    if (k == 50) {
+        return tawami_sheet(w, three(0, 3.0, 0.5, 0.0), three(1, 0.1, 0.0, 0.0), three(2, 0.0, 0.0, 0.1), num(3),
+          num(4), a_sheet());
+    }
+    if (k == 51) { return tawami_tears(w, num(THINGS[PLAIN]), a_strength()); }
+    if (k == 52) { return tawami_torn(w, num(THINGS[CLOTH])); }
+    if (k == 53) { return tawami_mesh(w, num(THINGS[CLOTH]), num(1), num(2), &WORDS); }
+    if (k == 54) { return tawami_cut(w, num(THINGS[CLOTH]), num(1), num(2), num(0)); }
+    if (k == 55) { return tawami_solid(w, a_shape(), one(0.02), a_stuff()); }
+    if (k == 56) {
+        return tawami_solid_put(w, num(THINGS[LUMP]), three(0, 0.0, 0.03, -0.3), three(1, 1.0, 0.0, 0.0), three(2,
+            0.0, 1.0, 0.0));
+    }
+    if (k == 57) { return tawami_solid_points(w, num(THINGS[LUMP])); }
+    if (k == 58) { return tawami_solid_corners(w, num(THINGS[LUMP])); }
+    if (k == 59) { return f64_to(tawami_solid_volume(w, num(THINGS[LUMP]))); }
+    if (k == 60) { return tawami_solid_surface(w, num(THINGS[LUMP]), ROOM); }
+    if (k == 61) { return tawami_solid_yields(w, num(THINGS[LUMP]), one(100.0), one(0.2)); }
+    if (k == 62) { return f64_to(tawami_solid_flowed(w, num(THINGS[LUMP]))); }
+    if (k == 63) { return tawami_solid_thick(w, num(THINGS[LUMP]), one(0.001)); }
+    if (k == 64) { return tawami_solid_tears(w, num(THINGS[FRESH]), a_shape(), one(20000.0), one(5.0)); }
+    if (k == 65) { return tawami_solid_cut(w, num(THINGS[LOAF]), a_blade()); }
+    if (k == 66) { return tawami_solid_torn(w, num(THINGS[LOAF])); }
+    if (k == 67) { return tawami_rind_corners(w, num(THINGS[LOAF])); }
+    if (k == 68) { return tawami_rind_triangles(w, num(THINGS[LOAF])); }
+    if (k == 69) { return tawami_rind_places(w, num(THINGS[LOAF]), ROOM); }
+    if (k == 70) { return tawami_rind_homes(w, num(THINGS[LOAF]), ROOM); }
+    if (k == 71) { return tawami_rind_faces(w, num(THINGS[LOAF]), ROOM); }
+    if (k == 72) { return tawami_bodies(w); }
+    if (k == 73) { return tawami_floor(w, three(0, 0.0, -0.1, 0.0), three(1, 0.1, 1.0, 0.0), one(0.3)); }
+    if (k == 74) { return tawami_ball(w, three(0, 0.0, 0.2, 0.0), one(0.03), one(0.3)); }
+    if (k == 75) { return tawami_capsule(w, three(0, 0.0, 0.2, 0.0), three(1, 0.1, 0.2, 0.0), one(0.03), one(0.3)); }
+    if (k == 76) { return tawami_disc(w, three(0, 0.0, 0.2, 0.0), three(1, 0.0, 0.22, 0.0), one(0.03), one(0.3)); }
+    if (k == 77) {
+        return tawami_box(w, three(0, 0.0, 0.2, 0.0), three(1, 0.05, 0.0, 0.0), three(2, 0.0, 0.02, 0.0),
+          one(0.03), one(0.3));
+    }
+    if (k == 78) {
+        return tawami_body_lead(w, num(THINGS[BALL]), three(0, 0.06, 0.05, 0.05), four(1, 0.0, 0.1, 0.0, 1.0));
+    }
+    if (k == 79) {
+        return tawami_body_put(w, num(THINGS[BALL]), three(0, 0.06, 0.05, 0.05), four(1, 0.0, 0.1, 0.0, 1.0));
+    }
+    if (k == 80) { return tawami_body_stand(w, num(THINGS[BALL]), ROOM, &SLOTS); }
+    if (k == 81) { return tawami_body_gives(w, num(THINGS[BALL]), a_give()); }
+    if (k == 82) { return tawami_body_gave(w, num(THINGS[BALL]), ROOM); }
+    if (k == 83) { return tawami_body_gone(w, num(THINGS[BALL])); }
+    if (k == 84) { return tawami_thick(w, num(THINGS[CLOTH]), num(25), one(0.001)); }
+    if (k == 85) { return tawami_pressure(w, num(THINGS[BALL]), ROOM); }
+    if (k == 86) { return tawami_patches(w); }
+    if (k == 87) { return tawami_thread(w, num(THINGS[LOOSE]), num(THINGS[ROPE])); }
+    if (k == 88) { return tawami_face(w, num(THINGS[LOOSE]), num(THINGS[LOOSE] + 1), num(THINGS[ROPE])); }
+    if (k == 89) { return tawami_each_other(w, one(0.2)); }
+    if (k == 90) { return tawami_sand(w, a_sand()); }
+    if (k == 91) { return tawami_grain(w, num(THINGS[SAND]), one(1.5), one(0.2), one(0.0)); }
+    if (k == 92) { return tawami_grains(w); }
+    if (k == 93) { return f64_to(tawami_grain_radius(w, num(THINGS[LOOSE] - 1))); }
+    if (k == 94) { return tawami_still_air(an_air_at(&SLOTS + 1536)); }
+    if (k == 95) { return tawami_air(w, an_air()); }
+    if (k == 96) { return tawami_wind(w, one(1.0), one(0.0), one(0.3)); }
+    if (k == 97) { return tawami_wind_at(w, one(2.0), one(1.0), one(0.0), one(0.3)); }
+    if (k == 98) { return tawami_wind_here(w, one(0.5), ROOM); }
+    if (k == 99) { return tawami_carry(w, three(0, 0.01, 0.0, 0.0), four(1, 0.0, 0.1, 0.0, 1.0)); }
+    if (k == 100) { return tawami_jump(w, three(0, 5.0, 0.0, 0.0), four(1, 0.0, 0.1, 0.0, 1.0)); }
+    if (k == 101) { return tawami_sleep(w, one(0.002)); }
+    if (k == 102) { return tawami_asleep(w, num(3)); }
+    if (k == 103) { return tawami_frame(w); }
+    if (k == 104) { return tawami_settle(w, one(0.05)); }
+    if (k == 105) { return f64_to(tawami_unrest(w)); }
+    if (k == 106) { return f64_to(tawami_energy(w)); }
+    if (k == 107) { return tawami_steps_wanted(w, one(0.01)); }
+    if (k == 108) { return f64_to(tawami_too_long(w)); }
+    return -1;
+}
+
+# What of a world can be told from outside, as one number: how many of everything there are, and where all points are
+# two frames later. An error that it has is forgotten first.
+fn two_frames_on(w: *TawamiWorld): i64 {
+    w.error = TAWAMI_ERR_NONE;
+    var many = tawami_points(w);
+    many = many * 31 + tawami_springs(w);
+    many = many * 31 + tawami_bends(w);
+    many = many * 31 + tawami_twists(w);
+    many = many * 31 + tawami_bodies(w);
+    many = many * 31 + tawami_patches(w);
+    many = many * 31 + tawami_strands(w);
+    many = many * 31 + tawami_grains(w);
+    tawami_frame(w);
+    tawami_frame(w);
+    return digest(w) * 31 + many;
+}
+
+# ── the trials ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Which calls are tried: how many there are, and the functions that say the name of one, make ready for it, make it, and
+# clean up after it. tests/every-model.cyr puts its own in their place.
+var many_calls = CALLS;
+var its_name = &call_name;
+var its_before = &before_call;
+var its_call = &every_call;
+var its_after = &after_call;
+
+# Nothing is left to be cleaned up after these calls.
+fn after_call(w: *TawamiWorld, k): i64 { return 0; }
+
+var wrong = 0;                                       # how often a promise was broken
+var tried = 0;                                       # how many calls were made with something else
+var turned_down = 0;                                 # and how many of those were refused
+
+# Says which call broke a promise, and with what.
+fn tell(k, what: cstring, a, b) {
+    wrong = wrong + 1;
+    if (wrong > 40) { return 0; }
+    var name: cstring = fncall1(its_name, k);
+    print("    ", 4);
+    print(name, strlen(name));
+    print(" ", 1);
+    fmt_int(a);
+    print(" ", 1);
+    fmt_int(b);
+    print(": ", 2);
+    println(what);
+    return 0;
+}
+
+# What the world of call `k` is like two frames later when nobody calls.
+fn without(k): i64 {
+    var w: TawamiWorld;
+    every_world(&w);
+    fncall2(its_before, &w, k);
+    var is = two_frames_on(&w);
+    fncall2(its_after, &w, k);
+    tawami_drop(&w);
+    return is;
+}
+
+# Makes calls `from` to `to` with each of their numbers replaced by every `step`-th of the odd ones in turn. Nothing may
+# crash or be lost without an error, and whoever is refused changes nothing.
+fn odd_numbers(from, to, step) {
+    var w: TawamiWorld;
+    for (var k = from; k < to; k = k + 1) {
+        var is = without(k);
+        var live = fl_live_count();
+        every_world(&w);
+        fncall2(its_before, &w, k);
+        asked = 0;
+        fncall2(its_call, &w, k);
+        var n = asked;
+        if (tawami_error(&w) != TAWAMI_ERR_NONE) { tell(k, "is refused as it is", tawami_error(&w), 0); }
+        fncall2(its_after, &w, k);
+        tawami_drop(&w);
+        for (var i = 0; i < n * ODD; i = i + step) {
+            every_world(&w);
+            fncall2(its_before, &w, k);
+            asked = 0;
+            other = i / ODD;
+            odd_one = i % ODD;
+            fncall2(its_call, &w, k);
+            other = -1;
+            tried = tried + 1;
+            var e = tawami_error(&w);
+            if (e != TAWAMI_ERR_NONE && e != TAWAMI_ERR_LOST) {
+                turned_down = turned_down + 1;
+                if (two_frames_on(&w) != is) { tell(k, "was refused and changed something", i / ODD, i % ODD); }
+            } elif (e == TAWAMI_ERR_NONE) {
+                tawami_rate(&w, 1000, 1);            # two small steps show enough, also of what is flung far away
+                tawami_frame(&w);
+                e = tawami_frame(&w);
+                if (e != TAWAMI_ERR_NONE && e != TAWAMI_ERR_LOST) { tell(k, "ends in another error", i, e); }
+                if (e == TAWAMI_ERR_NONE && _tawami_all_there(&w) == 0) { tell(k, "loses a point in silence", i, 0); }
+            }
+            fncall2(its_after, &w, k);
+            tawami_drop(&w);
+        }
+        if (fl_live_count() != live) { tell(k, "leaves memory behind", fl_live_count() - live, 0); }
+    }
+    return 0;
+}
+
+# 1 for a call in which the world moves, or is cut: when memory runs out in the middle of that, things stay where they
+# are by then.
+fn goes_on(name: cstring): i64 {
+    return streq(name, "tawami_frame") + streq(name, "tawami_settle") + streq(name, "tawami_rest")
+    + streq(name, "tawami_cut") + streq(name, "tawami_solid_cut") + streq(name, "tawami_solid_tears") > 0;
+}
+
+# Makes calls `from` to `to` again and again, and refuses memory from a later allocation on each time; `step` of them
+# later at a time. No list of the world has room to spare. Each has to say that there is no memory, or to do without.
+# Returns how many allocations were refused.
+fn refused_memory(from, to, step): i64 {
+    var w: TawamiWorld;
+    var sum = 0;
+    for (var k = from; k < to; k = k + 1) {
+        var is = without(k);
+        var live = fl_live_count();
+        every_world(&w);
+        fncall2(its_before, &w, k);
+        fncall2(its_call, &w, k);
+        var fine = two_frames_on(&w);                # what it is like when the call was made
+        fncall2(its_after, &w, k);
+        tawami_drop(&w);
+        var refused = 1;
+        for (var n = 0; refused == 1; n = n + step) {
+            every_world(&w);
+            fncall2(its_before, &w, k);
+            stingy(&w);
+            fl_fail_after(n);
+            fncall2(its_call, &w, k);
+            refused = _fl_fail_n > n;
+            fl_fail_after(-1);
+            sum = sum + refused;
+            var e = tawami_error(&w);
+            var later = is;
+            if (e == TAWAMI_ERR_NONE) { later = fine; }
+            if (e != TAWAMI_ERR_NONE && e != TAWAMI_ERR_MEMORY) { tell(k, "gives another reason", n, e); }
+            if (e != TAWAMI_ERR_NONE && refused == 0) { tell(k, "had all it asked for", n, e); }
+            if (e != TAWAMI_ERR_NONE && goes_on(fncall1(its_name, k)) == 1) {
+                if (tawami_frame(&w) != e) { tell(k, "goes on after the error", n, e); }
+            } elif (two_frames_on(&w) != later) {
+                tell(k, "had no memory and changed something", n, e);
+            }
+            fncall2(its_after, &w, k);
+            tawami_drop(&w);
+            if (fl_live_count() != live) {
+                tell(k, "leaves memory behind without memory", n, fl_live_count() - live);
+                live = fl_live_count();
+            }
+        }
+    }
+    return sum;
+}
+
+# The same while the whole world is made, `step` allocations later at a time. How many there were.
+fn refused_world(step): i64 {
+    var w: TawamiWorld;
+    every_world(&w);                                 # so that there is room for what calls are given
+    tawami_drop(&w);
+    var live = fl_live_count();
+    var n = 0;
+    while (1 == 1) {
+        fl_fail_after(n);
+        every_world(&w);
+        var refused = _fl_fail_n > n;
+        fl_fail_after(-1);
+        var e = tawami_error(&w);
+        if (refused == 1 && e != TAWAMI_ERR_MEMORY) { tell(0, "the world says something else", n, e); }
+        if (tawami_frame(&w) != e) { tell(0, "the world goes on after the error", n, e); }
+        tawami_drop(&w);
+        if (fl_live_count() != live) { tell(0, "the world leaves memory behind", n, fl_live_count() - live); }
+        live = fl_live_count();
+        if (refused == 0) { return n; }
+        n = n + step;
+    }
+    return n;
+}
+
+# From now on the lists of the world have no room to spare: each asks for memory when it next grows.
+fn stingy(w: *TawamiWorld) {
+    tight(w, offsetof(TawamiWorld, place));
+    tight(w, offsetof(TawamiWorld, was));
+    tight(w, offsetof(TawamiWorld, speed));
+    tight(w, offsetof(TawamiWorld, load));
+    tight(w, offsetof(TawamiWorld, springs));
+    tight(w, offsetof(TawamiWorld, bends));
+    tight(w, offsetof(TawamiWorld, twists));
+    tight(w, offsetof(TawamiWorld, cloths));
+    tight(w, offsetof(TawamiWorld, solids));
+    tight(w, offsetof(TawamiWorld, cubes));
+    tight(w, offsetof(TawamiWorld, spots));
+    tight(w, offsetof(TawamiWorld, riders));
+    tight(w, offsetof(TawamiWorld, rides));
+    tight(w, offsetof(TawamiWorld, ride_touches));
+    tight(w, offsetof(TawamiWorld, rims));
+    tight(w, offsetof(TawamiWorld, rim_of));
+    tight(w, offsetof(TawamiWorld, kins));
+    tight(w, offsetof(TawamiWorld, reins));
+    tight(w, offsetof(TawamiWorld, clumps));
+    tight(w, offsetof(TawamiWorld, asked_at));
+    tight(w, offsetof(TawamiWorld, broke));
+    tight(w, offsetof(TawamiWorld, homes));
+    tight(w, offsetof(TawamiWorld, bodies));
+    tight(w, offsetof(TawamiWorld, touches));
+    tight(w, offsetof(TawamiWorld, patches));
+    tight(w, offsetof(TawamiWorld, pairs));
+    tight(w, offsetof(TawamiWorld, holds));
+    tight(w, offsetof(TawamiWorld, felts));
+    tight(w, offsetof(TawamiWorld, marks));
+    tight(w, offsetof(TawamiWorld, nexts));
+    tight(w, offsetof(TawamiWorld, sunk));
+    tight(w, offsetof(TawamiWorld, moved));
+    tight(w, offsetof(TawamiWorld, tiles));
+    tight(w, offsetof(TawamiWorld, tiled));
+    tight(w, offsetof(TawamiWorld, tile_lists));
+    tight(w, offsetof(TawamiWorld, tile_nears));
+    tight(w, offsetof(TawamiWorld, tile_pairs));
+    tight(w, offsetof(TawamiWorld, searched));
+    tight(w, offsetof(TawamiWorld, sped));
+    tight(w, offsetof(TawamiWorld, closes));
+    tight(w, offsetof(TawamiWorld, awake));
+    tight(w, offsetof(TawamiWorld, starts));
+    tight(w, offsetof(TawamiWorld, woven));
+    tight(w, offsetof(TawamiWorld, owns));
+    tight(w, offsetof(TawamiWorld, slacks));
+    tight(w, offsetof(TawamiWorld, loaded));
+    tight(w, offsetof(TawamiWorld, busy));
+    tight(w, offsetof(TawamiWorld, spare));
+    tight(w, offsetof(TawamiWorld, desk));
+    tight(w, offsetof(TawamiWorld, plan));
+    tight(w, offsetof(TawamiWorld, creases));
+    tight(w, offsetof(TawamiWorld, meshes));
+    tight(w, offsetof(TawamiWorld, plates));
+    tight(w, offsetof(TawamiWorld, dents));
+    tight(w, offsetof(TawamiWorld, rips));
+    tight(w, offsetof(TawamiWorld, lates));
+    tight(w, offsetof(TawamiWorld, rifts));
+    tight(w, offsetof(TawamiWorld, stretches));
+    tight(w, offsetof(TawamiWorld, leads));
+    tight(w, offsetof(TawamiWorld, desks));
+    tight(w, offsetof(TawamiWorld, taken));
+    tight(w, offsetof(TawamiWorld, picks));
+    tight(w, offsetof(TawamiWorld, seats));
+    tight(w, offsetof(TawamiWorld, layers));
+    tight(w, offsetof(TawamiWorld, corners));
+    tight(w, offsetof(TawamiWorld, drafts));
+    tight(w, offsetof(TawamiWorld, gales));
+    tight(w, offsetof(TawamiWorld, naps));
+    tight(w, offsetof(TawamiWorld, isle));
+    tight(w, offsetof(TawamiWorld, isles));
+    tight(w, offsetof(TawamiWorld, ups));
+    tight(w, offsetof(TawamiWorld, slept_holds));
+    tight(w, offsetof(TawamiWorld, slept_closes));
+    tight(w, offsetof(TawamiWorld, tresses));
+    tight(w, offsetof(TawamiWorld, knots));
+    tight(w, offsetof(TawamiWorld, combs));
+    tight(w, offsetof(TawamiWorld, heads));
+    tight(w, offsetof(TawamiWorld, roots));
+    tight(w, offsetof(TawamiWorld, pushes));
+    tight(w, offsetof(TawamiWorld, stalls));
+    tight(w, offsetof(TawamiWorld, cells));
+    tight(w, offsetof(TawamiWorld, shades));
+    tight(w, offsetof(TawamiWorld, blocks));
+    tight(w, offsetof(TawamiWorld, sums));
+    tight(w, offsetof(TawamiWorld, ranks));
+    tight(w, offsetof(TawamiWorld, drifts));
+    tight(w, offsetof(TawamiWorld, fine));
+    tight(w, offsetof(TawamiWorld, fades));
+    tight(w, offsetof(TawamiWorld, downs));
+    tight(w, offsetof(TawamiWorld, movers));
+    tight(w, offsetof(TawamiWorld, meets));
+    tight(w, offsetof(TawamiWorld, met));
+    return 0;
+}
+
+# The same for one of them. It says that it has no room at all: then it is copied when somebody asks for more.
+fn tight(w: *TawamiWorld, at) {
+    var p: i64 = w;                                  # an address, which counts in bytes
+    var b: *TawamiBuf = a_list(p + at);
+    b.cap = 0;
+    return 0;
+}
+
+# The address `p` as a pointer to a list.
+fn a_list(p): *TawamiBuf { return p; }

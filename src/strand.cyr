@@ -103,8 +103,6 @@ fn _tawami_combs(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(T
 #inline
 fn _tawami_as_tresses(p): *TawamiTress { return p; }
 #inline
-fn _tawami_as_knots(p): *TawamiKnot { return p; }
-#inline
 fn _tawami_as_combs(p): *TawamiComb { return p; }
 
 # Tress `i`, which is in range.
@@ -205,7 +203,7 @@ fn _tawami_turn_along(a: *f64, b: *f64, q: *f64, out: *f64): i64 {
 fn tawami_strand(w: *TawamiWorld, places: *f64, links, f: *TawamiFibre): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (links < 1 || links > _TAWAMI_LINKS) { _tawami_fail(w, TAWAMI_ERR_COUNT); return -1; }
-    if (!(f.broad >= 0.0 && f.broad <= 1000.0) || !(f.hairs >= 0.0 && f.hairs <= 1000000000.0)) {
+    if (!(f.broad >= 0.0 && f.broad <= 1000.0) || !(f.hairs == 0.0 || (f.hairs >= 0.001 && f.hairs <= 1000000000.0))) {
         _tawami_fail(w, TAWAMI_ERR_VALUE);
         return -1;
     }

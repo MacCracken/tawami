@@ -36,6 +36,10 @@ const _TAWAMI_TILE_PAIRS = 512;
 #inline
 fn _tawami_tile_steps_ahead(): f64 { return 12.0; }
 
+# The same when something goes past several meshes in one of them. Then the next one looks anew anyway.
+#inline
+fn _tawami_tile_steps_hasty(): f64 { return 1.5; }
+
 # How many times as far as the search itself looks tiles are looked for that may come near.
 #must_use
 #inline
@@ -649,17 +653,19 @@ fn _tawami_tile_swell(w: *TawamiWorld, about, k): i64 {
 
 # How far tiles a and b have to look for each other in a search that looks as far as `far` at most: some small steps
 # ahead, by how fast these two go against each other in the one that begins. What lies still beside a fast grain isn't
-# looked at any more closely for that. Where there are no thick single points all look equally far: then most things go
-# as fast as others, and a search lasts longer that way.
+# looked at any more closely for that. Where there are no thick single points, and nothing goes past several meshes at
+# once, all look equally far: then most things go as fast as others, and a search lasts longer that way.
 fn _tawami_tile_far(w: *TawamiWorld, a, b, far: f64): f64 {
-    if (w.bulky == 0) { return far; }
+    if (w.bulky == 0 && w.hasty == 0) { return far; }
     var x: *TawamiTile = _tawami_tile_at(w, a);
     var y: *TawamiTile = _tawami_tile_at(w, b);
     var u: f64 = x.sx - y.sx;
     var v: f64 = x.sy - y.sy;
     var z: f64 = x.sz - y.sz;
     var step: f64 = f64_sqrt(u * u + v * v + z * z) + x.swing + y.swing;
-    return _tawami_less(far, w.thickest + _tawami_more(_tawami_tile_steps_ahead() * step, 0.002));
+    var ahead: f64 = _tawami_tile_steps_ahead();
+    if (w.hasty == 1) { ahead = _tawami_tile_steps_hasty(); }
+    return _tawami_less(far, w.thickest + _tawami_more(ahead * step, 0.002));
 }
 
 # 1 when both of two tiles are single points, which don't touch here.

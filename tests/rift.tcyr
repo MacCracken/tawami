@@ -468,6 +468,51 @@ fn test_errors() {
     return 0;
 }
 
+# Who has a side in common with whom is noted for each solid when it is made, and again when it is told to tear. That
+# has to be what comes out when it is done for all of them from the beginning, as after a tear.
+fn test_rims() {
+    test_group("the sides of many solids");
+    var differ = 0;
+    for (var turn = 0; turn < 8; turn = turn + 1) {
+        var w: TawamiWorld;
+        tawami_init(&w);
+        var h: *Shape = new_shape();
+        for (var i = 0; i < 5; i = i + 1) {
+            var s: *TawamiShape = begin(h);
+            if (((turn >> (i % 3)) & 1) == 0) {
+                add_box(s, -0.03, -0.02, -0.02, 0.03, 0.02, 0.02, 0);
+            } else {
+                var far: f64[40];
+                for (var k = 0; k < 40; k = k + 1) { far[k] = 0.03 + 0.001 * f64_from((k * 7 + turn) % 5); }
+                add_ball(s, 8, 4, &far);
+            }
+            var id = tawami_solid(&w, s, 0.02, stuff());
+            if ((turn + i) % 2 == 0) { tawami_solid_tears(&w, id, s, 20000.0, 5.0); }
+            if (i == 2) { tawami_point(&w, 1.0, 0.0, 0.0, 1.0); }
+        }
+        var a: *TawamiBuf = _tawami_rims(&w);
+        var b: *TawamiBuf = _tawami_rim_of(&w);
+        var many = a.len;
+        var of = b.len;
+        var copy: *i64 = _tawami_i64s(fl_alloc(8 * (many + of)));
+        memcpy(copy, a.ptr, 8 * many);
+        memcpy(copy + many, b.ptr, 8 * of);
+        assert_eq(_tawami_rims_anew(&w), 1, "they can be made anew");
+        for (var i = 0; i < many + of; i = i + 1) {
+            var now = 0;
+            if (i < many) { now = load64(a.ptr + 8 * i); } else { now = load64(b.ptr + 8 * (i - many)); }
+            differ = differ + (now != copy[i]);
+        }
+        differ = differ + (a.len != many);
+        fl_free(copy);
+        fl_free(h);
+        assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "without an error");
+        tawami_drop(&w);
+    }
+    assert_eq(differ, 0, "and are the same");
+    return 0;
+}
+
 # Runs the suite.
 fn main(): i64 {
     alloc_init();
@@ -477,6 +522,7 @@ fn main(): i64 {
     test_homes();
     test_motion();
     test_errors();
+    test_rims();
     return verdict();
 }
 

@@ -10,10 +10,6 @@
 #   metals have 0.01 to 0.1.
 struct TawamiSheet { density: f64; young: f64; poisson: f64; thick: f64; yields: f64; harden: f64; }
 
-# The address `p` as a pointer to one.
-#inline
-fn _tawami_as_sheet(p): *TawamiSheet { return p; }
-
 # 1 when a sheet can be made of this.
 #must_use
 fn _tawami_sheet_fits(s: *TawamiSheet): i64 {
@@ -44,8 +40,12 @@ fn tawami_sheet(w: *TawamiWorld, corner: *f64, side: *f64, down: *f64, m, n, s: 
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     var f: TawamiFabric;
     if (tawami_sheet_fabric(&f, s) == 0) { _tawami_fail(w, TAWAMI_ERR_FABRIC); return -1; }
+    var all: _TawamiSoFar;
+    _tawami_so_far(w, &all);
     var first = _tawami_lay_cloth(w, corner, side, down, m, n, &f, s);
-    if (first >= 0 && tawami_thick(w, first, (m + 1) * (n + 1), 0.5 * s.thick) != TAWAMI_ERR_NONE) { return -1; }
+    if (first >= 0 && tawami_thick(w, first, (m + 1) * (n + 1), 0.5 * s.thick) != TAWAMI_ERR_NONE) {
+        return _tawami_take_back(w, &all);
+    }
     return first;
 }
 
