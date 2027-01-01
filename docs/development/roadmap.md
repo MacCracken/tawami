@@ -4,7 +4,7 @@
 > [plan](plan.md) has the reasons and the measurements; [`state.md`](state.md) says where it stands.
 
 **The goal**: a cloth, a rope or a block of rubber moves as the real one does, with a mistake that is known, in a model as well as in a game. The kiran port
-keeps priority over all of this.
+kept priority over all of this until 2026-12-31, when kiran 2.0.0 was released.
 
 | Release | Theme | Milestone | State |
 |---|---|---|---|
@@ -15,7 +15,7 @@ keeps priority over all of this.
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
 | **0.6.0** | Hair | M8 | released 2026-12-30 |
-| **0.7.0** | In the engine | M7 | after kiran's port |
+| **0.7.0** | In the engine | M7 | begun 2026-12-31 |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -107,7 +107,7 @@ Left out of it: grains that stick to bodies and cloth, and sand as heights over 
 ## 0.6.0 — Hair ✅
 
 Asked for by the maintainer on 2026-12-30, for games. Until then nobody had it: this roadmap had it out of scope, ayatsuri's pointed to kiran, and kiran's to a graphics
-card. The **movement** of hair is this library's, where it grows and how it is combed is ayatsuri's (its 0.7.0), and drawing it is soorat's (S7). It comes before the
+card. The **movement** of hair is this library's, where it grows and how it is combed is ayatsuri's (its 0.7.0), and drawing it is soorat's (S7, done in its 2.3.0). It comes before the
 engine, by the maintainer's word of the same day, as it needs nobody else. The phases keep the numbers they had, so 8.1 comes before 7.1.
 
 *Done when* a head with 300 leading strands, down to its shoulders, turns by 90° in half a second: no strand is in the head or the neck, none is longer than it was by more
@@ -127,20 +127,22 @@ nobody could draw it.
       As bodies stand still, a figure that walks carries its whole world along (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)). That goes for cloth as well.
 - [x] **8.4 Hair among hair** (2026-12-30), by a grid for each head ([ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md), [note 027](../architecture/027-what-a-grid-sees.md)). Where strands crowd they push each other apart, with the pressure that was measured in a real ponytail, slow each other down, and shelter each other from the wind. A ponytail of 200 strands hangs as wide as the real one within a tenth. Hair over a shoulder is as thick as its weight lets it be: its middle is 2.7 mm high, where the formula for its weight alone has 2.6, and up to 1.3 cm are possible. A frame takes 21 % longer with one thread, and with eight 25 to 31 %.
 - [x] **8.5 What is drawn** (2026-12-30): `tawami_hair_sow` and `tawami_hair_drawn` ([ADR 0040](../adr/0040-hairs-that-are-drawn.md), [guide](../guides/hair.md)). Between the strands lie the many that are seen, each between three of them. They come as rows of f32 points with a breadth, evenly spread, with small curls and stray ends if wanted, and for a far figure fewer and broader ones. Where neighbours part they don't run through the head. 10,000 hairs take 0.45 ms with eight threads.
-  - Nobody draws them yet: that is **S7** in soorat, filed there on 2026-12-30 for its next release. Until then [a small renderer](../../scripts/probes/hair/picture.cpp) shows what they look like. Where the roots are on a figure is ayatsuri's 8.1.
+  - soorat draws them since its 2.3.0 (**S7**, `SrHairPipeline`). [A small renderer](../../scripts/probes/hair/picture.cpp) of this library's shows without a graphics card what they look like. Where the roots are on a figure is ayatsuri's 8.1.
 - [x] **Release 0.6.0** (2026-12-30)
 
 Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur all over a body. Short fur is a matter of drawing.
 
 ## 0.7.0 — In the engine
 
-It waits for kiran's port, and for S2 in soorat. Until 2026-12-30 it was 0.6.0, before hair.
+Until 2026-12-30 it was 0.6.0, before hair. What it waited for is there: kiran 2.0.0 was released on 2026-12-31, and the maintainer gave the word the same day; soorat changes the points of a mesh (S2) and draws hair (S7) since 2.3.0, and the
+newest is 2.4.1.
 
 *Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
 
-- [ ] **7.1 A component for kiran**, and impetus's bodies pushed back
-- [ ] **7.2 On the screen**: soorat draws a mesh that changes (S2, filed there on 2026-12-30)
-- [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan
+- [ ] **7.0 Bodies that move and give way**, in this library. Until now all of them stand still ([ADR 0014](../adr/0014-contact-is-a-plane.md)), so a ball that is thrown can't meet a flag. This comes first, as 7.1 and 7.3 stand on it: a body goes where it is led, what touches it goes along, and one with a mass is pushed back
+- [ ] **7.1 A component for kiran**, and impetus's bodies pushed back. It is made here, against kiran's released bundles, and then goes to kiran as a request (S5)
+- [ ] **7.2 On the screen**: cloth and ropes as shapes that change, which kiran 2.0.0 can show already (`kiran_shelf_add_mesh`), and hair through soorat's `SrHairPipeline`
+- [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan. The clothes wait for ayatsuri's phase 7.3, where a figure's bones are and how fast they move, as simple bodies
 - [ ] **Release 0.7.0**
 
 ## 0.9.0 — Hardening

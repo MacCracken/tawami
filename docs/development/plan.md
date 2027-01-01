@@ -193,17 +193,17 @@ What pravash did for this plan before that decision, sand and solids in 3D (its 
 
 ## 6. Requests to other projects
 
-S2 and S7 have been filed, the others not yet. Each is checked against the target's issues first.
+S2 and S7 are done, in soorat 2.3.0. S5 is made here first, and goes to kiran with the code that was tried. The others haven't been filed. Each is checked against the target's issues first.
 
 | # | Where | Request | Needed by |
 |---|---|---|---|
 | S1 | dravya | **Fabrics**: mass for an area, stretch along both threads, shear, bending, strength; each with its source. Its materials describe solids only | M3, worked around (D7) |
-| S2 | soorat | **Change the points of a mesh.** `SrMesh` can only be made anew, which costs two buffers for each frame. **Filed** on 2026-12-30 in soorat, as `docs/development/issues/2026-12-30-change-the-points-of-a-mesh.md` | M7 |
+| S2 | soorat | **Change the points of a mesh.** `SrMesh` can only be made anew, which costs two buffers for each frame. **Done** in soorat 2.3.0: `SrMesh_new_room`, `SrMesh_update` and `SrMesh_update_indices`. kiran 2.0.0 uses them for every shape on its shelf whose `version` has changed | M7 |
 | S3 | impetus | **Is this place inside a body, and how deep?** A test for every shape is on its roadmap already. Pushing back works today: `ImForce` takes a point | M7 |
 | S4 | garjan | **Cloth that sounds as it moves.** Today it takes a wind from 0 to 1 | M7 |
-| S5 | kiran | **A component for cloth**, after 2.0.0. "Cloth, hair" stands on its roadmap under the graphics card | M7 |
+| S5 | kiran | **A component for cloth**. "Cloth, hair" stands on its roadmap under the graphics card. kiran 2.0.0 is out since 2026-12-31, so this is begun: made here against its released bundles (phase 7.1) | M7 |
 | S6 | hisab | **A direct solver for sparse symmetric systems**, with an order that adds little. Its two solvers for sparse systems creep up to the answer. tawami has one now, which could move there ([ADR 0013](../adr/0013-a-solver-of-its-own.md)) | nothing waits for it |
-| S7 | soorat | **Draw strands.** Rows of points with a thickness, each as a ribbon that faces the viewer, with the light of hair (Kajiya and Kay, 1989, or Marschner and others, 2003), and edges that don't flicker. New points in every frame, as in S2. ayatsuri asks for the same (its R13). **Filed** on 2026-12-30 in soorat, as `docs/development/issues/2026-12-30-draw-strands-of-hair.md`, for its next release | M8, its phase 8.5 only |
+| S7 | soorat | **Draw strands.** Rows of points with a thickness, each as a ribbon that faces the viewer, with the light of hair (Kajiya and Kay, 1989, or Marschner and others, 2003), and edges that don't flicker. New points in every frame, as in S2. ayatsuri asks for the same (its R13). **Done** in soorat 2.3.0: `SrHairPipeline` and `SrHair`, whose rows are those of `tawami_hair_drawn`. kiran 2.0.0 doesn't use it yet | M8, its phase 8.5, and 7.2 |
 
 ---
 

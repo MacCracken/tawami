@@ -3,7 +3,7 @@
 > Refreshed every release. CLAUDE.md is preferences/process/procedures
 > (durable); this file is **state** (volatile).
 
-**Last updated**: 2026-12-30
+**Last updated**: 2026-12-31
 
 ## Version
 
@@ -53,8 +53,8 @@
 - **Phase 8.2 is done**: strands with a shape (`tawami_strand`, `tawami_fibre_hair`, [guide](../guides/hair.md)). A strand with too few small steps is softer than it should be, which `tawami_steps_wanted` tells. One at which a spring pulls wants twice as many ([guide](../guides/hair.md)). A chain of links can be flung right through a fold, and springs back from there with energy from nowhere, once.
 - **Phase 8.3 is done**: a head of hair in one call (`tawami_hair`), wind for strands, and worlds that are carried along with a figure (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)).
 - **Phase 8.4 is done**: hair among hair, by a grid and a measured pressure (`tawami_hair_crowds`, [ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md)). It sees nothing that is finer than a cell, 2.5 cm for 300 strands.
-- **Phase 8.5 is done**: the many hairs that are drawn, between the strands that move (`tawami_hair_sow`, `tawami_hair_drawn`, [ADR 0040](../adr/0040-hairs-that-are-drawn.md)). Nobody draws them yet: that is S7, which is filed in soorat for its next release.
-- **Next**: 0.7.0, in the engine (M7), which waits for kiran's port, and for S2 in soorat. Hair (M8) came before it, as it waited for nobody. The maintainer changed the two around on 2026-12-30.
+- **Phase 8.5 is done**: the many hairs that are drawn, between the strands that move (`tawami_hair_sow`, `tawami_hair_drawn`, [ADR 0040](../adr/0040-hairs-that-are-drawn.md)). soorat draws them since its 2.3.0 (S7).
+- **In work**: 0.7.0, in the engine (M7), since 2026-12-31, when kiran 2.0.0 was released. Nothing that it needs of soorat is open any more: a mesh can change (S2) and hair is drawn (S7) since soorat 2.3.0. Its clothes (7.3) wait for ayatsuri's phase 7.3.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
