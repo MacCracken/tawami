@@ -1,4 +1,4 @@
-# cloth_scene.cyr — cloth and ropes from a level, and back into one. It needs two words more than kiran 2.0.0 has, see
+# cloth_scene.cyr — cloth and ropes from a level, and back into one. It needs two words more than kiran 2.0.1 has, see
 # words.patch beside it.
 #
 #     cloth = { size = [1.5, 1], of = "light polyester", hold = "left" }

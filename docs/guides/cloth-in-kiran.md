@@ -4,7 +4,7 @@ Flags, curtains, tarps, washing lines and capes in a world of [kiran](https://gi
 
 ![A flag in the wind, a ball in a sheet, a line between two poles and a tarp on a crate, drawn by kiran](../images/in-kiran.png)
 
-**It is on its way into kiran.** Until a release has it, a game copies the files from [`engine/src/`](../../engine/src/) and includes them behind the bundles that each names in its first lines. They are tried against kiran 2.0.0 in every run of the gate.
+**It is on its way into kiran.** Until a release has it, a game copies the files from [`engine/src/`](../../engine/src/) and includes them behind the bundles that each names in its first lines. They are tried against kiran 2.0.1 in every run of the gate.
 
 ```cyrius
 kiran_physics_start(world, 0, &err)?;
@@ -48,6 +48,7 @@ Set `on` to the figure. Let the cloth begin beside the figure and not in it. Wha
 
 - **How many small steps** a cloth takes is worked out from its fabric when it is made, from 10 to 40. `steps` sets another number.
 - **Its numbers count when it is made**, in the first step. To change one later, set the component anew, or ask `kiran_cloth_world` for tawami's world and change it there. That is also the way to tears, heavier fabrics, or a corner that is let go.
+- **A cloth has at most 40,000 meshes**, and a rope 10,000 links. What asks for more is refused. 1,000 meshes are usual.
 - **An entity that jumps** by more than two metres in a step gets its cloth anew, and at rest.
 - **What is drawn** is where the cloth was after the last step. Draw things with bodies where their `KiranBodyPlace` has them, or a cloth on them seems to float or to sink in by some millimetres.
 - A cape on a figure is led by one step for each time that it is dressed. With more steps than frames it is led in the first of them.

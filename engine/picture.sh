@@ -12,13 +12,13 @@ mabda=${MABDA:-../../mabda}
 library="$mabda/deps/wgpu-native"
 [ -f "$library/lib/libwgpu_native.a" ] || { echo "picture.sh: no $library/lib/libwgpu_native.a: run mabda's deps/fetch-wgpu.sh" >&2; exit 77; }
 mkdir -p build/gpu
-tag=4.5.4                                                  # of mabda, as kiran 2.0.0 and soorat 2.4.2 name it
+tag=4.5.4                                                  # of mabda, as kiran 2.0.1 and soorat 2.5.0 name it
 take() { # take <library> <tag> <bundle>: from what cyrius has fetched, or from the folder beside tawami
     local there="$HOME/.cyrius/deps/$1/$2/dist/$3"
     if [ -f "$there" ]; then cp "$there" build/gpu/; else git -C "../../$1" show "$2:dist/$3" > "build/gpu/$3"; fi
 }
-take soorat 2.4.2 soorat-gpu-gltf.cyr
-take kiran 2.0.0 kiran-rendering.cyr
+take soorat 2.5.0 soorat-gpu-gltf.cyr
+take kiran 2.0.1 kiran-rendering.cyr
 git -C "$mabda" show "$tag:deps/wgpu_main.c" > build/gpu/starter.c
 gcc -c build/gpu/starter.c -I"$mabda/deps" -I"$library/include" -O2 -o build/gpu/starter.o
 {

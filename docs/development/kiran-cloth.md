@@ -1,6 +1,6 @@
 # Request to kiran: cloth
 
-What kiran needs so that a level can have cloth. All code is here and was tried against kiran 2.0.0, but for what says *not tried*. The maintainer has decided on the names and on what it does (2026-12-31, [ADR 0042](../adr/0042-a-world-for-each-cloth.md)).
+What kiran needs so that a level can have cloth. All code is here and was tried against kiran 2.0.1, but for what says *not tried*. The maintainer has decided on the names and on what it does (2026-12-31, [ADR 0042](../adr/0042-a-world-for-each-cloth.md)).
 
 ## 1. Files and bundles
 
@@ -12,14 +12,14 @@ From [`engine/src/`](../../engine/src/) and [`engine/kiran/`](../../engine/kiran
 | `kiran-cloth-bodies` | `cloth_bodies.cyr` | that, `kiran-physics-3d.cyr` |
 | `kiran-cloth-wind` | `cloth_wind.cyr` | `kiran-cloth.cyr`, `pavan.cyr` |
 | `kiran-cloth-looks` | `cloth_looks.cyr` | `kiran-cloth.cyr`, `kiran-models.cyr` |
-| `kiran-cloth-figures` | `cloth_figures.cyr` | `kiran-cloth.cyr`, `ayatsuri.cyr` of 0.6.0, `kiran-movement.cyr` |
+| `kiran-cloth-figures` | `cloth_figures.cyr` | `kiran-cloth.cyr`, `ayatsuri.cyr` of 0.9.0, `kiran-movement.cyr` |
 | `kiran-cloth-audio` | `cloth_sounds.cyr` | `kiran-cloth.cyr`, `kiran-audio.cyr`, `garjan.cyr` |
 
 The dependency is tawami 0.7.0, `dist/tawami.cyr`, with cyrius 6.7.24. The suites are in [`engine/tests/`](../../engine/tests/): `flag`, `scenes`, `looks`, `worn` and `sounds`.
 
 ## 2. Two words for levels
 
-[`words.patch`](../../engine/kiran/words.patch) adds `cloth` and `rope` to `src/words.cyr`: `KIRAN_SCENE_CLOTH = 29`, `KIRAN_SCENE_ROPE = 30`, with their keys and lists. `bash engine/levels.sh` puts it into a copy of 2.0.0 and loads, moves, saves and loads a level again.
+[`words.patch`](../../engine/kiran/words.patch) adds `cloth` and `rope` to `src/words.cyr`: `KIRAN_SCENE_CLOTH = 29`, `KIRAN_SCENE_ROPE = 30`, with their keys and lists. `bash engine/levels.sh` puts it into a copy of 2.0.1 and loads, moves, saves and loads a level again.
 
 ```toml
 cloth = { size = [1.5, 1], of = "light polyester", hold = "left" }      # also mesh, itself, worn, volume, max_distance

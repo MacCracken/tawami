@@ -42,12 +42,12 @@ modules = ["dist/chitra.cyr"]
 
 [deps.soorat]
 git = "https://github.com/MacCracken/soorat.git"
-tag = "2.4.2"
+tag = "2.5.0"
 modules = ["dist/soorat-gltf.cyr"]
 
 [deps.kiran]
 git = "https://github.com/MacCracken/kiran.git"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/kiran.cyr", "dist/kiran-physics-3d.cyr", "dist/kiran-models.cyr"]
 
 [deps.pavan]
@@ -88,7 +88,7 @@ optional = true
 
 [deps.kiran-audio]
 git = "https://github.com/MacCracken/kiran.git"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/kiran-audio.cyr"]
 optional = true
 

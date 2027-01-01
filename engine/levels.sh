@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Tries the words `cloth` and `rope` of levels in a copy of kiran 2.0.0 that has them (kiran/words.patch): bash levels.sh
+# Tries the words `cloth` and `rope` of levels in a copy of kiran 2.0.1 that has them (kiran/words.patch): bash levels.sh
 #
 # The copy comes from the folder beside tawami, or where $KIRAN says, and goes into build/. Nothing is changed there.
 # Without one it ends with 77.
 set -euo pipefail
 cd "$(dirname "$0")"
 from=${KIRAN:-../../kiran}
-git -C "$from" rev-parse -q --verify refs/tags/2.0.0 > /dev/null 2>&1 || { echo "levels.sh: no kiran with a tag 2.0.0 in $from" >&2; exit 77; }
+git -C "$from" rev-parse -q --verify refs/tags/2.0.1 > /dev/null 2>&1 || { echo "levels.sh: no kiran with a tag 2.0.1 in $from" >&2; exit 77; }
 [ -f lib/kiran-physics-3d.cyr ] || cyrius deps --features sound > /dev/null
 rm -rf build/kiran build/levels
 mkdir -p build/levels/src build/levels/lib build/levels/build
-git -c advice.detachedHead=false clone -q -b 2.0.0 "$from" build/kiran
+git -c advice.detachedHead=false clone -q -b 2.0.1 "$from" build/kiran
 git -C build/kiran apply ../../kiran/words.patch
 (cd build/kiran && cyrius distlib > ../levels/distlib.log 2>&1)
 cp lib/*.cyr build/levels/lib/
