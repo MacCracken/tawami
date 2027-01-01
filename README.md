@@ -3,8 +3,8 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope, rubber and other soft solids, the sand and snow that lie on them, and hair, with the numbers of real materials.
 
-> **Status: 0.7.0, in the engine.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. A head of hair moves as real hair does, and comes with the ten thousand hairs that are drawn. Bodies move and are pushed back, and with that cloth is ready for the engine [kiran](docs/guides/cloth-in-kiran.md): flags, tarps, nets and capes. Hardening comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> **Status: 0.8.0, hardened.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. A head of hair moves as real hair does, and comes with the ten thousand hairs that are drawn. Bodies move and are pushed back, and with that cloth is ready for the engine [kiran](docs/guides/cloth-in-kiran.md): flags, tarps, nets and capes. What a stranger's numbers can do was [looked at](docs/audit/2026-12-31-audit.md). Names may change once more with 0.9.0, and not after that ([roadmap](docs/development/roadmap.md)).
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -26,7 +26,7 @@ In `cyrius.cyml`, then `cyrius deps`:
 ```toml
 [deps.tawami]
 git = "https://github.com/MacCracken/tawami.git"
-tag = "0.7.0"
+tag = "0.8.0"
 modules = ["dist/tawami.cyr"]           # or dist/tawami-model.cyr, see below
 ```
 

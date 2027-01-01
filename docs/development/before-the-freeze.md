@@ -16,7 +16,7 @@ What has to be settled before the calls are frozen with 0.9.0 ([roadmap](roadmap
 
 ## What is missing
 
-- **A cloth or a rope that is put somewhere else**, with all that hangs on it, as `tawami_hair_jump` does for hair. Now it takes a `tawami_move` for each point. Who leads its edge there instead flings it ([9.1](roadmap.md#080--hardening)).
+- **A cloth or a rope that is put somewhere else**, with all that hangs on it, as `tawami_hair_jump` does for hair. Now it takes a `tawami_move` for each point. Who leads its edge there instead flings it, and that costs seconds ([ADR 0043](../adr/0043-what-is-flung-is-looked-for-by-its-way.md)).
 
 ## To be asked
 

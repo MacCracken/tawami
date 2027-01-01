@@ -16,8 +16,8 @@ kept priority over all of this until 2026-12-31, when kiran 2.0.0 was released.
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
 | **0.6.0** | Hair | M8 | released 2026-12-30 |
 | **0.7.0** | In the engine | M7 | released 2026-12-31 |
-| **0.8.0** | Hardening | M9 | next |
-| **0.9.0** | Freeze | M10 | |
+| **0.8.0** | Hardening | M9 | released 2026-12-31 |
+| **0.9.0** | Freeze | M10 | next |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — A cloth that is right ✅
@@ -149,27 +149,24 @@ newest is 2.4.2.
 - [x] **7.3 Clothes** (2026-12-31) on a figure of ayatsuri, by the capsules of its phase 7.3, and sound through garjan
 - [x] **Release 0.7.0** (2026-12-31). Beyond the plan: katachi 0.9.0, hisab 3.6.2 and dravya 2.2.1, by the maintainer's word
 
-## 0.8.0 — Hardening
+## 0.8.0 — Hardening ✅
 
 As katachi has it: first what is there is made hard, and then, with 0.9.0, it is frozen (the maintainer, 2026-12-31). Nothing new is added, and no call changes.
 
 *Done when* no call can be brought to crash by a number, a refused allocation or a full world, and everything public is on one page.
 
-- [ ] **9.1 The hardening pass** (P(-1))
+- [x] **9.1 The hardening pass** (P(-1)) (2026-12-31)
   - [x] Each call with numbers that it wasn't meant for, and with one allocation refused at a time (2026-12-31, [tests/every.cyr](../../tests/every.cyr)). Three calls crashed, one scene never ended, seven calls left something behind when they were refused,
         and one that ran out of memory lost the world
-  - [ ] **What is flung far away costs too much.** When the upper edge of a cape of 625 points, which touches itself, is led 5 m away within one frame, that frame takes some 15 s on a busy machine, as everything flies past everything. It was a minute. The search for pairs should go
-        by the way that each part sweeps, and not by how far it goes. Tried and no good: to ask each crossing pair only once instead of for each part of the step. Then more of them are stopped for nothing, clumps grow, and it takes four times as long
+  - [x] **What is flung far away cost too much** (2026-12-31, [ADR 0043](../adr/0043-what-is-flung-is-looked-for-by-its-way.md)). When the upper edge of a cape of 625 points, which touches itself, is led 5 m away within one frame, that frame took 67 s, and takes under 3
   - [x] Dead code (2026-12-31): four functions and a constant were named by nobody
   - [x] How much of the code the suites run (2026-12-31): 1,567 of 1,575 functions with the fuzzers, and all public ones. Seven of the other eight have suites now: lumps under a plate, and a cut that has a hole in it
-  - [ ] **A soft solid under a very fast plate gets into the floor.** Three boxes of jelly, on which a plate comes down with 20 m/s until there is half a millimetre left: 9.3 mm deep in the floor, with 30 small steps and with 60, and 22 with ten. Nothing that stands still
-        should give way to what moves. With 2 m/s it doesn't (`tests/pressed.tcyr`). It was so in 0.7.0
-  - [x] Before and after (2026-12-31): a falling cloth takes 0.09 % more instructions than in 0.7.0, and a room with everything in it ends with the same bits
+  - [x] **A soft solid under a very fast plate got into the floor** (2026-12-31), by up to 39 mm with a plate at some 20 m/s. What stands still has the last word now in three places where what moves had it. In 180 random presses nothing was deeper than 0.05 mm, and 0.44 in 44 of lumps that broke (`tests/pressed.tcyr`)
 - [x] **9.2 Security audit** (2026-12-31): [what was found](../audit/2026-12-31-audit.md), and what stays
-- [ ] **9.3 Documents**
+- [x] **9.3 Documents** (2026-12-31)
   - [x] [All calls](../reference.md) on one page, written from the comments (2026-12-31)
-  - [ ] The guides read against the code
-- [ ] **Release 0.8.0**
+  - [x] The guides read against the code: every call in them has the right number of arguments, and two comments named things that were gone
+- [x] **Release 0.8.0** (2026-12-31)
 
 ## 0.9.0 — Freeze
 

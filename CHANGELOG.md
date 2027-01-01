@@ -4,20 +4,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-Hardening. Nothing new is in here but tests, and no call has changed. **Take this version if threads of cloth are led or moved about in your worlds**: one such scene never ended.
+## [0.8.0] - 2026-12-31
+
+Hardening. Every public call was tried with numbers that make no sense, and with memory refused; what things cost when there are very many of them, or when they are very fast, was measured; and an audit says what can come from a stranger. A frame that never ended, three crashes, and much that was far too slow are repaired. Nothing new is in here but tests, and no call has changed.
+
+**Take this version if anything is led about in your worlds**: one such scene never ended.
 
 ### Fixed
 - **A frame could last for ever.** When a cloth lay on a ball and a corner of it was led past the ball and down (`tawami_lead`), its threads had to go into the ball, and the library waited for that to be put right. Now it goes on, and the cloth comes out within the next frames. Since 0.4.0, which had `tawami_lead` first.
-- **A thing that is flung far away took far too long.** In a cloth of 1,000 points that touches itself, a corner that was 2 m away at once cost half a minute for two frames, and now half a second. When the whole edge of a cape of 625 points is led 5 m away in one frame, that takes some 15 s instead of 67. That is still too long, and noted in the [roadmap](docs/development/roadmap.md#080--hardening): to put a figure somewhere else, take `tawami_jump` and `tawami_hair_jump`.
+- **A thing that is flung far away took far too long** ([ADR 0043](docs/adr/0043-what-is-flung-is-looked-for-by-its-way.md)). In a cloth of 1,000 points that touches itself, a corner that was 2 m away at once cost half a minute for two frames, and now 0.3 s. When the whole edge of a cape of 625 points is led 5 m away in one frame, that takes under 3 s instead of 67. To put a figure somewhere else, `tawami_jump` and `tawami_hair_jump` are still the right calls.
 - **Three calls crashed on numbers that make no sense**: `tawami_cloth` and `tawami_sheet` with a mass so small that no point may have it, and `tawami_hair` with a number of hairs next to 0. Such fibres are refused now (`TAWAMI_ERR_VALUE`): `hairs` is 0, or at least 0.001.
 - **`tawami_rest` lost the world when memory ran out** while it was getting ready, in a world with bodies or in a wind.
 - **Who is refused changes nothing**, as `src/error.cyr` says. Seven calls left something behind: `tawami_hair` some of its strands, `tawami_hair_lead`, `tawami_hair_lead_each` and `tawami_hair_jump_each` some roots that had gone already, `tawami_hair_touches` some links that touched, `tawami_solid` its points, and `tawami_lead` a point that was held.
+- **Soft solids under a fast plate were pressed into the floor**, by up to 39 mm when it came with some 20 m/s, and breaking ones by 4 mm with 2 m/s. What stands still has the last word now: in 180 random presses the deepest was 0.05 mm, and 0.44 in 44 of lumps that broke. Since 0.7.0.
 - **Many solids, and many grains of two sands, took time by the square of their number.** 2,000 solids that tear take one second to make, where it was ten. To ask each of 80,000 grains that are of two sands in turn how large it is takes 0.15 s, where it was nine.
 - Cloth in kiran has at most 40,000 meshes: a level that asks for a million is refused, and no longer stops the game.
 - A cloth that tears far outside of the world says `TAWAMI_ERR_LOST`, as everything does that flies off, and not `TAWAMI_ERR_PLACE`.
 
 ### Changed
-- Worlds with more than 1,500 threads and faces that touch each other, and in which something goes past several meshes in one small step, end in other digits than before, as the search for pairs goes another way there. All others are the same to the last bit.
+- Worlds in which something goes past a whole mesh in one small step end in other digits than before, as the search for pairs goes another way there. So do those with solids between a body that moves and one that stands still. All others are the same to the last bit.
+- `engine/` takes kiran 2.0.1 and soorat 2.5.0, and its clothes ayatsuri 0.9.0.
 
 ### Added
 - **Every public call is tried** with numbers that it wasn't meant for, and with one allocation after the other refused (`tests/every.tcyr` on all targets, and `tests/every.fcyr`, the twentieth fuzzer). The gate says when a call is missing there. At home all of them were tried: 6,176 calls with odd numbers, and 1,152 refused allocations.
