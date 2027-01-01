@@ -63,3 +63,4 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0040](0040-hairs-that-are-drawn.md) | Hairs that are drawn lie between those that move | — |
 | [0041](0041-a-body-sees-who-goes-along.md) | A body that moves sees where points would be had they gone along | — |
 | [0042](0042-a-world-for-each-cloth.md) | In kiran each cloth has a world of its own, and impetus goes first | — |
+| [0043](0043-what-is-flung-is-looked-for-by-its-way.md) | What is flung is looked for by its way, not by how far it goes | — |

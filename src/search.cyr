@@ -56,11 +56,125 @@ fn _tawami_box_of(row: *TawamiBuf, e: *TawamiPatch, box: *TawamiBox): i64 {
     return 0;
 }
 
-# A search that looks this many times further than it should, as something is so fast, does so only for what is as fast:
-# else one corner that is pulled away makes everybody look at everybody (src/tiles.cyr). That has to be done anew in
-# each small step, so it is worth it only from so many threads and faces on. With fewer, all pairs are found once.
-const _TAWAMI_HASTY = 8;
-const _TAWAMI_HASTY_FROM = 1500;
+# When a search would have to look further than this many times w.mesh, as something goes past a whole mesh in the small
+# step, it asks who can meet on the way there, and not who is that near: else one corner that is pulled away makes
+# everybody look at everybody. What it finds is good for that one step, and until something is pushed elsewhere.
+const _TAWAMI_HASTY = 2;
+
+# Where every point comes to in the small step that is going on, as the last search took it, when things are that fast.
+#inline
+fn _tawami_reached(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, reached); }
+
+# How far a point may be from there, in x, y or z, until that search doesn't hold any more; and by twice that two parts
+# have to lie apart to be left out.
+#inline
+fn _tawami_leeway(w: *TawamiWorld): f64 { return 0.2 * w.mesh; }
+
+# How far apart two parts may be that are listed in any case then. What the speeds say at the beginning of a small step
+# isn't yet what springs and contacts make of it: so whatever lies as near as a search looks otherwise is asked as well,
+# or it would be held too late. Once all have moved, only the ways count.
+#must_use
+fn _tawami_in_any_case(w: *TawamiWorld): f64 {
+    if (w.by_ways == 1) { return 0.0; }
+    return w.thickest + w.mesh;
+}
+
+# Notes where every point comes to: to where it is now (moved = 1), or to where its speed takes it from `row`. 1, or 0
+# when memory is refused.
+#must_use
+fn _tawami_reach_out(w: *TawamiWorld, row: *TawamiBuf, moved): i64 {
+    var to: *TawamiBuf = _tawami_reached(w);
+    var points = tawami_points(w);
+    if (_tawami_buf_room(to, points, _TAWAMI_ROW) == 0) { return 0; }
+    to.len = points;
+    w.by_ways = moved;
+    if (moved == 1) {
+        _tawami_copy(w, to.ptr, _tawami_row(_tawami_place(w), 0), points * _TAWAMI_ROW);
+        return 1;
+    }
+    var p: *TawamiFour = _tawami_row(row, 0);
+    var v: *TawamiFour = _tawami_row(_tawami_speed(w), 0);
+    var o: *TawamiFour = _tawami_row(to, 0);
+    for (var i = points; i > 0; i = i - 1) {
+        o.x = p.x + w.small * v.x;
+        o.y = p.y + w.small * v.y;
+        o.z = p.z + w.small * v.z;
+        p = p + 1;
+        v = v + 1;
+        o = o + 1;
+    }
+    return 1;
+}
+
+# 1 while every point still is where that search took it to be.
+#must_use
+fn _tawami_still_there(w: *TawamiWorld): i64 {
+    var most: f64 = _tawami_leeway(w);
+    var p: *TawamiFour = _tawami_row(_tawami_place(w), 0);
+    var o: *TawamiFour = _tawami_row(_tawami_reached(w), 0);
+    for (var i = tawami_points(w); i > 0; i = i - 1) {
+        if (!(f64_abs(p.x - o.x) <= most && f64_abs(p.y - o.y) <= most && f64_abs(p.z - o.z) <= most)) { return 0; }
+        p = p + 1;
+        o = o + 1;
+    }
+    return 1;
+}
+
+# The boxes around each thread and face: where it was, and where it comes to.
+#inline
+fn _tawami_patch_ends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, patch_ends); }
+
+# Makes some of them. A job.
+fn _tawami_patch_ends_some(w: *TawamiWorld, row: *TawamiBuf, k): i64 {
+    var b: *TawamiBuf = _tawami_patches(w);
+    var ends: *TawamiBuf = _tawami_patch_ends(w);
+    var tasks = _tawami_tasks(b.len, _TAWAMI_BOXES);
+    var from = _tawami_part_of(b.len, tasks, k);
+    var e: *TawamiPatch = _tawami_as_patches(b.ptr) + from;
+    var o: *TawamiBox = _tawami_as_boxes(ends.ptr) + 2 * from;
+    for (var i = _tawami_part_of(b.len, tasks, k + 1) - from; i > 0; i = i - 1) {
+        _tawami_box_of(row, e, o);
+        _tawami_box_of(_tawami_reached(w), e, o + 1);
+        e = e + 1;
+        o = o + 2;
+    }
+    return 0;
+}
+
+# Leaves of the `many` patches at `ids`, which are as far from `r` as `dists` says, those that `r` may meet on its way
+# from where the points are in `row` to where they come to. Whoever lies side by side with it along x, y or z at both
+# ends of the way, `near` apart, does so all the way, as all go straight and evenly. Those that are as near as `sure`
+# now stay in any case. How many are left.
+fn _tawami_may_meet(w: *TawamiWorld, row: *TawamiBuf, r: *TawamiClose, ids: *i64, dists: *f64, many, near: f64,
+  sure: f64): i64 {
+    var mine: f64[12];                               # its own two boxes, larger by that, as those of the others lie
+    var last = r.a;
+    if (r.kind == _TAWAMI_THREADS) { last = r.b; }
+    for (var end = 0; end < 2; end = end + 1) {
+        if (end == 1) { row = _tawami_reached(w); }
+        var p: *f64 = _tawami_row(row, r.a);
+        var q: *f64 = _tawami_row(row, last);
+        for (var k = 0; k < 3; k = k + 1) {
+            mine[6 * end + k] = _tawami_less(p[k], q[k]) - near;
+            mine[6 * end + 3 + k] = _tawami_more(p[k], q[k]) + near;
+        }
+    }
+    var ends: *TawamiBuf = _tawami_patch_ends(w);
+    var kept = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        var o: *f64 = _tawami_f64s(ends.ptr + ids[i] * 2 * sizeof(TawamiBox));
+        var apart = 0;
+        for (var k = 0; k < 3 && apart == 0 && dists[i] > sure; k = k + 1) {
+            if (o[k] > mine[3 + k] && o[6 + k] > mine[9 + k]) { apart = 1; }
+            if (o[3 + k] < mine[k] && o[9 + k] < mine[6 + k]) { apart = 1; }
+        }
+        if (apart == 1) { continue; }
+        ids[kept] = ids[i];
+        dists[kept] = dists[i];
+        kept = kept + 1;
+    }
+    return kept;
+}
 
 # How far a search may look: not quite half as far as a thread is long, on the average. In the coat of a solid it is
 # twice that, as what is less than a cube apart there is left out (_tawami_no_kin).
@@ -788,6 +902,10 @@ fn _tawami_pairs_of(w: *TawamiWorld, s: *TawamiSearch, from, to, out: *TawamiBuf
         if (found.len == 0) { continue; }
         var dists: *f64 = _tawami_f64s(ids + most);
         var many = _tawami_near_all(w, s, &box, &r, ids, dists, found.len, desk);
+        if (w.hasty == 1) {
+            var near: f64 = w.thickest + bulk + 2.0 * _tawami_leeway(w);
+            many = _tawami_may_meet(w, s.row, &r, ids, dists, many, near, _tawami_in_any_case(w) + bulk);
+        }
         if (many > 0 && _tawami_pair_all(out, &r, ids, dists, many) == 0) { return 0; }
     }
     return 1;
@@ -945,7 +1063,14 @@ fn _tawami_search(w: *TawamiWorld, row: *TawamiBuf, far: f64, need: f64, moved):
     }
     w.thickest = 2.0 * thickest;
     w.bulky = alone > thickest;
-    w.hasty = patches >= _TAWAMI_HASTY_FROM && far > f64_from(_TAWAMI_HASTY) * w.mesh;
+    w.hasty = patches > 0 && far > f64_from(_TAWAMI_HASTY) * w.mesh && w.untiled == 0;
+    if (w.hasty == 1 && (_tawami_reach_out(w, row, moved) == 0 || _tawami_tiles_end(w) == 0)) { return 0; }
+    if (w.hasty == 1) {
+        var ends: *TawamiBuf = _tawami_patch_ends(w);
+        if (_tawami_buf_room(ends, 2 * patches, sizeof(TawamiBox)) == 0) { return 0; }
+        ends.len = 2 * patches;
+        _tawami_do(w, &_tawami_patch_ends_some, row, _tawami_tasks(patches, _TAWAMI_BOXES));
+    }
     w.horizon = far + w.thickest;
     w.gone = 0.0;
     var old: *TawamiBuf = _tawami_closes(w);

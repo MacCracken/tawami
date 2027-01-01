@@ -144,7 +144,11 @@ struct TawamiWorld {
     # points have in common.
     thickest: f64; gone: f64; horizon: f64; turns; stopped;
     bulky;                                           # 1 when a single point is thicker than that (src/tiles.cyr)
-    hasty;                                           # 1 when something goes past several meshes in a small step
+    # hasty: 1 when something goes past a whole mesh in a small step: then the last search left out whoever can't meet
+    # in it, going from where they were to where they will be (src/search.cyr). reached: where that is, and by_ways: 1
+    # when they are there already, and 0 when it is only what their speeds say. tile_ends: the box around each tile
+    # there, and patch_ends: two for each thread and face, where it was and there.
+    hasty; by_ways; reached: TawamiBuf; tile_ends: TawamiBuf; patch_ends: TawamiBuf;
     # spare: where the next search puts the pairs; desk: what it works on.
     slacks: TawamiBuf; loaded: TawamiBuf; busy: TawamiBuf; anew;
     spare: TawamiBuf; desk: TawamiBuf;
@@ -380,6 +384,9 @@ fn tawami_drop(w: *TawamiWorld): i64 {
     _tawami_buf_drop(_tawami_tile_pairs(w));
     _tawami_buf_drop(_tawami_searched(w));
     _tawami_buf_drop(_tawami_sped(w));
+    _tawami_buf_drop(_tawami_reached(w));
+    _tawami_buf_drop(_tawami_tile_ends(w));
+    _tawami_buf_drop(_tawami_patch_ends(w));
     _tawami_buf_drop(_tawami_naps(w));
     _tawami_buf_drop(_tawami_isle_row(w));
     _tawami_buf_drop(_tawami_isles(w));

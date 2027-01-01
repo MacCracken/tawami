@@ -1017,7 +1017,7 @@ fn _tawami_close_remember(w: *TawamiWorld): i64 {
     var owns: *TawamiBuf = _tawami_owns(w);
     if (owns.len != tawami_patches(w)) { w.horizon = 0.0; }
     w.foreseen = 0;
-    if (_tawami_lasts(w, far, 0) == 0 || _tawami_too_wide(w, far) == 1) {
+    if (w.hasty == 1 || _tawami_lasts(w, far, 0) == 0 || _tawami_too_wide(w, far) == 1) {
         if (_tawami_search(w, _tawami_place(w), _tawami_foresight(w, far), 0.00002, 0) == 0) { return 0; }
     }
     var again = w.anew == 0;
@@ -1070,10 +1070,10 @@ fn _tawami_lasts(w: *TawamiWorld, far: f64, moved): i64 {
 
 # 1 when the last search looked much further than one would now, as something was very fast then, and has found so much
 # that it is worth another one: else everybody goes on asking about pairs that are far from each other. Only where there
-# are thick single points, as grains are, or where that was very much further.
+# are thick single points, as grains are.
 fn _tawami_too_wide(w: *TawamiWorld, far: f64): i64 {
     var b: *TawamiBuf = _tawami_closes(w);
-    if ((w.bulky == 0 && w.hasty == 0) || b.len < 20 * tawami_points(w)) { return 0; }
+    if (w.bulky == 0 || b.len < 20 * tawami_points(w)) { return 0; }
     return w.horizon - w.thickest > 1.5 * _tawami_foresight(w, far);
 }
 
@@ -1770,12 +1770,52 @@ fn _tawami_all_along(v: *f64, many, n: *f64, least: f64): i64 {
 # How often the way of a pair through a small step is cut in halves, to find out whether something passes.
 const _TAWAMI_HALVES = 5;
 
+# 1 when x, y or z is a way that separates the two parts of a pair by `least`, both at the beginning of this small step
+# and at its end, as _tawami_one_way would find it. Of two that are far from each other and just go another way than
+# they lay, that is nearly always true, and it is quickly seen.
+fn _tawami_side_by_side(w: *TawamiWorld, r: *TawamiClose, least: f64): i64 {
+    var ids: i64[4];
+    var ones = _tawami_sides_of(r, &ids);
+    var place: *TawamiBuf = _tawami_place(w);
+    var starts: *TawamiBuf = _tawami_starts(w);
+    for (var k = 0; k < 3; k = k + 1) {
+        var before = 1;                              # the first part lies before the second one at both ends
+        var behind = 1;                              # or behind it
+        for (var end = 0; end < 2 && before + behind > 0; end = end + 1) {
+            var row = place;
+            if (end == 1) { row = starts; }
+            var p: *f64 = _tawami_row(row, ids[0]);
+            var low: f64 = p[k];
+            var high: f64 = p[k];
+            p = _tawami_row(row, ids[ones]);
+            var from: f64 = p[k];
+            var to: f64 = p[k];
+            for (var i = 1; i < 4; i = i + 1) {
+                if (i == ones) { continue; }
+                p = _tawami_row(row, ids[i]);
+                if (i < ones) {
+                    low = _tawami_less(low, p[k]);
+                    high = _tawami_more(high, p[k]);
+                } else {
+                    from = _tawami_less(from, p[k]);
+                    to = _tawami_more(to, p[k]);
+                }
+            }
+            before = before & (from - high >= least);
+            behind = behind & (low - to >= least);
+        }
+        if (before + behind > 0) { return 1; }
+    }
+    return 0;
+}
+
 # 1 when nothing of a pair passes in this small step, although the way between the two at its beginning doesn't
 # separate them all the time: there is another way that does, or one for each half of the step, or of a half. A face
 # that turns while something lies on it breaks the rule for the way that there was, and so does a corner that slides
 # over a side: the way leans forward before it, and back after it.
 fn _tawami_other_way(w: *TawamiWorld, r: *TawamiClose): i64 {
     var least: f64 = _tawami_apart_at_least(r);
+    if (_tawami_side_by_side(w, r, least) == 1) { return 1; }
     if (_tawami_one_way(w, r, least, 1.0, 1.0) == 0) { return 0; }           # where they end they are too near already
     return _tawami_ways_between(w, r, least, 0.0, 1.0, _TAWAMI_HALVES);
 }
@@ -1995,7 +2035,10 @@ fn _tawami_plane_of(v: *f64, many, least: f64): i64 {
 # _tawami_stirred says, or -1.0 when memory is refused.
 fn _tawami_gather(w: *TawamiWorld): f64 {
     var most: f64 = _tawami_stirred(w);
-    if (_tawami_lasts(w, 2.0 * most, 1) == 0) {
+    var good = 0;
+    if (w.hasty == 0) { good = _tawami_lasts(w, 2.0 * most, 1); }
+    elif (w.by_ways == 1) { good = _tawami_still_there(w); }
+    if (good == 0) {
         if (_tawami_search(w, _tawami_starts(w), 2.0 * most + 0.002, 0.00002, 1) == 0) { return -1.0; }
     }
     if (_tawami_wake(w, 2.0 * most, 0) < 0) { return -1.0; }

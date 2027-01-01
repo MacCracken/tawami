@@ -412,11 +412,12 @@ fn test_refused() {
     return 0;
 }
 
-# A corner of a cloth is a metre away at once. Only what goes as fast as it has to look that far: when everybody did, a
-# cloth of 1,000 points took half a minute for two frames. Nothing may pass through anything all the same, which the
-# second program looks at in every small step.
-fn test_far() {
-    test_group("a corner that is pulled away");
+# A corner of a cloth is a metre away at once (edge = 0), or a whole edge of it is led two metres away within ten small
+# steps, and all of it is torn along (edge = 1). Only those pairs are asked then that can meet on their way: when
+# everybody asked about everybody, a cloth of 1,000 points took half a minute for two frames. Nothing may pass through
+# anything all the same, which the second program looks at in every small step.
+fn test_far(edge) {
+    test_group("what is pulled far away");
     var w: TawamiWorld;
     var a: f64[3];
     var b: f64[3];
@@ -435,11 +436,14 @@ fn test_far() {
     _tawami_buf_init(&before);
     assert(_tawami_buf_add(&before, tawami_points(&w), _TAWAMI_ROW) != 0, "there is memory");
     var place: *TawamiBuf = _tawami_place(&w);
-    tawami_move(&w, 0, 0.7, 0.3, 0.7);
+    if (edge == 0) { tawami_move(&w, 0, 0.7, 0.3, 0.7); }
     var found = 0;
     var through = 0;
     var most = 0;
-    for (var i = 0; i < 40; i = i + 1) {
+    for (var i = 0; i < 40 - 28 * edge; i = i + 1) {
+        for (var k = 0; k <= 20 && edge == 1 && i < 10; k = k + 1) {
+            tawami_lead(&w, k, 0.025 * f64_from(k) + 0.2 * f64_from(i + 1), 0.0, 0.0);
+        }
         memcpy(before.ptr, place.ptr, before.len * _TAWAMI_ROW);
         tawami_frame(&w);
         found = found + passed(&w, &before);
@@ -449,9 +453,9 @@ fn test_far() {
     through = crossings(&w);
     told("pairs that are asked at the most, for each point", f64_from(most) / f64_from(tawami_points(&w)));
     assert_eq(tawami_error(&w), TAWAMI_ERR_NONE, "it goes on");
-    assert_eq(found, 0, "nothing passes through anything in 40 small steps");
+    assert_eq(found, 0, "nothing passes through anything in any small step");
     assert_eq(through, 0, "and no thread goes through a face in the end");
-    assert(most < 300 * tawami_points(&w), "and not everybody is asked about everybody");      # it was 2357
+    assert(most < 100 * tawami_points(&w), "and not everybody is asked about everybody");      # it was 2357
     _tawami_buf_drop(&before);
     tawami_drop(&w);
     return 0;
@@ -469,7 +473,8 @@ fn main() {
     test_fine();
     test_changes();
     test_refused();
-    test_far();
+    test_far(0);
+    test_far(1);
     return verdict();
 }
 

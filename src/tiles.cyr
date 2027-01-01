@@ -36,10 +36,6 @@ const _TAWAMI_TILE_PAIRS = 512;
 #inline
 fn _tawami_tile_steps_ahead(): f64 { return 12.0; }
 
-# The same when something goes past several meshes in one of them. Then the next one looks anew anyway.
-#inline
-fn _tawami_tile_steps_hasty(): f64 { return 1.5; }
-
 # How many times as far as the search itself looks tiles are looked for that may come near.
 #must_use
 #inline
@@ -653,19 +649,91 @@ fn _tawami_tile_swell(w: *TawamiWorld, about, k): i64 {
 
 # How far tiles a and b have to look for each other in a search that looks as far as `far` at most: some small steps
 # ahead, by how fast these two go against each other in the one that begins. What lies still beside a fast grain isn't
-# looked at any more closely for that. Where there are no thick single points, and nothing goes past several meshes at
-# once, all look equally far: then most things go as fast as others, and a search lasts longer that way.
+# looked at any more closely for that. Where there are no thick single points all look equally far: then most things go
+# as fast as others, and a search lasts longer that way.
 fn _tawami_tile_far(w: *TawamiWorld, a, b, far: f64): f64 {
-    if (w.bulky == 0 && w.hasty == 0) { return far; }
+    if (w.bulky == 0) { return far; }
     var x: *TawamiTile = _tawami_tile_at(w, a);
     var y: *TawamiTile = _tawami_tile_at(w, b);
     var u: f64 = x.sx - y.sx;
     var v: f64 = x.sy - y.sy;
     var z: f64 = x.sz - y.sz;
     var step: f64 = f64_sqrt(u * u + v * v + z * z) + x.swing + y.swing;
-    var ahead: f64 = _tawami_tile_steps_ahead();
-    if (w.hasty == 1) { ahead = _tawami_tile_steps_hasty(); }
-    return _tawami_less(far, w.thickest + _tawami_more(ahead * step, 0.002));
+    return _tawami_less(far, w.thickest + _tawami_more(_tawami_tile_steps_ahead() * step, 0.002));
+}
+
+# 1 when the two tiles of a pair have to be looked into, in a search that looks as far as `far` at most.
+#must_use
+fn _tawami_tiles_near(w: *TawamiWorld, p: *TawamiTilePair, far: f64): i64 {
+    if (w.hasty == 1) {
+        # Single points that are thicker than all else are in boxes of that size already.
+        if (p.a == p.b || p.room <= _tawami_in_any_case(w)) { return 1; }
+        return _tawami_tiles_may_meet(w, p.a, p.b, w.thickest + 2.0 * _tawami_leeway(w));
+    }
+    return p.room <= _tawami_tile_far(w, p.a, p.b, far);
+}
+
+# The box around each tile where its points come to (src/search.cyr), for things that are so fast.
+#inline
+fn _tawami_tile_ends(w: *TawamiWorld): *TawamiBuf { var p = w; return p + offsetof(TawamiWorld, tile_ends); }
+
+# Makes these boxes: 1, or 0 when memory is refused.
+#must_use
+fn _tawami_tiles_end(w: *TawamiWorld): i64 {
+    var b: *TawamiBuf = _tawami_tiles(w);
+    var ends: *TawamiBuf = _tawami_tile_ends(w);
+    if (_tawami_buf_room(ends, b.len, sizeof(TawamiBox)) == 0) { return 0; }
+    ends.len = b.len;
+    var lists: *TawamiBuf = _tawami_tile_lists(w);
+    var ids: *i64 = _tawami_i64s(lists.ptr);
+    var row: *TawamiBuf = _tawami_reached(w);
+    for (var i = 0; i < b.len; i = i + 1) {
+        var t: *TawamiTile = _tawami_tile_at(w, i);
+        var o: *TawamiBox = _tawami_as_boxes(ends.ptr) + i;
+        for (var n = 0; n < t.many; n = n + 1) {
+            var p: *TawamiFour = _tawami_row(row, ids[t.points + n]);
+            if (n == 0) {
+                o.x = p.x;
+                o.y = p.y;
+                o.z = p.z;
+                o.to_x = p.x;
+                o.to_y = p.y;
+                o.to_z = p.z;
+                continue;
+            }
+            o.x = _tawami_less(o.x, p.x);
+            o.y = _tawami_less(o.y, p.y);
+            o.z = _tawami_less(o.z, p.z);
+            o.to_x = _tawami_more(o.to_x, p.x);
+            o.to_y = _tawami_more(o.to_y, p.y);
+            o.to_z = _tawami_more(o.to_z, p.z);
+        }
+        if (w.bulky == 0 || t.face_many + t.thread_many > 0) { continue; }
+        var bulk: f64 = _tawami_bulk_of(w, ids[t.points]);           # as in _tawami_tile_swell
+        o.x = o.x - bulk;
+        o.y = o.y - bulk;
+        o.z = o.z - bulk;
+        o.to_x = o.to_x + bulk;
+        o.to_y = o.to_y + bulk;
+        o.to_z = o.to_z + bulk;
+    }
+    return 1;
+}
+
+# 1 when something in tile a may meet something in tile b on the way there, as in _tawami_may_meet: when there is none
+# of x, y and z along which the two lie side by side at both ends, `near` apart.
+#must_use
+fn _tawami_tiles_may_meet(w: *TawamiWorld, a, b, near: f64): i64 {
+    var x: *f64 = _tawami_field(_tawami_tile_at(w, a), offsetof(TawamiTile, x));
+    var y: *f64 = _tawami_field(_tawami_tile_at(w, b), offsetof(TawamiTile, x));
+    var ends: *TawamiBuf = _tawami_tile_ends(w);
+    var u: *f64 = _tawami_f64s(ends.ptr + a * sizeof(TawamiBox));
+    var v: *f64 = _tawami_f64s(ends.ptr + b * sizeof(TawamiBox));
+    for (var k = 0; k < 3; k = k + 1) {
+        if (y[k] - x[3 + k] > near && v[k] - u[3 + k] > near) { return 0; }
+        if (x[k] - y[3 + k] > near && u[k] - v[3 + k] > near) { return 0; }
+    }
+    return 1;
 }
 
 # 1 when both of two tiles are single points, which don't touch here.
@@ -882,7 +950,7 @@ fn _tawami_tile_near(w: *TawamiWorld, g: *TawamiTiling, k): i64 {
                 p.room = _tawami_more(gap, y.from - x.to);
                 p.block = -1;
                 if (p.room <= g.far) {
-                    if (p.room <= _tawami_tile_far(w, p.a, p.b, g.far)) { p.block = _tawami_block_of(w, p.a, p.b); }
+                    if (_tawami_tiles_near(w, p, g.far) == 1) { p.block = _tawami_block_of(w, p.a, p.b); }
                     else { p.block = -2; }           # near, but not for these two
                 }
             }
@@ -973,7 +1041,7 @@ fn _tawami_tile_near_quick(w: *TawamiWorld, g: *TawamiTiling, note: *TawamiNote,
             p.room = load64(found.ptr + 8 * (b.len + n));
             p.block = -1;
             if (p.room <= g.far) {
-                if (p.room <= _tawami_tile_far(w, p.a, p.b, g.far)) { p.block = _tawami_block_of(w, p.a, p.b); }
+                if (_tawami_tiles_near(w, p, g.far) == 1) { p.block = _tawami_block_of(w, p.a, p.b); }
                 else { p.block = -2; }               # near, but not for these two
             }
             p = p + 1;
