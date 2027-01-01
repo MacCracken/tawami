@@ -28,9 +28,10 @@ fn below_floor(w: *TawamiWorld): f64 {
     return deep;
 }
 
-# Two lumps lie one on the other. The plate comes down with 2 m/s until it is a millimetre above the floor, trembles
-# there, and goes up again. kind 0: boxes, whose surface is their lattice; 1: balls, whose surface rides in it.
-fn press(kind) {
+# Some lumps lie one on the other. The plate comes down with `v` m/s until it is `least` above the floor, trembles there
+# and goes up again. kind 0: boxes, whose surface is their lattice; 1: balls, whose surface rides in it; 2 and 3: the
+# same, which can break.
+fn press(kind, many, v: f64, least: f64) {
     var w: TawamiWorld;
     tawami_init(&w);
     tawami_rate(&w, 60, 10);
@@ -41,9 +42,9 @@ fn press(kind) {
     set(&y, 0.0, 1.0, 0.0);
     tawami_floor(&w, &o, &y, 0.4);
     var h: *Shape = new_shape();
-    for (var i = 0; i < 2; i = i + 1) {
+    for (var i = 0; i < many; i = i + 1) {
         var s: *TawamiShape = begin(h);
-        if (kind == 0) {
+        if (kind % 2 == 0) {
             add_box(s, -0.03, -0.02, -0.02, 0.03, 0.02, 0.02, 0);
         } else {
             var far: f64[40];
@@ -51,7 +52,8 @@ fn press(kind) {
             add_ball(s, 8, 4, &far);
         }
         var id = tawami_solid(&w, s, 0.02, stuff());
-        set(&o, 0.01 * f64_from(i), 0.03 + 0.055 * f64_from(i), 0.0);
+        if (kind >= 2) { tawami_solid_tears(&w, id, s, 20000.0, 5.0); }
+        set(&o, 0.01 * f64_from(i % 2), 0.03 + 0.055 * f64_from(i), 0.0);
         set(&x, 1.0, 0.0, 0.0);
         tawami_solid_put(&w, id, &o, &x, &y);
     }
@@ -61,7 +63,7 @@ fn press(kind) {
     set(&x, 0.2, 0.0, 0.0);
     set(&y, 0.0, 0.05, 0.0);
     var plate = tawami_box(&w, &o, &x, &y, 0.2, 0.4);
-    var top: f64 = 0.22;
+    var top: f64 = 0.1 + 0.06 * f64_from(many);
     var high: f64 = top;
     var way: f64 = -1.0;
     var at: f64[7];
@@ -70,9 +72,9 @@ fn press(kind) {
     tawami_body_put(&w, plate, &at, &at + 24);
     var deep: f64 = 0.0;
     for (var i = 0; i < 90; i = i + 1) {
-        high = high + way * 2.0 / 60.0;
-        if (high < 0.001) {
-            high = 0.001;
+        high = high + way * v / 60.0;
+        if (high < least) {
+            high = least;
             way = 1.0;
         }
         if (high > top) { high = top; }
@@ -95,8 +97,13 @@ fn press(kind) {
 fn main() {
     alloc_init();
     test_group("lumps under a plate");
-    press(0);
-    press(1);
+    press(0, 2, 2.0, 0.001);
+    press(1, 2, 2.0, 0.001);
+    press(3, 2, 2.0, 0.001);
+    # So fast that it comes 3 cm further in each small step: until 0.8.0 that pressed them up to 3 cm into the floor.
+    test_group("and under a very fast one");
+    press(0, 3, 20.0, 0.0005);
+    press(1, 3, 20.0, 0.0005);
     return verdict();
 }
 

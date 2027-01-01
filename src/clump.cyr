@@ -93,10 +93,21 @@ fn _tawami_clump_with(w: *TawamiWorld, i): i64 {
 }
 
 # Turns the way of each clump aside where it would take one of its corners into a body: over the plane that this has to
-# stay before in this small step, as in _tawami_out_of.
+# stay before in this small step, as in _tawami_out_of. What is between one that moves and one that stands still can't
+# be right for both: so in the end only those are asked that stand still, and for the distance itself. The plane isn't
+# enough then, as where the points were has moved along with their clump.
 fn _tawami_clumps_out(w: *TawamiWorld): i64 {
+    if (_tawami_clumps_out_of(w, tawami_bodies(w), 4) == 1 || w.goers == 0) { return 0; }
+    return _tawami_clumps_out_of(w, tawami_bodies(w) - w.goers, 20);
+}
+
+# The same for the last `many` bodies in their order, in which those that stand still come last, in `turns` turns. 1
+# when all of them are content.
+fn _tawami_clumps_out_of(w: *TawamiWorld, many, turns): i64 {
     var b: *TawamiBuf = _tawami_clumps(w);
-    for (var turn = 0; turn < 4; turn = turn + 1) {
+    var there: f64[4];
+    var away: f64[4];
+    for (var turn = 0; turn < turns; turn = turn + 1) {
         var did = 0;
         for (var i = 0; i < b.len; i = i + 1) {
             var q: *f64 = _tawami_row(_tawami_was(w), i);
@@ -106,18 +117,25 @@ fn _tawami_clumps_out(w: *TawamiWorld): i64 {
             var c: *TawamiClump = _tawami_clump_at(b, with);
             if (c.held == 1) { continue; }
             var o: *f64 = _tawami_row(_tawami_starts(w), i);
-            for (var t = 0; t < tawami_bodies(w); t = t + 1) {
+            for (var t = tawami_bodies(w) - many; t < tawami_bodies(w); t = t + 1) {
                 var k = _tawami_in_turn_back(w, t);
                 var f: *f64 = _tawami_felt(w, k, i);
-                var s: *f64 = _tawami_row(_tawami_was_by(w, k), i);
-                var short: f64 = -_tawami_more(f[3] - q[3], 0.0);
-                for (var a = 0; a < 3; a = a + 1) { short = short - (o[a] + c.far[a] - s[a]) * f[a]; }
+                var short: f64 = 0.0;
+                if (many == tawami_bodies(w)) {
+                    var s: *f64 = _tawami_row(_tawami_was_by(w, k), i);
+                    short = -_tawami_more(f[3] - q[3], 0.0);
+                    for (var a = 0; a < 3; a = a + 1) { short = short - (o[a] + c.far[a] - s[a]) * f[a]; }
+                } else {
+                    for (var a = 0; a < 3; a = a + 1) { there[a] = o[a] + c.far[a]; }
+                    short = _tawami_less(f[3] - q[3], 0.0) - (_tawami_gap(_tawami_body_at(w, k), &there, &away) - q[3]);
+                    f = &away;
+                }
                 if (!(short > 0.0)) { continue; }
                 for (var a = 0; a < 3; a = a + 1) { c.far[a] = c.far[a] + short * f[a]; }
                 did = did | (short > 0.000000001);
             }
         }
-        if (did == 0) { break; }
+        if (did == 0) { return 1; }
     }
     return 0;
 }

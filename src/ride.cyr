@@ -550,23 +550,29 @@ fn _tawami_ride_back(w: *TawamiWorld, n: *TawamiSolid): i64 {
     return 0;
 }
 
-# Solid n has gone along with body i, which moves, from where it was in this small step. What is held stays.
+# Solid n has gone along with body i, which moves, from where it was in this small step. What is held stays. When that
+# leads into a body that stands still, it stays where it was all the same: then the one that moves is over it.
 fn _tawami_ride_along(w: *TawamiWorld, n: *TawamiSolid, i): i64 {
-    var walk = 0;
-    var g: TawamiStretch;
-    while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
-        for (var id = g.first; id < g.first + g.many && g.rider < 0; id = id + 1) {
-            var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
-            if (p.w == 0.0) { continue; }
-            var to: TawamiFour;
-            var old: f64[3];
-            _tawami_come_by(w, id, &old);
-            _tawami_seen(w, i, _tawami_row(_tawami_was(w), id), &to);
-            memcpy(p, &to, 24);
-            _tawami_taken_by(w, i, id, &old);
+    for (var stays = 0; stays < 2; stays = stays + 1) {
+        var walk = 0;
+        var g: TawamiStretch;
+        while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+            for (var id = g.first; id < g.first + g.many && g.rider < 0; id = id + 1) {
+                var p: *TawamiFour = _tawami_row(_tawami_place(w), id);
+                if (p.w == 0.0) { continue; }
+                var to: TawamiFour;
+                var old: f64[3];
+                _tawami_come_by(w, id, &old);
+                to = *_tawami_row(_tawami_was(w), id);
+                if (stays == 0) { _tawami_seen(w, i, _tawami_row(_tawami_was(w), id), &to); }
+                memcpy(p, &to, 24);
+                _tawami_taken_by(w, i, id, &old);
+            }
         }
+        _tawami_carry_solid(w, n, _tawami_place(w));
+        if (_tawami_ride_deep_by(w, n, 2.0, 1) <= _tawami_dip()) { break; }
     }
-    return _tawami_carry_solid(w, n, _tawami_place(w));
+    return 0;
 }
 
 # How deep a rider of solid n is in body i, where it is now, at most.
@@ -928,7 +934,37 @@ fn _tawami_ride_out(w: *TawamiWorld, n: *TawamiSolid, list: *TawamiBuf): i64 {
         q.z = z;
     }
     _tawami_carry_solid(w, n, was);
+    if (w.goers > 0) { _tawami_ride_out_not_in(w, n); }
     return _tawami_goers_see_solid(w, n);
+}
+
+# What has come out of a body that moves mustn't have got into one that stands still by that: there it goes back.
+fn _tawami_ride_out_not_in(w: *TawamiWorld, n: *TawamiSolid): i64 {
+    var place: *TawamiBuf = _tawami_place(w);
+    var was: *TawamiBuf = _tawami_was(w);
+    for (var turn = 0; turn < 8; turn = turn + 1) {
+        var did = 0;
+        for (var i = 0; i < tawami_bodies(w); i = i + 1) {
+            if (_tawami_going(w, i) == 1) { continue; }
+            var walk = 0;
+            var g: TawamiStretch;
+            while (_tawami_next_stretch(w, n, &walk, &g) == 1) {
+                for (var id = g.first; id < g.first + g.many && g.rider >= 0; id = id + 1) {
+                    var q: *TawamiFour = _tawami_row(was, id);
+                    var f: *TawamiFour = _tawami_felt(w, i, id);         # what it felt before
+                    var m: TawamiFour;
+                    var short: f64 = _tawami_less(f.w - q.w, 0.0) - (_tawami_gap(_tawami_body_at(w, i), q, &m) - q.w);
+                    if (!(short > 0.000000001)) { continue; }
+                    _tawami_shove(w, was, id, &m, short);
+                    _tawami_shove(w, place, id, &m, short);
+                    did = 1;
+                }
+            }
+        }
+        if (did == 0) { break; }
+        _tawami_carry_solid(w, n, was);
+    }
+    return 0;
 }
 
 # After a solid was moved without a speed: the rows of the bodies that move follow.
@@ -946,11 +982,16 @@ fn _tawami_ride_depth(w: *TawamiWorld, n: *TawamiSolid): f64 { return _tawami_ri
 
 # The same. When `part` is no more than 1, it also notes that those which are too deep have to stop there.
 fn _tawami_ride_deep(w: *TawamiWorld, n: *TawamiSolid, part: f64): f64 {
+    return _tawami_ride_deep_by(w, n, part, w.yields);
+}
+
+# The same, and with yields = 1 only in bodies that stand still.
+fn _tawami_ride_deep_by(w: *TawamiWorld, n: *TawamiSolid, part: f64, yields): f64 {
     var deep: f64 = 0.0;
     var before: *TawamiBuf = _tawami_was(w);
     if (w.each == 1 && w.eased == 1) { before = _tawami_starts(w); }
     for (var i = 0; i < tawami_bodies(w); i = i + 1) {
-        if (w.yields == 1 && _tawami_going(w, i) == 1) { continue; }
+        if (yields == 1 && _tawami_going(w, i) == 1) { continue; }
         var s: *TawamiBody = _tawami_body_at(w, i);
         var walk = 0;
         var g: TawamiStretch;
