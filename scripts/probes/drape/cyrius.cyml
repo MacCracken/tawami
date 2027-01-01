@@ -17,10 +17,10 @@ stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "gan
 
 [deps.hisab]
 git = "https://github.com/MacCracken/hisab.git"
-tag = "3.6.0"
+tag = "3.6.2"
 modules = ["dist/hisab.cyr"]
 
 [deps.katachi]
 git = "https://github.com/MacCracken/katachi.git"
-tag = "0.1.0"
+tag = "0.9.0"
 modules = ["dist/katachi.cyr"]

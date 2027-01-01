@@ -1,7 +1,7 @@
 # dravya.cyr — what a soft solid or a sheet is made of, from the materials of dravya: density, Young's modulus,
 # Poisson's ratio and strengths, each of which has its source there.
 #
-# `material` is a *DravyaMaterial of dravya 2.2.0; no type here says so, because then the second bundle wouldn't compile
+# `material` is a *DravyaMaterial of dravya 2.2.1; no type here says so, because then the second bundle wouldn't compile
 # without dravya, as with katachi (ADR 0016). tests/dravya.tcyr checks that its numbers are where they are read here.
 
 const _TAWAMI_DRAVYA_YOUNG = 3;                      # the words of a DravyaMaterial

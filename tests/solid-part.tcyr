@@ -14,17 +14,17 @@ include "tests/part.cyr"
 # The volume inside a part: each face is cut into triangles from its first corner on, and each makes a pyramid with the
 # origin.
 fn volume_in(m: *KatachiMesh, part): f64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     var sum: f64 = 0.0;
     for (var f = 0; f < p.faces; f = f + 1) {
-        var face: *KatachiFace = _katachi_face_at(m, p.first_face + f);
+        var face: *_KatachiFace = _katachi_face_at(m, p.first_face + f);
         for (var k = 1; k + 1 < face.count; k = k + 1) {
-            var x: *KatachiCorner = _katachi_corner_at(m, face.first);
-            var y: *KatachiCorner = _katachi_corner_at(m, face.first + k);
-            var z: *KatachiCorner = _katachi_corner_at(m, face.first + k + 1);
-            var a: *KatachiVertex = _katachi_vertex_at(m, x.vertex);
-            var b: *KatachiVertex = _katachi_vertex_at(m, y.vertex);
-            var c: *KatachiVertex = _katachi_vertex_at(m, z.vertex);
+            var x: *_KatachiCorner = _katachi_corner_at(m, face.first);
+            var y: *_KatachiCorner = _katachi_corner_at(m, face.first + k);
+            var z: *_KatachiCorner = _katachi_corner_at(m, face.first + k + 1);
+            var a: *_KatachiVertex = _katachi_vertex_at(m, x.vertex);
+            var b: *_KatachiVertex = _katachi_vertex_at(m, y.vertex);
+            var c: *_KatachiVertex = _katachi_vertex_at(m, z.vertex);
             sum = sum + a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x);
         }
     }
@@ -33,9 +33,9 @@ fn volume_in(m: *KatachiMesh, part): f64 {
 
 # Where the vertices of a part are, 3 f64s each at `to`. How many.
 fn places_of(m: *KatachiMesh, part, to: *f64): i64 {
-    var p: *KatachiPart = _katachi_part_at(m, part);
+    var p: *_KatachiPart = _katachi_part_at(m, part);
     for (var i = 0; i < p.vertices; i = i + 1) {
-        var v: *KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
+        var v: *_KatachiVertex = _katachi_vertex_at(m, p.first_vertex + i);
         to[3 * i] = v.x;
         to[3 * i + 1] = v.y;
         to[3 * i + 2] = v.z;
@@ -108,18 +108,18 @@ fn test_parts() {
     # A letter L with a hole: its two ends are faces of many corners that aren't convex.
     var o: KatachiPath;
     katachi_path_init(&o);
-    katachi_to(&o, 0.0, 0.0);
-    katachi_to(&o, 0.1, 0.0);
-    katachi_to(&o, 0.1, 0.03);
-    katachi_to(&o, 0.04, 0.03);
-    katachi_to(&o, 0.04, 0.12);
-    katachi_to(&o, 0.0, 0.12);
+    katachi_path_to(&o, 0.0, 0.0);
+    katachi_path_to(&o, 0.1, 0.0);
+    katachi_path_to(&o, 0.1, 0.03);
+    katachi_path_to(&o, 0.04, 0.03);
+    katachi_path_to(&o, 0.04, 0.12);
+    katachi_path_to(&o, 0.0, 0.12);
     model(&m);
     katachi_extrude(&m, "letter", &o, 0.02);
     through("  a letter", &m, 1, 0.01, 0);
     katachi_drop(&m);
-    katachi_hole(&o);
-    katachi_circle(&o, 0.02, 0.08, 0.01, 12);
+    katachi_path_hole(&o);
+    katachi_path_circle(&o, 0.02, 0.08, 0.01, 12);
     model(&m);
     katachi_extrude(&m, "letter", &o, 0.02);
     through("  a letter with a hole", &m, 1, 0.01, 0);
@@ -202,7 +202,7 @@ fn test_broken() {
     var most: f64 = -1.0;
     var least: f64 = 1.0;
     for (var f = 0; f < katachi_faces(&m); f = f + 1) {
-        var face: *KatachiFace = _katachi_face_at(&m, f);
+        var face: *_KatachiFace = _katachi_face_at(&m, f);
         var p: *f64 = place_of(&m, f, 0);
         var q: *f64 = place_of(&m, f, 1);
         var r: *f64 = place_of(&m, f, 2);
@@ -227,10 +227,10 @@ fn test_broken() {
     # By the texture, one metre of the stuff is ten widths, however the piece lies.
     var off: f64 = 0.0;
     for (var f = 0; f < katachi_faces(&m); f = f + 1) {
-        var face: *KatachiFace = _katachi_face_at(&m, f);
+        var face: *_KatachiFace = _katachi_face_at(&m, f);
         if (face.material != pale) { continue; }
-        var c: *KatachiCorner = corner_of(&m, f, 0);
-        var d: *KatachiCorner = corner_of(&m, f, 1);
+        var c: *_KatachiCorner = corner_of(&m, f, 0);
+        var d: *_KatachiCorner = corner_of(&m, f, 1);
         var p: *f64 = place_of(&m, f, 0);
         var q: *f64 = place_of(&m, f, 1);
         var x: f64 = 0.01 * ((c.u - d.u) * (c.u - d.u) + (c.v - d.v) * (c.v - d.v));

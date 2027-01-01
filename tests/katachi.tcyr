@@ -47,7 +47,7 @@ fn off_texture(m: *KatachiMesh, size: f64): f64 {
     var off: f64 = 0.0;
     for (var i = 0; i < katachi_faces(m); i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
-            var c: *KatachiCorner = corner_of(m, i, k);
+            var c: *_KatachiCorner = corner_of(m, i, k);
             var p: *f64 = place_of(m, i, k);
             off = worse(off, c.u * size - 0.6 * (p[0] - 0.1) - 0.8 * (p[1] - 0.2));
             off = worse(off, c.v * size - (p[2] - 0.3));
@@ -95,7 +95,7 @@ fn test_single() {
     for (var i = 0; i < 30; i = i + 1) {
         var ids: i64[3];
         for (var k = 0; k < 3; k = k + 1) {
-            var c: *KatachiCorner = corner_of(&m, i, k);
+            var c: *_KatachiCorner = corner_of(&m, i, k);
             ids[k] = cloth + c.vertex;
         }
         var e: *TawamiPatch = _tawami_as_patches(b.ptr);
@@ -196,11 +196,11 @@ fn test_thick() {
     for (var i = 0; i < katachi_faces(&m); i = i + 1) {
         var n: f64[3];
         face_looks(&m, i, &n);
-        var f: *KatachiFace = _katachi_face_at(&m, i);
+        var f: *_KatachiFace = _katachi_face_at(&m, i);
         for (var k = 0; k < 3; k = k + 1) {
             var l: *f64 = _katachi_f64s(light.corners + 24 * (f.first + k));
             for (var j = 0; j < 3; j = j + 1) { off = worse(off, l[j] - n[j]); }
-            var c: *KatachiCorner = corner_of(&m, i, k);
+            var c: *_KatachiCorner = corner_of(&m, i, k);
             if (c.u < left) { left = c.u; }
             if (c.u > right) { right = c.u; }
             if (c.v < top) { top = c.v; }
@@ -261,7 +261,7 @@ fn test_bent() {
     off = 0.0;
     for (var i = 0; i < 2 * 12 * 3; i = i + 1) {
         for (var k = 0; k < 3; k = k + 1) {
-            var e: *KatachiCorner = corner_of(&m, i, k);
+            var e: *_KatachiCorner = corner_of(&m, i, k);
             off = worse(off, e.u - f64_from(e.vertex % 13));
             off = worse(off, e.v * link - 0.05 * f64_from(e.vertex / 13));
         }
@@ -295,6 +295,37 @@ fn test_weights() {
     assert(f64_abs(v[0] - 0.01 / f64_sqrt(5.0)) < 0.00000000000000001, "one part to the side");
     assert(f64_abs(v[1] - 0.02 / f64_sqrt(5.0)) < 0.00000000000000001, "for two parts up");
     assert_eq(mistakes(&m), 0, "and katachi finds nothing wrong");
+    katachi_drop(&m);
+    tawami_drop(&w);
+    return 0;
+}
+
+# The same two meshes, but folded by 150 degrees. By the weights the point between them would look to the back of the
+# second one, whose corner there is the smaller, and the two layers would go through each other. So it looks as far in
+# front of both as it can, which is halfway between their normals, at 75 degrees.
+fn test_sharp() {
+    test_group("where a point looks in a sharp fold");
+    var w: TawamiWorld;
+    var m: KatachiMesh;
+    var half: f64 = 1.3089969389957472;              # 75 degrees
+    var cloth = aslant(&w, 2, 1, 2.0, 1.0);
+    var x: f64 = ganita_f64_cos_cr(2.0 * half);
+    var y: f64 = -ganita_f64_sin_cr(2.0 * half);
+    tawami_move(&w, cloth, -1.0, 0.0, 0.0);
+    tawami_move(&w, cloth + 1, 0.0, 0.0, 0.0);
+    tawami_move(&w, cloth + 2, x, y, 1.0);
+    tawami_move(&w, cloth + 3, -1.0, 0.0, 1.0);
+    tawami_move(&w, cloth + 4, 0.0, 0.0, 1.0);
+    tawami_move(&w, cloth + 5, x, y, 2.0);
+    tawami_to_katachi(&w, cloth, &m, "cloth", red(&m), 1.0, 0.02);
+    var v: *f64 = _katachi_vertex_at(&m, 1);
+    told("x", v[0]);
+    told("  over 0.01 sin 75°", v[0] / (0.01 * ganita_f64_sin_cr(half)));
+    told("y", v[1]);
+    told("  over 0.01 cos 75°", v[1] / (0.01 * ganita_f64_cos_cr(half)));
+    assert(f64_abs(v[0] - 0.01 * ganita_f64_sin_cr(half)) < 0.00000000000000001, "as far before the one");
+    assert(f64_abs(v[1] - 0.01 * ganita_f64_cos_cr(half)) < 0.00000000000000001, "as before the other");
+    assert_eq(mistakes(&m), 0, "and the layers don't go through each other");
     katachi_drop(&m);
     tawami_drop(&w);
     return 0;
@@ -434,6 +465,7 @@ fn main() {
     test_torn();
     test_bent();
     test_weights();
+    test_sharp();
     test_refused();
     test_worn();
     return verdict();

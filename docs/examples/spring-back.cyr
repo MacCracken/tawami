@@ -4,7 +4,7 @@
 #     cyrius deps --features stuff
 #     cyrius build --features stuff docs/examples/spring-back.cyr build/spring-back && build/spring-back
 #
-# In a project of your own, dravya 2.2.0 is in `cyrius.cyml`, and `include "lib/tawami-model.cyr"` takes the place of
+# In a project of your own, dravya 2.2.1 is in `cyrius.cyml`, and `include "lib/tawami-model.cyr"` takes the place of
 # the line below. More in docs/guides/sheets.md.
 
 include "dist/tawami-model.cyr"

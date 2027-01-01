@@ -144,7 +144,98 @@ fn _tawami_looks(w: *TawamiWorld, c: *TawamiCloth, l: *TawamiVertices): i64 {
         if (!(size > 0.000000001)) { return 0; }
         for (var i = 0; i < 3; i = i + 1) { to[3 * p + i] = to[3 * p + i] / size; }
     }
+    _tawami_looks_free(w, c, l);
     return 1;
+}
+
+# In a sharp fold the mean of the normals can look to the back of one of the triangles there, and the two layers would
+# go through each other. Such a vertex looks instead to where it is as far in front of all of them as it can be. Then
+# both layers lie as sheets over the same ground there, one above the other. Where no way is in front of all, it stays
+# with the mean.
+fn _tawami_looks_free(w: *TawamiWorld, c: *TawamiCloth, l: *TawamiVertices): i64 {
+    var ids: i64[3];
+    var around: i64[4];                              # which vertex each of the four meshes at a place has there, or -1
+    var n: f64[24];                                  # the normals of up to eight triangles
+    var sides: f64[9];
+    var places: *TawamiBuf = _tawami_place(w);
+    for (var at = 0; at < (c.m + 1) * (c.n + 1); at = at + 1) {
+        for (var q = 0; q < 4; q = q + 1) {
+            var i = at % (c.m + 1) - 1 + (q & 1);
+            var j = at / (c.m + 1) - 1 + (q >> 1);
+            around[q] = -1;
+            if (i >= 0 && i < c.m && j >= 0 && j < c.n) { around[q] = l.corners[4 * (j * c.m + i) + 3 - q]; }
+        }
+        for (var first = 0; first < 4; first = first + 1) {
+            var p = around[first];
+            if (p < 0) { continue; }
+            var many = 0;
+            for (var q = first; q < 4; q = q + 1) {
+                if (around[q] != p) { continue; }
+                around[q] = -1;
+                var mesh = (at / (c.m + 1) - 1 + (q >> 1)) * c.m + at % (c.m + 1) - 1 + (q & 1);
+                for (var k = 0; k < 2; k = k + 1) {
+                    _tawami_front(c, mesh, k, &ids);
+                    if (ids[0] != 3 - q && ids[1] != 3 - q && ids[2] != 3 - q) { continue; }
+                    for (var e = 0; e < 3; e = e + 1) { ids[e] = l.ids[l.corners[4 * mesh + ids[e]]]; }
+                    var to: *f64 = &n + 24 * many;
+                    var twice: f64 = _tawami_sides(_tawami_row(places, ids[0]), _tawami_row(places, ids[1]),
+                      _tawami_row(places, ids[2]), &sides, to);
+                    for (var e = 0; e < 3; e = e + 1) { to[e] = to[e] / twice; }
+                    many = many + 1;
+                }
+            }
+            _tawami_look_free(&n, many, l.looks + 3 * p);
+        }
+    }
+    return 0;
+}
+
+# How far the way at `a`, which is 1 long, is in front of the one of `many` normals that it is the least in front of.
+fn _tawami_least_front(n: *f64, many, a: *f64): f64 {
+    var least: f64 = 1.0;
+    for (var i = 0; i < many; i = i + 1) {
+        var dot: f64 = a[0] * n[3 * i] + a[1] * n[3 * i + 1] + a[2] * n[3 * i + 2];
+        if (dot < least) { least = dot; }
+    }
+    return least;
+}
+
+# Turns the way at `to` when it is behind one of `many` normals, or nearly in its triangle. The way that is the furthest
+# in front of all is as far in front of one, two or three of them, and further of the others: so it is one of them, or
+# halfway between two, or upright on the plane through the tips of three. There are eight at the most, so all are tried.
+fn _tawami_look_free(n: *f64, many, to: *f64): i64 {
+    var best: f64 = _tawami_least_front(n, many, to);
+    if (best > 0.01) { return 0; }
+    if (best < 0.0) { best = 0.0; }
+    for (var i = 0; i < many; i = i + 1) {
+        for (var j = i; j < many; j = j + 1) {
+            for (var k = j; k < many; k = k + 1) {
+                if (k == j && j != i) { continue; }          # i, i, i is one, i, i, k are two, and i, j, k three
+                var a: f64[3];
+                var p: *f64 = n + 3 * i;
+                var q: *f64 = n + 3 * j;
+                var r: *f64 = n + 3 * k;
+                if (j == i) {
+                    for (var e = 0; e < 3; e = e + 1) { a[e] = p[e] + r[e]; }
+                } else {
+                    var sides: f64[9];
+                    _tawami_sides(p, q, r, &sides, &a);
+                    if (a[0] * p[0] + a[1] * p[1] + a[2] * p[2] < 0.0) {
+                        for (var e = 0; e < 3; e = e + 1) { a[e] = -a[e]; }
+                    }
+                }
+                var size: f64 = f64_sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+                if (!(size > 0.000000001)) { continue; }
+                for (var e = 0; e < 3; e = e + 1) { a[e] = a[e] / size; }
+                var front: f64 = _tawami_least_front(n, many, &a);
+                if (front > best) {
+                    best = front;
+                    for (var e = 0; e < 3; e = e + 1) { to[e] = a[e]; }
+                }
+            }
+        }
+    }
+    return 0;
 }
 
 # Where vertex `p` of the layer that is `far` metres in front of the cloth is, into the three f64s at `out`.
@@ -372,30 +463,7 @@ fn tawami_to_katachi(w: *TawamiWorld, cloth, m, name: cstring, material, size: f
 
 # ── a part as a soft solid ──────────────────────────────────────────────────────────────────────────────────────────
 #
-# A stand-in: katachi 0.1.0 has no public way to read a part, so this knows where the words of its records are. Since
-# 0.1.2 it has one (katachi_vertex_place, katachi_face_vertex, katachi_vertex_to), which can take the place of these
-# four functions.
-
-# Word `k` of part `part`: 1 is its first vertex, 2 how many it has, 3 its first face, 4 how many faces.
-fn _tawami_part_word(m, part, k): i64 {
-    var p: i64 = _katachi_part_at(m, part);          # a plain address, which counts in bytes
-    return load64(p + 8 * k);
-}
-
-# Vertex `i` of a part: three f64s.
-fn _tawami_part_vertex(m, part, i): *f64 { return _katachi_vertex_at(m, _tawami_part_word(m, part, 1) + i); }
-
-# How many corners face `f` of a part has.
-fn _tawami_part_corners(m, part, f): i64 {
-    var p: i64 = _katachi_face_at(m, _tawami_part_word(m, part, 3) + f);
-    return load64(p + 8);
-}
-
-# Which vertex of its part is at corner `k` of face `f`.
-fn _tawami_part_corner(m, part, f, k): i64 {
-    var first = load64(_katachi_face_at(m, _tawami_part_word(m, part, 3) + f));
-    return load64(_katachi_corner_at(m, first + k)) - _tawami_part_word(m, part, 1);
-}
+# A part is read and changed by katachi's public calls, which stay as they are since its 0.9.0.
 
 # Adds a soft solid that has the form of part `part` of model `m`, where that is: the number of its first point, or -1
 # with an error. size and stuff as in tawami_solid. The part has to be closed, as katachi's own check has it. Its
@@ -403,10 +471,10 @@ fn _tawami_part_corner(m, part, f, k): i64 {
 fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, stuff: *TawamiStuff): i64 {
     if (w.error != TAWAMI_ERR_NONE) { return -1; }
     if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { _tawami_fail(w, TAWAMI_ERR_SHAPE); return -1; }
-    var corners = _tawami_part_word(m, part, 2);
-    var faces = _tawami_part_word(m, part, 4);
+    var corners = katachi_part_vertices(m, part);
+    var faces = katachi_part_faces(m, part);
     var many = 0;
-    for (var f = 0; f < faces; f = f + 1) { many = many + _tawami_part_corners(m, part, f) - 2; }
+    for (var f = 0; f < faces; f = f + 1) { many = many + katachi_face_corners(m, part, f) - 2; }
     var desk = fl_alloc(24 * (corners + many) + 8);
     if (desk == 0) { _tawami_fail(w, TAWAMI_ERR_MEMORY); return -1; }
     var s: TawamiShape;
@@ -414,18 +482,15 @@ fn tawami_from_katachi(w: *TawamiWorld, m, part, size: f64, stuff: *TawamiStuff)
     s.faces = _tawami_i64s(desk + 24 * corners);
     s.corners = corners;
     s.triangles = many;
-    for (var i = 0; i < corners; i = i + 1) {
-        var v: *f64 = _tawami_part_vertex(m, part, i);
-        for (var k = 0; k < 3; k = k + 1) { s.places[3 * i + k] = v[k]; }
-    }
+    for (var i = 0; i < corners; i = i + 1) { katachi_vertex_place(m, part, i, s.places + 3 * i); }
     # A face is cut into triangles from its first corner on. When it isn't convex, some of them look the other way and
     # lie outside, and what they count is taken away again, so what is inside comes out right.
     var t: *i64 = s.faces;
     for (var f = 0; f < faces; f = f + 1) {
-        for (var k = 1; k + 1 < _tawami_part_corners(m, part, f); k = k + 1) {
-            t[0] = _tawami_part_corner(m, part, f, 0);
-            t[1] = _tawami_part_corner(m, part, f, k);
-            t[2] = _tawami_part_corner(m, part, f, k + 1);
+        for (var k = 1; k + 1 < katachi_face_corners(m, part, f); k = k + 1) {
+            t[0] = katachi_face_vertex(m, part, f, 0);
+            t[1] = katachi_face_vertex(m, part, f, k);
+            t[2] = katachi_face_vertex(m, part, f, k + 1);
             t = t + 3;
         }
     }
@@ -441,24 +506,35 @@ fn tawami_into_katachi(w: *TawamiWorld, solid, m, part): i64 {
     var corners = tawami_solid_corners(w, solid);
     if (corners == 0) { return _tawami_fail(w, TAWAMI_ERR_SOLID); }
     if (katachi_error(m) != 0 || part < 1 || part > katachi_parts(m)) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
-    if (_tawami_part_word(m, part, 2) != corners) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
+    if (katachi_part_vertices(m, part) != corners) { return _tawami_fail(w, TAWAMI_ERR_SHAPE); }
     var to: *f64 = _tawami_f64s(fl_alloc(24 * corners));
     if (to == 0) { return _tawami_fail(w, TAWAMI_ERR_MEMORY); }
     tawami_solid_surface(w, solid, to);
     for (var i = 0; i < corners; i = i + 1) {
-        var v: *f64 = _tawami_part_vertex(m, part, i);
-        for (var k = 0; k < 3; k = k + 1) { v[k] = to[3 * i + k] + 0.0; }                   # -0 becomes 0, as there
+        katachi_vertex_to(m, part, i, to[3 * i], to[3 * i + 1], to[3 * i + 2]);
     }
     fl_free(to);
     return TAWAMI_ERR_NONE;
 }
 
-# Gives the last face of model `m` the material `id`: katachi_paint does that to all faces of a part. As above, this
-# knows where the word is.
-fn _tawami_paint_last(m, id): i64 {
-    var p: i64 = _katachi_face_at(m, katachi_faces(m) - 1);
-    store64(p + 16, id);
-    return 0;
+# Paints a part that was made of the `many` pieces at `faces`, four words each: those that were within, whose last word
+# is below 0, with `inside`, and the others with `material`.
+fn _tawami_paint_rind(m, part, faces: *i64, many, material, inside): i64 {
+    katachi_paint(m, part, material);
+    var c: KatachiChoice;
+    katachi_choose_faces(m, part, &c);
+    if (katachi_error(m) != 0) { return 0; }
+    # A choice is a list of faces in growing order, and keeps those that are to be painted.
+    var list: *i64 = _tawami_i64s(c.list.ptr);
+    var kept = 0;
+    for (var i = 0; i < many; i = i + 1) {
+        if (faces[4 * katachi_chosen_face(&c, i) + 3] >= 0) { continue; }
+        list[kept] = list[i];
+        kept = kept + 1;
+    }
+    c.list.len = kept;
+    katachi_paint_chosen(m, &c, inside);
+    return katachi_choice_drop(&c);
 }
 
 # Makes a part of model `m` from a solid that can tear (tawami_solid_tears), as it is now, with what tears and cuts have
@@ -490,16 +566,15 @@ fn tawami_rind_to_katachi(w: *TawamiWorld, solid, m, name: cstring, material, in
         for (var i = 0; i < many; i = i + 1) {
             katachi_face(m, faces + 4 * i, 3);
             if (katachi_error(m) != 0) { break; }
-            if (faces[4 * i + 3] < 0) { _tawami_paint_last(m, inside); } else { _tawami_paint_last(m, material); }
         }
     }
+    if (katachi_error(m) == 0) { _tawami_paint_rind(m, part, faces, many, material, inside); }
     if (katachi_error(m) == 0) {
         katachi_uv_box(m, part, size);
         katachi_sharpen(m, part, 40.0);
         tawami_rind_places(w, solid, at);
         for (var i = 0; i < corners; i = i + 1) {
-            var v: *f64 = _tawami_part_vertex(m, part, i);
-            for (var k = 0; k < 3; k = k + 1) { v[k] = at[3 * i + k] + 0.0; }                   # -0 becomes 0
+            katachi_vertex_to(m, part, i, at[3 * i], at[3 * i + 1], at[3 * i + 2]);
         }
     }
     fl_free(at);

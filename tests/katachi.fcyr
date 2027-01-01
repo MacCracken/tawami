@@ -32,7 +32,9 @@ fn ask(w: *TawamiWorld, c: *TawamiCloth, thick: f64, deep: f64, keep: f64, turn)
         katachi_drop(&m);
         return 0;
     }
-    if (mistakes(&m) != 0) { broken("katachi finds a mistake", turn); }
+    var but = KATACHI_SELF_OVERLAP;
+    if (w.each == 1) { but = -1; }
+    if (mistakes_but(&m, but) != 0) { broken("katachi finds a mistake", turn); }
     if (file_of(&m) < 0) { broken("katachi can't write it", turn); }
     if (thick > 0.0 && !(volume_of(&m) > 0.0)) { broken("a thick cloth without a volume", turn); }
     # A place of a layer is at most half the thickness from its place in the cloth.

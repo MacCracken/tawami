@@ -2,14 +2,14 @@
 # bodies. A suite that uses it has hisab, katachi, src/model.cyr and tests/surface.cyr in front of it.
 
 # Corner `k` of face `face` of a mesh.
-fn corner_of(m: *KatachiMesh, face, k): *KatachiCorner {
-    var f: *KatachiFace = _katachi_face_at(m, face);
+fn corner_of(m: *KatachiMesh, face, k): *_KatachiCorner {
+    var f: *_KatachiFace = _katachi_face_at(m, face);
     return _katachi_corner_at(m, f.first + k);
 }
 
 # The place of its vertex.
 fn place_of(m: *KatachiMesh, face, k): *f64 {
-    var c: *KatachiCorner = corner_of(m, face, k);
+    var c: *_KatachiCorner = corner_of(m, face, k);
     return _katachi_vertex_at(m, c.vertex);
 }
 
@@ -68,11 +68,16 @@ fn deepest_part(w: *TawamiWorld, m: *KatachiMesh, cuts, keep: f64): f64 {
 }
 
 # How many mistakes katachi finds, each face being asked for its place in a texture. -1 when it can't look.
-fn mistakes(m: *KatachiMesh): i64 {
+fn mistakes(m: *KatachiMesh): i64 { return mistakes_but(m, -1); }
+
+# The same, but for one kind: a cloth that nobody has told to touch itself goes through itself when it is crumpled, and
+# katachi sees that (KATACHI_SELF_OVERLAP).
+fn mistakes_but(m: *KatachiMesh, kind): i64 {
     var r: KatachiReport;
     katachi_textured(m, KATACHI_ALL, 0);
     if (katachi_check(m, &r) != KATACHI_ERR_NONE) { return -1; }
     var found = katachi_problems(&r, KATACHI_ALL);
+    if (kind >= 0) { found = found - katachi_problems(&r, kind); }
     if (found > 0) {
         var p: *KatachiProblem = katachi_problem(&r, 0);
         var what: cstring = katachi_problem_name(p.kind);

@@ -12,7 +12,7 @@ tawami_to_katachi(&w, cloth, &m, "cloth", cotton, 0.1, 0.001);       # a texture
 
 ## What the project needs
 
-`dist/tawami-model.cyr` in place of `dist/tawami.cyr`, and in `cyrius.cyml` hisab 3.6.0 and katachi 0.1.0 as well, in front of tawami. A program that never calls `tawami_to_katachi` can leave those two out; the compiler then
+`dist/tawami-model.cyr` in place of `dist/tawami.cyr`, and in `cyrius.cyml` hisab 3.6.2 and katachi 0.9.0 as well, in front of tawami. A program that never calls `tawami_to_katachi` can leave those two out; the compiler then
 warns of katachi's functions, which it doesn't need.
 
 A cloth in folds should not go through itself: `tawami_each_other(&w, 0.4)` before it falls sees to that, and lets it rub with 0.4.
@@ -29,14 +29,14 @@ Small steps bring a cloth nearly to rest. `tawami_rest` moves it the last fracti
 
 - **As thick as the fabric is.** Give `tawami_thick` half of it and `tawami_to_katachi` all of it. The cloth then lies on things exactly, and is nowhere in them.
 - **0.0 makes a single layer**: half as many triangles, and enough from a few metres away. Its material becomes two-sided. Give `tawami_thick` half a millimetre all the same: a cloth in the same plane as the table flickers.
-- **In a tight fold** the two inner layers cross within the last millimetres, where the cloth has no room for its own thickness. One sees that only from the side, at the hem. A single layer doesn't have it.
+- **Folded flat** the two inner layers lie on each other, and katachi's check finds nothing wrong. Only where cloth is crumpled to a point can they cross, over less than its thickness. A cloth that may go through itself does so in the model too: give it `tawami_each_other`.
 - **Too thick for its folds** is an error, `TAWAMI_ERR_FOLD`, and the model isn't written. A fabric doesn't come near it: the cloth on the stool, with meshes of 2 cm, can be made 3 cm thick, and 5 cm is too much.
 
 ## The texture
 
 u runs along the cloth's `side` and v along its `down`. The size says how many metres of cloth one width of the texture covers: 0.1 for a weave that was photographed at 10 cm. It repeats.
 
-For one picture on the whole cloth, call `katachi_uv_fit(&m, part, KATACHI_ALL, 0.0, 0.0, 1.0, 1.0)` afterwards.
+For one picture on the whole cloth, call `katachi_uv_fit(&m, part, 0.0, 0.0, 1.0, 1.0)` afterwards.
 
 The front is the side from which `side` goes to the right and `down` goes down. A cloth on a table with `side` along +x and `down` along +z has it above. From behind, a print is mirrored.
 

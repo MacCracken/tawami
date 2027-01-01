@@ -3,7 +3,7 @@
 #     cyrius deps --features model,stuff
 #     cyrius build --features model,stuff docs/examples/rubber.cyr build/rubber && build/rubber
 #
-# In a project of your own, hisab 3.6.0, katachi 0.1.0 and dravya 2.2.0 are in `cyrius.cyml`, and `include
+# In a project of your own, hisab 3.6.2, katachi 0.9.0 and dravya 2.2.1 are in `cyrius.cyml`, and `include
 # "lib/tawami-model.cyr"` takes the place of the line below. More in docs/guides/soft-solids.md.
 
 include "dist/tawami-model.cyr"
@@ -21,9 +21,9 @@ fn line(what: cstring, metres: f64) {
 fn cord(m: *KatachiMesh): i64 {
     var p: KatachiPath;
     katachi_path_init(&p);
-    katachi_to(&p, 0.0, -0.06);
-    for (var i = 0; i <= 12; i = i + 1) { katachi_to(&p, 0.01, 0.01 * f64_from(i - 6)); }
-    katachi_to(&p, 0.0, 0.06);
+    katachi_path_to(&p, 0.0, -0.06);
+    for (var i = 0; i <= 12; i = i + 1) { katachi_path_to(&p, 0.01, 0.01 * f64_from(i - 6)); }
+    katachi_path_to(&p, 0.0, 0.06);
     var part = katachi_lathe(m, "cord", &p, 24);
     katachi_path_drop(&p);
     return part;

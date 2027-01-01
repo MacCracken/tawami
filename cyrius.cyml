@@ -116,20 +116,20 @@ modules = [
 [deps]
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "thread", "simd"]
 
-# For the second bundle only (src/katachi.cyr): katachi 0.1.0, which brings hisab 3.6.0. It is resolved when the feature
+# For the second bundle only (src/katachi.cyr): katachi 0.9.0, which brings hisab 3.6.2. It is resolved when the feature
 # asks, so a game never gets it. lib/ holds both, so that the suites need no flag. A program that calls tawami_to_katachi
 # lists hisab and katachi itself (ADR 0016).
 [deps.katachi]
 git = "https://github.com/MacCracken/katachi.git"
-tag = "0.1.0"
+tag = "0.9.0"
 modules = ["dist/katachi.cyr"]
 optional = true
 
-# For the second bundle as well (src/dravya.cyr): dravya 2.2.0, what solids are made of. The bundle only reads its
+# For the second bundle as well (src/dravya.cyr): dravya 2.2.1, what solids are made of. The bundle only reads its
 # numbers, so it compiles without it; a program that wants them lists dravya itself.
 [deps.dravya]
 git = "https://github.com/MacCracken/dravya.git"
-tag = "2.2.0"
+tag = "2.2.1"
 modules = ["dist/dravya.cyr"]
 optional = true
 

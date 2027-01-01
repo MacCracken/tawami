@@ -151,7 +151,7 @@ A program that calls this lists dravya, and takes the second bundle:
 ```toml
 [deps.dravya]
 git = "https://github.com/MacCracken/dravya.git"
-tag = "2.2.0"
+tag = "2.2.1"
 modules = ["dist/dravya.cyr"]
 ```
 
