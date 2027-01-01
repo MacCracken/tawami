@@ -69,7 +69,7 @@
 
 ## Tests
 
-- 72 suites with 2,759 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,255 numbers, is the same on all of them to
+- 72 suites with 2,762 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,255 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check

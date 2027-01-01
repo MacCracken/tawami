@@ -25,6 +25,7 @@ A program from 0.6.0 goes on as it is: the public interface only grew. Worlds in
 
 ### Changed
 - Of a carried world the same holds as before. Within it bodies can now move against each other, such as an arm against a body.
+- A model that was refused its cloth or its solid says why, such as "a fold of the cloth is too tight for this thickness" (`katachi_error_about`). Its error is `KATACHI_ERR_REFUSED` now, where it was `KATACHI_ERR_PART`.
 - **The libraries have their newest versions that go with cyrius 6.7.24**: katachi 0.9.0 (from 0.1.0), and hisab 3.6.2 with it, and dravya 2.2.1. `tawami_from_katachi` and its like use only calls of katachi's that are frozen. **A program that takes the second bundle needs katachi 0.9.0 now**, and its [guide](https://github.com/MacCracken/katachi/blob/main/docs/guides/moving-to-0.9.md) says what changed there.
 
 ### Fixed

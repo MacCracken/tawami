@@ -11,11 +11,11 @@
 # A program that calls this has hisab and katachi in front of it. `m` is a *KatachiMesh; no type here says so, because
 # then the second bundle wouldn't compile without katachi, and tawami_rest needs none (ADR 0016).
 
-# Notes that there is no part to be had: in the world why, and in the model so that it isn't written without its cloth.
-# Returns 0.
+# Notes that there is no part to be had: in the world why, and in the model as well, in the same words
+# (katachi_error_about), so that it isn't written without its cloth. Returns 0.
 fn _tawami_no_part(w: *TawamiWorld, m, code): i64 {
     _tawami_fail(w, code);
-    katachi_move(m, 0, 0.0, 0.0, 0.0);               # katachi's own way to say so: "there is no such part"
+    katachi_refuse(m, tawami_error_text(code));
     return 0;
 }
 
@@ -518,21 +518,18 @@ fn tawami_into_katachi(w: *TawamiWorld, solid, m, part): i64 {
 }
 
 # Paints a part that was made of the `many` pieces at `faces`, four words each: those that were within, whose last word
-# is below 0, with `inside`, and the others with `material`.
+# is below 0, with `inside`, and the others with `material`. Nobody needs the pieces afterwards: the numbers of those
+# that were within are written over them, one word each.
 fn _tawami_paint_rind(m, part, faces: *i64, many, material, inside): i64 {
     katachi_paint(m, part, material);
-    var c: KatachiChoice;
-    katachi_choose_faces(m, part, &c);
-    if (katachi_error(m) != 0) { return 0; }
-    # A choice is a list of faces in growing order, and keeps those that are to be painted.
-    var list: *i64 = _tawami_i64s(c.list.ptr);
-    var kept = 0;
+    var within = 0;
     for (var i = 0; i < many; i = i + 1) {
-        if (faces[4 * katachi_chosen_face(&c, i) + 3] >= 0) { continue; }
-        list[kept] = list[i];
-        kept = kept + 1;
+        if (faces[4 * i + 3] >= 0) { continue; }
+        faces[within] = i;
+        within = within + 1;
     }
-    c.list.len = kept;
+    var c: KatachiChoice;
+    if (katachi_choose_these(m, part, KATACHI_FACE, faces, within, many, &c) != 0) { return 0; }
     katachi_paint_chosen(m, &c, inside);
     return katachi_choice_drop(&c);
 }

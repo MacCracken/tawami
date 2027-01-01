@@ -26,7 +26,7 @@ fn ask(w: *TawamiWorld, c: *TawamiCloth, thick: f64, deep: f64, keep: f64, turn)
     if (part == 0) {
         var why = tawami_error(w);
         if (why != TAWAMI_ERR_FOLD && why != TAWAMI_ERR_LOST) { broken("a wrong reason", turn); }
-        if (katachi_error(&m) != KATACHI_ERR_PART || katachi_parts(&m) != 0) { broken("a model went on", turn); }
+        if (katachi_error(&m) != KATACHI_ERR_REFUSED || katachi_parts(&m) != 0) { broken("a model went on", turn); }
         if (why == TAWAMI_ERR_FOLD) { w.error = TAWAMI_ERR_NONE; }
         refused = refused + 1;
         katachi_drop(&m);

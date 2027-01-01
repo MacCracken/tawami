@@ -171,6 +171,18 @@ fn test_broken() {
     turn(s, 0.0, 0.0, 0.4, 0.0, 0.0, 0.0);
     var id = tawami_solid(&w, s, 0.02, stuff());
     tawami_solid_tears(&w, id, s, 1000000.0, 1000.0);
+    # While it is whole, nothing that was within can be seen.
+    katachi_init(&m);
+    var outer = katachi_material(&m, "crust", 0xB03A2E, 0.0, 0.9);
+    var inner = katachi_material(&m, "crumb", 0xF0E0C0, 0.0, 0.9);
+    assert_eq(tawami_rind_to_katachi(&w, id, &m, "loaf", outer, inner, 0.1), 1, "a whole one is a part as well");
+    var crust = 0;
+    for (var f = 0; f < katachi_faces(&m); f = f + 1) {
+        var face: *_KatachiFace = _katachi_face_at(&m, f);
+        if (face.material == outer) { crust = crust + 1; }
+    }
+    assert(crust > 0 && crust == katachi_faces(&m), "all crust");
+    katachi_drop(&m);
     var b: f64[9];
     for (var k = 0; k < 9; k = k + 1) { b[k] = 0.0; }
     b[1] = 9.0;                                      # across x at 0
@@ -244,7 +256,8 @@ fn test_broken() {
     red = katachi_material(&m, "crust", 0xB03A2E, 0.0, 0.9);
     assert_eq(tawami_rind_to_katachi(&w, id + 1, &m, "loaf", red, red, 0.1), 0, "nor another solid");
     assert_eq(tawami_error(&w), TAWAMI_ERR_SOLID, "as the world says");
-    assert(katachi_error(&m) != 0, "and the model knows it");
+    assert(katachi_error(&m) == KATACHI_ERR_REFUSED, "and the model knows it");
+    assert(streq(katachi_error_about(&m), "no solid begins at this point") == 1, "in the same words");
     katachi_drop(&m);
     tawami_drop(&w);
     fl_free(h);

@@ -331,12 +331,14 @@ fn test_sharp() {
     return 0;
 }
 
-# Asks for a part and expects none, and that the world says `why` and the model isn't written. The cloth is at `cloth`.
+# Asks for a part and expects none, and that the world says `why`, the model says the same in words, and isn't written.
+# The cloth is at `cloth`.
 fn refused(w: *TawamiWorld, cloth, size: f64, thick: f64, why, what: cstring) {
     var m: KatachiMesh;
     var paint = red(&m);
     var part = tawami_to_katachi(w, cloth, &m, "cloth", paint, size, thick);
-    var stopped = katachi_error(&m) == KATACHI_ERR_PART && katachi_parts(&m) == 0;
+    var stopped = katachi_error(&m) == KATACHI_ERR_REFUSED && katachi_parts(&m) == 0;
+    if (stopped == 1) { stopped = streq(katachi_error_about(&m), tawami_error_text(why)); }
     assert(part == 0 && tawami_error(w) == why && stopped == 1, what);
     w.error = TAWAMI_ERR_NONE;                       # for the next one
     katachi_drop(&m);

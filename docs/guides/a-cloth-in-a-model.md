@@ -42,4 +42,4 @@ The front is the side from which `side` goes to the right and `down` goes down. 
 
 ## When it goes wrong
 
-No call needs checking on its own. If there is no part, the model has an error, `katachi_save` writes nothing, and `tawami_error_text(tawami_error(&w))` says why.
+No call needs checking on its own. If there is no part, the model has an error, `katachi_save` writes nothing, and `tawami_error_text(tawami_error(&w))` says why. The model has the same words: `katachi_error_about(&m)`. What is wrong with the model itself, such as a material that isn't there, only `katachi_error_text` says.

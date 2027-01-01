@@ -25,7 +25,7 @@ even in a fold. So every place of a layer is at most half the thickness from its
 
 **The texture follows the threads**: u along the cloth's `side`, v along its `down`, measured in metres of the fabric while nothing pulls. The rim repeats the border of the cloth, so a print ends where the cloth does.
 
-**What can't be made stops both sides.** The world says why, and the model has an error, so that it isn't written without its cloth. A fold that is too tight for the thickness is such a case.
+**What can't be made stops both sides.** The world says why, and the model has an error with the same words (`katachi_refuse`, since 0.7.0), so that it isn't written without its cloth. A fold that is too tight for the thickness is such a case.
 
 **The dependency is optional.** `[deps.katachi]` is resolved only with the feature `model`, and tawami's source doesn't name katachi's type. The second bundle compiles without katachi, and only a program that calls
 `tawami_to_katachi` needs it.
