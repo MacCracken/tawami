@@ -4,6 +4,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+In the engine. A flag in a world of kiran blows in pavan's wind, and a ball that is thrown into a sheet is stopped by it. For that bodies move now: whatever touches them goes along, and they are pushed back, by the laws of impact. Cloth and ropes can be seen and heard, and figures wear them.
+
+A program from 0.6.0 goes on as it is: the public interface only grew. Worlds in which no body moves are worked out as before: all suites of 0.6.0 measure the same numbers.
+
+**For kiran**: until a release of it has cloth, the files are in `engine/src/`, and [the guide](docs/guides/cloth-in-kiran.md) says how a game takes them.
+
+### Added
+- **Cloth and ropes in kiran** (`engine/`, [guide](docs/guides/cloth-in-kiran.md), [ADR 0042](docs/adr/0042-a-world-for-each-cloth.md)), a small project that takes kiran's released bundles as a game does. `KiranCloth` and `KiranRope` are components: they move with the steps of physics, meet impetus's bodies and push them back, and sleep when they hang still. A crate under a tarp rests, and a rope hangs as the formula of a chain says, within a millimetre.
+- **On the screen**: as shapes that change on kiran's shelf, with the material of their entity and from both sides.
+- **Clothes**: a cloth that belongs to a figure of ayatsuri's is sewn to the nearest bones and lies on all of them. A person of 21 bones who walks and runs in a cape had it on for 269 frames, and it was in none of them.
+- **Sound**: what flutters is heard by garjan, as a flag, a cape, a sail or a tarp, louder and faster the livelier it is.
+- **Words for levels**, `cloth` and `rope`, tried in a copy of kiran ([request](docs/development/kiran-cloth.md)).
+- **Bodies that move** (`tawami_body_lead`, `tawami_body_put`, `tawami_body_stand`, `tawami_body_gone`, [ADR 0041](docs/adr/0041-a-body-sees-who-goes-along.md), [guide](docs/guides/bodies-that-move.md)). Floors, balls, capsules, discs and boxes are led about, and turn. What touches them goes along, rubs on them, and is pushed out of their way, however fast they are. Cloth, ropes, hair, solids and grains all know it. It is as exact as with bodies that stand still: a world whose bodies are led, and one that is carried the same way, end alike but for rounding.
+- **Bodies that give way** (`tawami_body_gives`, `tawami_body_gave`, `TawamiGives`). A ball that is thrown into a sheet is caught by it. How a body moves is left to whoever moves it, such as impetus; tawami says what it was pushed with. Two that hit each other do so by the laws of impact, whatever they weigh, and win no energy.
+- An example in which a [football is thrown into a sheet](docs/examples/thrown.cyr).
+- `tests/moves.fcyr`, the nineteenth fuzzer: 30 random worlds in which bodies are led about, and as many free balls. 180 were run at home.
+
+### Changed
+- Of a carried world the same holds as before. Within it bodies can now move against each other, such as an arm against a body.
+- **The libraries have their newest versions that go with cyrius 6.7.24**: katachi 0.9.0 (from 0.1.0), and hisab 3.6.2 with it, and dravya 2.2.1. `tawami_from_katachi` and its like use only calls of katachi's that are frozen. **A program that takes the second bundle needs katachi 0.9.0 now**, and its [guide](https://github.com/MacCracken/katachi/blob/main/docs/guides/moving-to-0.9.md) says what changed there.
+
+### Fixed
+- **The two layers of a cloth in a model could go through each other in a sharp fold**, by less than the thickness, as on the corners of the cloth that hangs from the stool. Such a point now looks as far in front of all its triangles as it can. The guide had named it as a limit since 0.1.0, and katachi 0.9.0 sees it. All other points are where they were.
+
 ## [0.6.0] - 2026-12-30
 
 Hair. A strand keeps the shape that it is made with, bends and twists as real hair does, and doesn't get longer. Three hundred of them are a head of hair that walks, turns and stands in the wind, with the body of a real ponytail that was measured, and takes about a millisecond for a frame with eight threads. Ten thousand hairs between them come as rows for whoever draws them.

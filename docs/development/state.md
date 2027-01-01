@@ -7,7 +7,7 @@
 
 ## Version
 
-**0.6.0**, 2026-12-30: M8, hair ([roadmap](roadmap.md)). Before it, on the same day, 0.5.0 with M6, sand and snow, and 0.4.0 with M5, dents and tears, and all on 2026-12-29 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
+**0.7.0**, 2026-12-31: M7, in the engine ([roadmap](roadmap.md)). Before it, on 2026-12-30, 0.6.0 with M8, hair, 0.5.0 with M6, sand and snow, and 0.4.0 with M5, dents and tears, and all on 2026-12-29 0.3.0 with M4, soft solids, 0.2.0 with M3, real fabrics in real time, and 0.1.0 with M1 and M2.
 
 ## Where it stands
 
@@ -54,7 +54,12 @@
 - **Phase 8.3 is done**: a head of hair in one call (`tawami_hair`), wind for strands, and worlds that are carried along with a figure (`tawami_carry`, [ADR 0038](../adr/0038-the-world-is-carried.md)).
 - **Phase 8.4 is done**: hair among hair, by a grid and a measured pressure (`tawami_hair_crowds`, [ADR 0039](../adr/0039-hair-among-hair-by-a-grid.md)). It sees nothing that is finer than a cell, 2.5 cm for 300 strands.
 - **Phase 8.5 is done**: the many hairs that are drawn, between the strands that move (`tawami_hair_sow`, `tawami_hair_drawn`, [ADR 0040](../adr/0040-hairs-that-are-drawn.md)). soorat draws them since its 2.3.0 (S7).
-- **In work**: 0.7.0, in the engine (M7), since 2026-12-31, when kiran 2.0.0 was released. Nothing that it needs of soorat is open any more: a mesh can change (S2) and hair is drawn (S7) since soorat 2.3.0. Its clothes (7.3) wait for ayatsuri's phase 7.3.
+- **Phase 7.0 is done**, the first of 0.7.0: bodies that move, and that give way (`tawami_body_lead`, `tawami_body_gives`, [ADR 0041](../adr/0041-a-body-sees-who-goes-along.md), [guide](../guides/bodies-that-move.md)). With cloth that touches itself a fast body may be up to 1.5 mm deep in it for a frame or two, with 20 small steps in one. Between two bodies that run into each other, what is there gets into one of them.
+- **Phase 7.1 is done**: cloth and ropes as components for kiran, which meet impetus's bodies and push them back, in `engine/` ([ADR 0042](../adr/0042-a-world-for-each-cloth.md), [guide](../guides/cloth-in-kiran.md)). Each has a world of its own, and two don't touch. A rope doesn't pull at bodies. impetus lets a crate that was nudged rock for ever (filed there), and a cloth on one like that trembles with it; one that stands firmly is left alone.
+- **Phase 7.2 is done**: cloth and ropes on the screen, by kiran's shelf and its renderer. Hair isn't shown in kiran yet.
+- **Phase 7.3 is done**: clothes on a figure of ayatsuri, by its capsules, and sound by garjan. Whether it sounds right nobody has listened to. With them M7 is done.
+- **Waits for kiran**: that it takes all of this, as a bundle with words for levels ([request](kiran-cloth.md)).
+- **Next**: 0.9.0, hardening.
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -64,7 +69,7 @@
 
 ## Tests
 
-- 69 suites with 2,592 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,152 numbers, is the same on all of them to
+- 72 suites with 2,759 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,255 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -108,8 +113,11 @@
 - hairs that are drawn (`tests/drawn.tcyr`): their curves against a parabola, how many there are in each square against its area, small curls against their radius and pitch, that a few are spread as well as all, how deep they are in a head that nods and walks, and the same bits by all ways of working
 - a world that is carried (`tests/carry.tcyr`), against one at rest in which all that is held is led alike: a rope, a cloth and curls of hair, and the same flying freely in a layered wind
 - the eighteenth: 30 random heads of hair (`tests/hair.fcyr`) that turn, walk and jump, among bodies and in the wind: nobody gets into a body, no strand is longer by a tenth, the hairs that are drawn lie where the strands are, and all ways of working end alike. 1,000 more were run at home
-- all suites and that fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
-- twenty examples with the output they must print
+- bodies that move (`tests/moves.tcyr`), against a world that is carried the same way in which they stand still: cloth, jelly, grains and ropes on all five kinds end at the same places but for rounding. What is squeezed, who wakes, and bodies that are taken away (`tests/moved.tcyr`). And bodies that give way (`tests/pushed.tcyr`), against the laws of impact, a ball that comes to rest in a cloth, and a plate that speeds up under a point against Coulomb's law
+- the nineteenth: 30 random worlds in which bodies are led about, and as many free balls (`tests/moves.fcyr`): nothing gets into the only body that moves, nobody wins energy, and all ways of working end alike. 180 were run at home
+- cloth in kiran (`engine/tests/`): five suites with 32 checks against kiran's released bundles, on the same three targets: a flag in the wind, a ball and a sheet, a tarp on a crate, a rope against the formula of a chain, a flag on a pole that moves, a cape on bones that are made up, what a renderer is told, and how loud a flag is. By hand besides: a picture (`engine/picture.sh`), a person of ayatsuri's in a cape (`engine/clothes.sh`), and levels with a patched kiran (`engine/levels.sh`)
+- all suites of 0.6.0 and the eighteenth fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
+- twenty-one examples with the output they must print
 - a small room with everything in it (`tests/room.cyr`), which takes each of the 112 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
 - `bash scripts/gates.sh` runs all of it in some three minutes, and in six when the machine is busy with other work. Most of that is qemu for aarch64. CI runs its sections at the same time, each on a machine of its own, aarch64 on a real one; as one job it took 16 minutes on GitHub
 
@@ -197,8 +205,8 @@ The same cloth of 32 × 32 becomes a part of a model, with a thickness, in 3.2 m
 ## Dependencies
 
 - stdlib — see `cyrius.cyml`
-- For `tawami_to_katachi` only, and so optional (feature `model`): katachi 0.1.0, and hisab 3.6.0 with it.
-- For `tawami_from_dravya` only, which reads three numbers of a material (feature `stuff`): dravya 2.2.0
+- For `tawami_to_katachi` only, and so optional (feature `model`): katachi 0.9.0, and hisab 3.6.2 with it.
+- For `tawami_from_dravya` only, which reads three numbers of a material (feature `stuff`): dravya 2.2.1
 - For a suite and an example only (feature `wind`): pavan 2.1.1
 
 ## Users

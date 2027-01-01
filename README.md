@@ -3,8 +3,8 @@
 **tawami** (撓み, Japanese: how far something gives way under a load) is a [Cyrius](https://github.com/MacCracken/cyrius) library that moves things which bend,
 stretch, dent and tear: cloth and rope, rubber and other soft solids, the sand and snow that lie on them, and hair, with the numbers of real materials.
 
-> **Status: 0.6.0, hair.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
-> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. A head of hair moves as real hair does, and comes with the ten thousand hairs that are drawn. The engine kiran comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
+> **Status: 0.7.0, in the engine.** Ropes, chains and cloths move, bend, lie on simple bodies, rub, don't go through each other, and come to rest where statics says they should. Nine fabrics have measured numbers, the wind blows, several threads share the work, and what lies still sleeps. Jelly, foam and rubber fill any closed shape, and touch all of it and each other. Metal, paper and clay stay bent, cloth tears and solids break. A
+> cloth of 1,024 points takes 0.4 to 2 ms for a frame with eight threads, and 3 to 4 where it touches itself ([speed](docs/development/state.md#speed)). Thousands of grains are sand that stands as steeply as you say, or snow, and lie on all of that. A head of hair moves as real hair does, and comes with the ten thousand hairs that are drawn. Bodies move and are pushed back, and with that cloth is ready for the engine [kiran](docs/guides/cloth-in-kiran.md): flags, tarps, nets and capes. Hardening comes next ([roadmap](docs/development/roadmap.md)). Until 1.0.0, names may change.
 
 ![A checked cloth on a stool, from six sides](docs/images/stool-cloth.png)
 
@@ -26,7 +26,7 @@ In `cyrius.cyml`, then `cyrius deps`:
 ```toml
 [deps.tawami]
 git = "https://github.com/MacCracken/tawami.git"
-tag = "0.6.0"
+tag = "0.7.0"
 modules = ["dist/tawami.cyr"]           # or dist/tawami-model.cyr, see below
 ```
 
@@ -73,6 +73,25 @@ tawami_air(&w, &air);
 ![A red flag in a wind, from six sides](docs/images/flag.png)
 
 *A flag of 90 × 60 cm in a wind of 10 m/s, taken after four seconds. Each triangle is pushed as a flat plate at that angle is. The wind and the density of the air come from [pavan](https://github.com/MacCracken/pavan) ([guide](docs/guides/wind.md)).*
+
+## Bodies that move
+
+```cyrius
+tawami_body_lead(&w, ball, &at, &turn);                         # before each frame: where it will be
+tawami_body_gives(&w, ball, &gives);                            # what it weighs, so that it is pushed back
+tawami_frame(&w);
+tawami_body_gave(&w, ball, &got);                               # what it was pushed with
+```
+
+Balls, boxes and the like can be led about ([guide](docs/guides/bodies-that-move.md)). What touches them goes along, rubs on them and is pushed out of their way, and nothing gets past them, however fast they are. One that gives way is pushed back, by the laws of impact: a football is [caught by a sheet](docs/examples/thrown.cyr). How a body moves is left to whoever moves it, such as [impetus](https://github.com/MacCracken/impetus).
+
+## In kiran
+
+![A flag in the wind, a ball in a sheet, a line between two poles and a tarp on a crate](docs/images/in-kiran.png)
+
+*A world of [kiran](https://github.com/MacCracken/kiran), drawn by it. The flag flies in pavan's wind of 9 m/s, and the ball came with 7 m/s.*
+
+`KiranCloth` and `KiranRope` are components for entities ([guide](docs/guides/cloth-in-kiran.md)). They meet the bodies of impetus and push them back, sleep when they hang still, are worn by figures of [ayatsuri](https://github.com/MacCracken/ayatsuri), and are seen and heard. Until kiran has them, they are in `engine/`.
 
 ## Soft solids
 

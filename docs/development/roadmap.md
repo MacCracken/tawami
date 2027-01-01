@@ -15,7 +15,7 @@ kept priority over all of this until 2026-12-31, when kiran 2.0.0 was released.
 | **0.4.0** | Dents and tears | M5 | released 2026-12-30 |
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
 | **0.6.0** | Hair | M8 | released 2026-12-30 |
-| **0.7.0** | In the engine | M7 | begun 2026-12-31 |
+| **0.7.0** | In the engine | M7 | released 2026-12-31 |
 | **0.9.0** | Hardening | | |
 | **1.0.0** | Stable | | |
 
@@ -132,18 +132,21 @@ nobody could draw it.
 
 Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur all over a body. Short fur is a matter of drawing.
 
-## 0.7.0 — In the engine
+## 0.7.0 — In the engine ✅
 
 Until 2026-12-30 it was 0.6.0, before hair. What it waited for is there: kiran 2.0.0 was released on 2026-12-31, and the maintainer gave the word the same day; soorat changes the points of a mesh (S2) and draws hair (S7) since 2.3.0, and the
 newest is 2.4.1.
 
 *Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
 
-- [ ] **7.0 Bodies that move and give way**, in this library. Until now all of them stand still ([ADR 0014](../adr/0014-contact-is-a-plane.md)), so a ball that is thrown can't meet a flag. This comes first, as 7.1 and 7.3 stand on it: a body goes where it is led, what touches it goes along, and one with a mass is pushed back
-- [ ] **7.1 A component for kiran**, and impetus's bodies pushed back. It is made here, against kiran's released bundles, and then goes to kiran as a request (S5)
-- [ ] **7.2 On the screen**: cloth and ropes as shapes that change, which kiran 2.0.0 can show already (`kiran_shelf_add_mesh`), and hair through soorat's `SrHairPipeline`
-- [ ] **7.3 Clothes** on a figure of ayatsuri, and sound through garjan. The clothes wait for ayatsuri's phase 7.3, where a figure's bones are and how fast they move, as simple bodies
-- [ ] **Release 0.7.0**
+*What came of it*: both, and a picture of them that kiran has drawn ([guide](../guides/cloth-in-kiran.md)). The ball is stopped by a sheet that is held at its corners; a flag that is held at one side lets it slip by, slower.
+
+- [x] **7.0 Bodies that move and give way** (2026-12-31), in this library ([ADR 0041](../adr/0041-a-body-sees-who-goes-along.md), [guide](../guides/bodies-that-move.md)). Until then all of them stood still, so a ball that is thrown couldn't meet a flag, and 7.1 and 7.3 stand on it. A body goes where it is led, what touches it goes along, and one with a mass is pushed back, by the laws of impact.
+      Worlds with bodies that are led and worlds that are carried end alike but for rounding, for cloth, jelly, grains and ropes
+- [x] **7.1 A component for kiran** (2026-12-31), and impetus's bodies pushed back ([ADR 0042](../adr/0042-a-world-for-each-cloth.md)). It is made here, in `engine/`, against kiran's released bundles, and goes to kiran as a [request](kiran-cloth.md) (S5), with two words for levels
+- [x] **7.2 On the screen** (2026-12-31): cloth and ropes as shapes that change, which kiran 2.0.0 can show already. Hair isn't shown in kiran yet: soorat draws it, and it needs a place in kiran's renderer and a component ([request](kiran-cloth.md#4-later))
+- [x] **7.3 Clothes** (2026-12-31) on a figure of ayatsuri, by the capsules of its phase 7.3, and sound through garjan
+- [x] **Release 0.7.0** (2026-12-31). Beyond the plan: katachi 0.9.0, hisab 3.6.2 and dravya 2.2.1, by the maintainer's word
 
 ## 0.9.0 — Hardening
 
