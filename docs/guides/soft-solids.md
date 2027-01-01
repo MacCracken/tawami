@@ -146,7 +146,7 @@ dravya_material_rubber(&material);                       # vulcanized: 4.45 MPa,
 tawami_from_dravya(&stuff, &material);                   # TAWAMI_ERR_NONE, or what is wrong with it
 ```
 
-A program that calls this lists dravya, and takes the second bundle:
+A program that calls this takes the second bundle, with [hisab and katachi](a-cloth-in-a-model.md#what-the-project-needs), and lists dravya:
 
 ```toml
 [deps.dravya]

@@ -1,11 +1,11 @@
 # spring-back.cyr — four strips of metal, each 5 mm thick and a metre long, are bent around the same round of one metre
 # and let go. How much of that stays, beside the formula of the textbooks.
 #
-#     cyrius deps --features stuff
-#     cyrius build --features stuff docs/examples/spring-back.cyr build/spring-back && build/spring-back
+#     cyrius deps --features model,stuff
+#     cyrius build --features model,stuff docs/examples/spring-back.cyr build/spring-back && build/spring-back
 #
-# In a project of your own, dravya 2.2.1 is in `cyrius.cyml`, and `include "lib/tawami-model.cyr"` takes the place of
-# the line below. More in docs/guides/sheets.md.
+# In a project of your own, hisab 3.6.2, katachi 0.9.0 and dravya 2.2.1 are in `cyrius.cyml`, and `include
+# "lib/tawami-model.cyr"` takes the place of the line below. More in docs/guides/sheets.md.
 
 include "dist/tawami-model.cyr"
 

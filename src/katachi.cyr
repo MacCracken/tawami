@@ -8,8 +8,7 @@
 # The front is where u goes to the right and v down, as katachi has it: with `side` to the right and `down` towards the
 # one who looks, a cloth on a table has its front above.
 #
-# A program that calls this has hisab and katachi in front of it. `m` is a *KatachiMesh; no type here says so, because
-# then the second bundle wouldn't compile without katachi, and tawami_rest needs none (ADR 0016).
+# Every program with the second bundle has hisab and katachi in front of it (ADR 0016). `m` is a *KatachiMesh.
 
 # Notes that there is no part to be had: in the world why, and in the model as well, in the same words
 # (katachi_error_about), so that it isn't written without its cloth. Returns 0.

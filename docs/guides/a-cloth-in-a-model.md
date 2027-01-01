@@ -12,8 +12,8 @@ tawami_to_katachi(&w, cloth, &m, "cloth", cotton, 0.1, 0.001);       # a texture
 
 ## What the project needs
 
-`dist/tawami-model.cyr` in place of `dist/tawami.cyr`, and in `cyrius.cyml` hisab 3.6.2 and katachi 0.9.0 as well, in front of tawami. A program that never calls `tawami_to_katachi` can leave those two out; the compiler then
-warns of katachi's functions, which it doesn't need.
+`dist/tawami-model.cyr` in place of `dist/tawami.cyr`, and in `cyrius.cyml` hisab 3.6.2 and katachi 0.9.0 as well, in front of tawami. Every program with this bundle needs
+those two, also one that only calls `tawami_rest`.
 
 A cloth in folds should not go through itself: `tawami_each_other(&w, 0.4)` before it falls sees to that, and lets it rub with 0.4.
 

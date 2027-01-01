@@ -20,7 +20,7 @@ cyrius test                                            # run tests/*.tcyr
 - `tests/*.tcyr` — the suites. `tests/tell.cyr` and `tests/shared.cyr` have what they share, `tests/newton.cyr` the second calculation. `told(what, x)` prints a measured number, and the gate
   compares those between the targets. `tests/part.cyr` measures what a cloth has become in a model, and `tests/judge.cyr` judges from outside whether a world is at rest.
 - `dist/tawami.cyr` — single-file bundle produced by `cyrius distlib`. Consumers `include` this from their own `cyrius.cyml [deps.tawami] modules = ["dist/tawami.cyr"]`.
-- `dist/tawami-model.cyr` — the same, the last calculation, the way into a katachi model, and dravya's numbers. A program takes the one or the other.
+- `dist/tawami-model.cyr` — the same, the last calculation, the way into a katachi model, and dravya's numbers. It needs hisab and katachi in front of it. A program takes the one or the other.
 - `lib/` — the standard library's modules, katachi with hisab, which only `src/katachi.cyr` and its suites use, pavan for a suite and the flag, and dravya for a suite and the cord of rubber. A suite that needs them includes them by name, so the others compile without them.
 
 ## Adding a feature

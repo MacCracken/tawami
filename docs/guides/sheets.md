@@ -15,7 +15,7 @@ var sheet = tawami_sheet(&w, &corner, &side, &down, 30, 20, &s);
 
 `tawami_sheet` takes the same as `tawami_cloth`, and what it makes is a cloth in every other way: it touches bodies, itself and others, sleeps, feels the wind, and becomes a part of a model by `tawami_to_katachi`. It keeps half of its thickness away from what it touches; `tawami_thick` changes that.
 
-[dravya](https://github.com/MacCracken/dravya) has the numbers of nine metals and plastics, each with its source. In the second bundle:
+[dravya](https://github.com/MacCracken/dravya) has the numbers of nine metals and plastics, each with its source. In the second bundle, which needs [hisab and katachi](a-cloth-in-a-model.md#what-the-project-needs) as well:
 
 ```cyrius
 var metal: DravyaMaterial;

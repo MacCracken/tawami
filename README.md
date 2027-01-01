@@ -204,8 +204,8 @@ threads bring nothing. How fast it is stands in [state.md](docs/development/stat
 
 ## Two bundles
 
-A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that, `tawami_rest`, the way into a katachi model and back, and dravya's numbers for solids. Neither needs another library, but for the calls that name one: a program that makes them lists hisab
-and katachi, or dravya, too.
+A game takes `dist/tawami.cyr`. A model takes `dist/tawami-model.cyr`, which has all of that, `tawami_rest`, the way into a katachi model and back, and dravya's numbers for solids. The first needs no other library. The second needs hisab and katachi in
+front of it, whatever a program calls of it, and dravya for its numbers.
 
 ## Documents
 

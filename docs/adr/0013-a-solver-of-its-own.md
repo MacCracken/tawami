@@ -34,7 +34,7 @@ Dissection by levels (George and Liu, 1978; `src/order.cyr`) is the best of them
 
 ## Consequences
 
-- **Positive** — The second bundle needs no other library, unless a program makes a model with it ([ADR 0016](0016-a-cloth-in-a-model.md)).
+- **Positive** — The last calculation needs no other library. The second bundle does since 0.4.0, for models ([ADR 0016](0016-a-cloth-in-a-model.md)).
 - **Positive** — Exact to rounding: 1e-13 N is left on a cloth of 1.2 N.
 - **Negative** — 450 lines that a library for mathematics would be the right place for. If hisab wants them, tawami can use them from there ([plan](../development/plan.md), S6).
 - **Negative** — A decomposition grows faster than the cloth: 33 ms for 33 × 33 points, 0.23 s for 61 × 61, 1.4 s for 101 × 101. A cloth in wrinkles

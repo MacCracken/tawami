@@ -48291,8 +48291,7 @@ fn _tawami_rest_now(w: *TawamiWorld): f64 {
 # The front is where u goes to the right and v down, as katachi has it: with `side` to the right and `down` towards the
 # one who looks, a cloth on a table has its front above.
 #
-# A program that calls this has hisab and katachi in front of it. `m` is a *KatachiMesh; no type here says so, because
-# then the second bundle wouldn't compile without katachi, and tawami_rest needs none (ADR 0016).
+# Every program with the second bundle has hisab and katachi in front of it (ADR 0016). `m` is a *KatachiMesh.
 
 # Notes that there is no part to be had: in the world why, and in the model as well, in the same words
 # (katachi_error_about), so that it isn't written without its cloth. Returns 0.
@@ -48868,7 +48867,7 @@ fn tawami_rind_to_katachi(w: *TawamiWorld, solid, m, name: cstring, material, in
 # Poisson's ratio and strengths, each of which has its source there.
 #
 # `material` is a *DravyaMaterial of dravya 2.2.1; no type here says so, because then the second bundle wouldn't compile
-# without dravya, as with katachi (ADR 0016). tests/dravya.tcyr checks that its numbers are where they are read here.
+# without dravya, and only a few programs want its numbers. tests/dravya.tcyr checks that they are where they are read.
 
 const _TAWAMI_DRAVYA_YOUNG = 3;                      # the words of a DravyaMaterial
 const _TAWAMI_DRAVYA_POISSON = 4;

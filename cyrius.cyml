@@ -117,8 +117,8 @@ modules = [
 stdlib = ["string", "fmt", "alloc", "io", "vec", "str", "syscalls", "math", "ganita", "freelist", "thread", "simd"]
 
 # For the second bundle only (src/katachi.cyr): katachi 0.9.0, which brings hisab 3.6.2. It is resolved when the feature
-# asks, so a game never gets it. lib/ holds both, so that the suites need no flag. A program that calls tawami_to_katachi
-# lists hisab and katachi itself (ADR 0016).
+# asks, so a game never gets it. lib/ holds both, so that the suites need no flag. A program that takes the
+# second bundle lists hisab and katachi itself (ADR 0016).
 [deps.katachi]
 git = "https://github.com/MacCracken/katachi.git"
 tag = "0.9.0"

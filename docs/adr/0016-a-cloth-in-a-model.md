@@ -27,15 +27,15 @@ even in a fold. So every place of a layer is at most half the thickness from its
 
 **What can't be made stops both sides.** The world says why, and the model has an error with the same words (`katachi_refuse`, since 0.7.0), so that it isn't written without its cloth. A fold that is too tight for the thickness is such a case.
 
-**The dependency is optional.** `[deps.katachi]` is resolved only with the feature `model`, and tawami's source doesn't name katachi's type. The second bundle compiles without katachi, and only a program that calls
-`tawami_to_katachi` needs it.
+**The dependency is optional.** `[deps.katachi]` is resolved only with the feature `model`, so a game never gets it. At first tawami's source named nothing of katachi's but
+functions, and the second bundle compiled without it. That ended with 0.4.0: `tawami_rind_to_katachi` uses a constant of katachi's, and since 0.7.0 a type as well. **Every program with the second bundle lists hisab and katachi.**
 
 ## Consequences
 
 - **Positive** — Whatever the world kept outside is outside in the model. In 400 random worlds no layer was nearer to a body than its cloth.
 - **Positive** — A flat cloth has the volume of a board, to twelve digits. katachi's check finds no hole, no wrong side and no face without a texture in 1,452 crumpled cloths.
 - **Negative** — In a fold the cloth is thinner than it should be, by the cosine of half the angle between two meshes: 2 % where they meet at 22.5 degrees, 29 % at a right angle.
-- **Negative** — A program that takes the second bundle without katachi builds and runs, but the compiler warns of ten functions that aren't there.
+- **Negative** — A program that wants only `tawami_rest` needs katachi and hisab as well. Until 0.3.0 it did without.
 - **Negative** — Nothing checks that `m` is a mesh of katachi, as its type isn't named.
 - **Negative** — A corner can be crumpled so that no way is in front of all its triangles. Of 1,469 random cloths that were thrown about and didn't go through themselves, the layers of 12 crossed for that reason or a like one, and those of 58 with the mean alone.
 - **Neutral** — From behind, a print is mirrored, as on thin cloth.

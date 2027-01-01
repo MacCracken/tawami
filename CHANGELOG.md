@@ -30,6 +30,7 @@ A program from 0.6.0 goes on as it is: the public interface only grew. Worlds in
 
 ### Fixed
 - **The two layers of a cloth in a model could go through each other in a sharp fold**, by less than the thickness, as on the corners of the cloth that hangs from the stool. Such a point now looks as far in front of all its triangles as it can. The guide had named it as a limit since 0.1.0, and katachi 0.9.0 sees it. All other points are where they were.
+- The documents said that the second bundle compiles without katachi. It hasn't since 0.4.0: every program that takes it lists hisab and katachi, also for `tawami_rest` alone. The command in `docs/examples/spring-back.cyr` left katachi out as well, and failed.
 
 ## [0.6.0] - 2026-12-30
 
