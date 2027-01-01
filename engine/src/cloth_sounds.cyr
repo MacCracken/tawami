@@ -1,0 +1,114 @@
+# cloth_sounds.cyr — cloth that is heard: flags, capes, sails and tarps flutter by garjan, as loud and as fast as tawami
+# moves them. A program lists it behind cloth.cyr, kiran-audio.cyr and garjan's bundle.
+#
+#     kiran_audio_start(world, 48000, &err)?;                    # behind kiran_cloths_start
+#     kiran_cloths_make_sounds(world, &err)?;
+#
+# One that hangs still is silent, and so is a rope. kiran has no place of its own yet for who makes these: until it
+# does, this goes on where the weather ends, and lets that go first.
+
+# What a voice of a cloth is in the order of voices, behind those of the weather.
+const _KIRAN_VOICE_CLOTH = 7;
+# As lively as garjan's strong wind: points that go to and fro with so many m/s, in the mean.
+const _KIRAN_CLOTH_WILD = 3.0;
+
+# Who made sounds in that place before, and who played them: a resource.
+struct KiranClothSounds { mix; play; }
+# A resource.
+impl KiranComponent for KiranClothSounds { fn component_name(self): cstring { return "KiranClothSounds"; } }
+
+# How lively a cloth is, from 0 for one that is still, or only goes along with its pole, to 1: how fast its points move
+# against each other.
+#must_use
+fn kiran_cloth_stirs(c: *KiranCloth): f64 {
+    if (c.made == 0) { return 0.0; }
+    var tw: *TawamiWorld = _kiran_cloth_world(c.made);
+    var many: f64 = f64_from(tawami_points(tw));
+    var sum: f64[3];
+    var all: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) { sum[k] = 0.0; }
+    for (var i = 0; i < tawami_points(tw); i += 1) {
+        var v: f64[3];
+        tawami_how_fast(tw, i, &v);
+        for (var k = 0; k < 3; k += 1) {
+            sum[k] = sum[k] + v[k];
+            all = all + v[k] * v[k];
+        }
+    }
+    if (!(many > 0.0)) { return 0.0; }
+    all = all / many;
+    for (var k = 0; k < 3; k += 1) { all = all - sum[k] / many * (sum[k] / many); }
+    return f64_min(f64_sqrt(f64_max(all, 0.0)) / _KIRAN_CLOTH_WILD, 1.0);
+}
+# What it sounds like: a cape on a figure, a sail when it is large, a tarp when it is heavy, and else a flag.
+#must_use
+fn _kiran_cloth_kind(c: *KiranCloth): i64 {
+    if (c.on != KIRAN_ENTITY_NONE) { return CLOTH_CAPE; }
+    if (c.width * c.height > 6.0) { return CLOTH_SAIL; }
+    if (c.fabric.mass > 0.3) { return CLOTH_TARP; }
+    return CLOTH_FLAG;
+}
+
+# The voice of a cloth, new if need be, or 0 without memory.
+fn _kiran_cloth_voice(a: *KiranAudio, k: *i64, entity, kind): *KiranVoice {
+    var key = (_KIRAN_VOICE_CLOTH << 40) | kiran_entity_index(entity);
+    var v: *KiranVoice = _kiran_voice_seek(a, k, key, entity);
+    if (v != 0 && v.of == kind) { return v; }
+    if (v != 0) { _kiran_voice_end(a, k[0]); }
+    v = _kiran_voice_new(a, k[0], key, entity);
+    if (v == 0) { return v; }
+    v.of = kind;
+    v.begun = 1;
+    v.arena = _kiran_heap();
+    if (v.arena != 0) { v.synth = cloth_new_a(v.arena, kind, f64_from(a.sample_rate)); }
+    if (v.synth > 0) { return v; }
+    v.synth = 0;
+    vec_remove(a.voices, k[0]);
+    _kiran_voice_free(a, v);
+    return _kiran_voice(0);
+}
+# Mixes what was there before, and then all cloths that move.
+fn _kiran_cloths_mix(w: *KiranWorld, a: *KiranAudio, ears: *KiranEars, buses: *KiranMixBusVolumes, k: *i64): i64 {
+    var s: *KiranClothSounds = kiran_resource_mut<KiranClothSounds>(w);
+    if (s.mix != 0) { callptr(s.mix, w, a, ears, buses, k); }
+    var master: f64 = f32_to(a.master_volume) * f32_to(kiran_bus_effective(buses, KIRAN_BUS_AMBIENT));
+    var to: f64[2];
+    var q: KiranQuery;
+    kiran_query<KiranCloth>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var c: *KiranCloth = kiran_query_get<KiranCloth>(&q);
+        var stirs: f64 = kiran_cloth_stirs(c);
+        if (!(c.volume > 0.0) || stirs < 0.01) { continue; }
+        var v: *KiranVoice = _kiran_cloth_voice(a, k, q.entity, _kiran_cloth_kind(c));
+        if (v == 0) { continue; }
+        cloth_set_wind_speed(v.synth, stirs);
+        _kiran_voice_hear(w, a, ears, v, 1, c.heard_from, master * c.volume, &to);
+        _kiran_voice_mix(a, v, to[0], to[1]);
+        k[0] = k[0] + 1;
+    }
+    return 0;
+}
+# Fills the engine's `one` with a block of a cloth, or lets those play who did so before.
+fn _kiran_cloths_play(a: *KiranAudio, v: *KiranVoice): i64 {
+    if (v.key >> 40 == _KIRAN_VOICE_CLOTH) { return cloth_process_block(v.synth, dhvani_buffer_samples(a.one)); }
+    var play = _kiran_cloths_played;
+    if (play == 0) { return 0; }
+    return callptr(play, a, v);
+}
+# Who plays all other sounds that are made. It is the same function for all worlds.
+var _kiran_cloths_played = 0;
+
+# Lets cloth be heard from now on. It comes behind kiran_audio_start, kiran_cloths_start, and kiran_audio_make_sounds
+# and the sounds of the weather, if they are used. `Ok`, or `Err` without the first two or without memory.
+fn kiran_cloths_make_sounds(w: *KiranWorld, err: *KiranError): Result {
+    var a: *KiranAudio = kiran_resource_mut<KiranAudio>(w);
+    if (a == 0) { return _kiran_fail_resource(err, "KiranAudio"); }
+    if (kiran_resource<KiranCloths>(w) == 0) { return _kiran_fail_resource(err, "KiranCloths"); }
+    if (kiran_resource<KiranClothSounds>(w) != 0) { return Ok(0); }
+    var s = KiranClothSounds { a.makers[_KIRAN_MAKES_WEATHER], a.play };
+    kiran_set_resource(w, &s, err)?;
+    if (a.play != 0) { _kiran_cloths_played = a.play; }
+    a.makers[_KIRAN_MAKES_WEATHER] = &_kiran_cloths_mix;
+    a.play = &_kiran_cloths_play;
+    return Ok(0);
+}

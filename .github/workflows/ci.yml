@@ -32,7 +32,7 @@ jobs:
   x86_64:
     name: x86_64 Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
         with:
@@ -98,7 +98,7 @@ jobs:
     # On a real one, which orders memory more loosely than qemu does on x86_64: it is the threads' only test of that.
     name: aarch64 Linux
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
         with:
@@ -116,7 +116,7 @@ jobs:
   windows:
     name: x86_64 Windows (wine)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (pinned — the release-integrity hardening item)
         with:

@@ -1,0 +1,74 @@
+# cloth_figures.cyr — clothes on figures whose bones ayatsuri moves. A program lists it behind cloth.cyr and the bundle
+# kiran-movement.cyr.
+#
+#     kiran_cloths_on_figures(world, &err)?;
+#     var cape: KiranCloth;
+#     kiran_cloth_init(&cape, 0.6, 1.0);
+#     cape.hold = KIRAN_HOLD_TOP;
+#     cape.on = guard;                                           # who has the KiranAnimState
+#     ...
+#     kiran_movement_run(world, seconds, &err)?;
+#     kiran_propagate_transforms(world, &err)?;
+#     kiran_cloths_dress(world, seconds, &err)?;                 # where the bones are now
+#     kiran_physics_step(world, &err)?;
+#
+# The cloth begins where its entity is, beside the figure and not in it. What is held is sewn to the nearest bones, and
+# it lies on all of them. Where two limbs touch each other there is no room between them: what gets there sinks into one
+# of them until they part.
+
+# What bone i of a figure is: for KiranCloths.bone.
+fn _kiran_cloth_bone(w: *KiranWorld, entity, i, out: *f64): i64 {
+    var c: *AyatsuriCapsules = _kiran_as<AyatsuriCapsules>(_kiran_cloth_capsules(w, entity));
+    if (c == 0 || c.rig == 0 || i >= ayatsuri_bones(c.rig)) { return -1; }
+    var it: *AyatsuriCapsule = ayatsuri_capsule_at(c, i + 1);
+    if (it == 0) { return 0; }
+    out[0] = it.half;
+    out[1] = it.round;
+    for (var k = 0; k < 3; k += 1) { out[2 + k] = it.at[k]; }
+    for (var k = 0; k < 4; k += 1) { out[5 + k] = it.turn[k]; }
+    return 1;
+}
+# The capsules of a figure as they were when it was dressed, or 0.
+fn _kiran_cloth_capsules(w: *KiranWorld, entity): i64 {
+    var d: *KiranDressed = kiran_get<KiranDressed>(w, entity);
+    if (d == 0) { return 0; }
+    return d.capsules;
+}
+# Who wears something: ayatsuri's capsules of them. They belong to kiran-movement.
+struct KiranDressed { capsules; }
+# A component.
+impl KiranComponent for KiranDressed { fn component_name(self): cstring { return "KiranDressed"; } }
+
+# Asks where the bones of all are who wear something, once in each frame, behind kiran_movement_run and
+# kiran_propagate_transforms. `seconds` is how long the frame was. `Ok` with how many wear something.
+fn kiran_cloths_dress(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
+    var many = 0;
+    var q: KiranQuery;
+    var list = vec_with_capacity_a(fl_allocator(), 0);
+    if (list == 0) { return _kiran_fail_memory(err); }
+    kiran_query<KiranCloth>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var on = kiran_query_get<KiranCloth>(&q).on;
+        if (on == KIRAN_ENTITY_NONE || kiran_is_alive(w, on) == 0 || vec_find(list, on) >= 0) { continue; }
+        vec_push_a(fl_allocator(), list, on);
+    }
+    var t = Ok;
+    var v = 0;
+    for (var i = 0; t == Ok && i < vec_len(list); i += 1) {
+        t, v = kiran_movement_capsules(w, vec_get(list, i), seconds, err);
+        if (t == Err) { break; }
+        var d = KiranDressed { v };
+        if (v != 0) { many += 1; }
+        t, v = kiran_set(w, vec_get(list, i), &d, err);
+    }
+    vec_free_a(fl_allocator(), list);
+    if (t == Err) { return Err(v); }
+    return Ok(many);
+}
+# Lets figures wear cloth from now on. `Ok`, or `Err` before kiran_cloths_start.
+fn kiran_cloths_on_figures(w: *KiranWorld, err: *KiranError): Result {
+    var all: *KiranCloths = kiran_resource_mut<KiranCloths>(w);
+    if (all == 0) { return _kiran_fail_resource(err, "KiranCloths"); }
+    all.bone = &_kiran_cloth_bone;
+    return Ok(0);
+}

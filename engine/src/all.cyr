@@ -1,0 +1,16 @@
+# all.cyr — the modules in the order in which kiran would have them, for the suites and the examples here.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus-3d.cyr"
+include "lib/kiran-physics-3d.cyr"
+include "lib/tawami.cyr"
+include "src/cloth.cyr"
+include "src/cloth_bodies.cyr"
+include "lib/pavan.cyr"
+include "src/cloth_wind.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+include "lib/soorat-gltf.cyr"
+include "lib/kiran-models.cyr"
+include "src/cloth_looks.cyr"

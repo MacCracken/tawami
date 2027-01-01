@@ -1,0 +1,174 @@
+# cloth_scene.cyr — cloth and ropes from a level, and back into one. It needs two words more than kiran 2.0.0 has, see
+# words.patch beside it.
+#
+#     cloth = { size = [1.5, 1], of = "light polyester", hold = "left" }
+#     rope = { length = 4, to = "Other pole" }
+#
+# A cloth that is `worn` belongs to the figure that its entity hangs on.
+
+# The fabrics in the order of _KIRAN_CLOTH_OF.
+fn _kiran_cloth_fabric_of(k): i64 {
+    match k {
+        0 => { return TAWAMI_WOOL_162; }
+        1 => { return TAWAMI_COTTON_TWILL_253; }
+        2 => { return TAWAMI_POLYESTER_160; }
+        3 => { return TAWAMI_POLYESTER_84; }
+        4 => { return TAWAMI_POLYESTER_TWILL_135; }
+        5 => { return TAWAMI_POLYESTER_178; }
+        6 => { return TAWAMI_WOOL_TWILL_179; }
+        7 => { return TAWAMI_POLYESTER_VISCOSE_TWILL_286; }
+        8 => { return TAWAMI_POLYESTER_VISCOSE_367; }
+        _ => { }
+    }
+    return 0;
+}
+# What is held, in the order of _KIRAN_CLOTH_HOLD.
+fn _kiran_cloth_hold_of(k): i64 {
+    match k {
+        1 => { return KIRAN_HOLD_LEFT; }
+        2 => { return KIRAN_HOLD_RIGHT; }
+        3 => { return KIRAN_HOLD_TOP; }
+        4 => { return KIRAN_HOLD_BOTTOM; }
+        5 => { return KIRAN_HOLD_TOP_LEFT + KIRAN_HOLD_TOP_RIGHT + KIRAN_HOLD_BOTTOM_LEFT + KIRAN_HOLD_BOTTOM_RIGHT; }
+        6 => { return KIRAN_HOLD_TOP_LEFT + KIRAN_HOLD_TOP_RIGHT; }
+        7 => { return KIRAN_HOLD_TOP_LEFT + KIRAN_HOLD_BOTTOM_LEFT; }
+        8 => { return KIRAN_HOLD_TOP + KIRAN_HOLD_BOTTOM_LEFT + KIRAN_HOLD_BOTTOM_RIGHT; }
+        _ => { }
+    }
+    return KIRAN_HOLD_NONE;
+}
+
+# Does for kiran_scene_handle what there is to do for the `cloth` of an entity.
+fn _kiran_cloth_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_CLOTH - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranCloth>(w, one.entity, _kiran_as<KiranCloth>(0));
+        return 0;
+    }
+    var c: KiranCloth;
+    kiran_cloth_init(&c, f32_to(d.numbers[0]), f32_to(d.numbers[1]));
+    if (_kiran_word_text(d, 0) != 0) {
+        kiran_cloth_fabric(&c, _kiran_cloth_fabric_of(_kiran_word_of(_KIRAN_CLOTH_OF, _kiran_word_text(d, 0))));
+    }
+    if (_kiran_word_text(d, 1) != 0) {
+        c.hold = _kiran_cloth_hold_of(_kiran_word_of(_KIRAN_CLOTH_HOLD, _kiran_word_text(d, 1)));
+    }
+    c.mesh = f32_to(_kiran_word_number(d, 3, 2, f32_from(c.mesh)));
+    c.touches_itself = _kiran_word_number(d, 4, 3, 0.0) != 0.0;
+    c.volume = f32_to(_kiran_word_number(d, 6, 5, 1.0));
+    c.heard_from = f32_to(_kiran_word_number(d, 7, 6, 50.0));
+    if (_kiran_word_number(d, 5, 4, 0.0) != 0.0) {
+        var up: *KiranParent = kiran_get<KiranParent>(w, one.entity);
+        if (up != 0) { c.on = up.entity; }
+    }
+    var t, v = kiran_set(w, one.entity, &c, err);
+    return (t == Err) * v;
+}
+# The same for its `rope`.
+fn _kiran_rope_spawned(w: *KiranWorld, one: *KiranSpawned, err: *KiranError): i64 {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[KIRAN_SCENE_ROPE - _KIRAN_SCENE_WORD]);
+    if (d == 0) {
+        kiran_remove<KiranRope>(w, one.entity, _kiran_as<KiranRope>(0));
+        return 0;
+    }
+    var r: KiranRope;
+    kiran_rope_init(&r, f32_to(d.numbers[0]));
+    r.thick = f32_to(_kiran_word_number(d, 2, 1, 0.005));
+    r.mass = f32_to(_kiran_word_number(d, 3, 2, 0.07));
+    if (_kiran_word_text(d, 0) != 0) {
+        r.called = _kiran_text_copy(_kiran_word_text(d, 0));
+        if (r.called == 0) {
+            var t, v = _kiran_fail_memory(err);
+            return v;
+        }
+    }
+    var t, v = kiran_set(w, one.entity, &r, err);
+    if (t == Err) { kiran_rope_drop(&r); }
+    return (t == Err) * v;
+}
+
+# The record in which a word is said for saving: the one of its level, when there was one, or a new one. 0 without
+# memory.
+fn _kiran_cloth_said(one: *KiranSaved, part): *KiranWordDef {
+    var d: *KiranWordDef = _kiran_word_def(one.def.words[part - _KIRAN_SCENE_WORD]);
+    var new: *KiranWordDef = _kiran_word_def(_kiran_zeros(one.al, sizeof(KiranWordDef)));
+    if (new != 0 && d != 0) { *new = *d; }
+    one.def.words[part - _KIRAN_SCENE_WORD] = new;
+    return new;
+}
+# Says number i, which is that of key `key`: also when it is what it is when nothing is said, if its level said it.
+fn _kiran_cloth_say(d: *KiranWordDef, key, i, x: f64, missing: f64): i64 {
+    if ((d.has >> key & 1) == 0 && f32_from(x) == f32_from(missing)) { return 0; }
+    d.numbers[i] = f32_from(x);
+    d.has = d.has | (1 << key);
+    return 0;
+}
+# Says for kiran_scene_handle_saving what the cloth of an entity is by now: as it was made, and not how it hangs.
+fn _kiran_cloth_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var c: *KiranCloth = kiran_get<KiranCloth>(w, one.entity);
+    if (c == 0) {
+        one.def.words[KIRAN_SCENE_CLOTH - _KIRAN_SCENE_WORD] = 0;
+        return 0;
+    }
+    var d: *KiranWordDef = _kiran_cloth_said(one, KIRAN_SCENE_CLOTH);
+    var right = d != 0;
+    if (right == 1) {
+        d.numbers[0] = f32_from(c.width);
+        d.numbers[1] = f32_from(c.height);
+        d.has = d.has | 1;
+        for (var k = 0; k < 9; k += 1) {
+            var f: TawamiFabric;
+            tawami_fabric(_kiran_cloth_fabric_of(k), &f);
+            if (memeq(&f, _kiran_cloth_stuff(c), sizeof(TawamiFabric)) == 1 && (k > 0 || (d.has & 2) != 0)) {
+                right = right && _kiran_word_say_text(d, 1, 0, _KIRAN_CLOTH_OF, k, one.al) == 1;
+            }
+        }
+        for (var k = 0; k < 9; k += 1) {
+            if (c.hold == _kiran_cloth_hold_of(k) && (k > 0 || (d.has & 4) != 0)) {
+                right = right && _kiran_word_say_text(d, 2, 1, _KIRAN_CLOTH_HOLD, k, one.al) == 1;
+            }
+        }
+        var longer: f64 = f64_max(c.width, c.height);
+        _kiran_cloth_say(d, 3, 2, c.mesh, longer / 24.0);
+        _kiran_cloth_say(d, 4, 3, f64_from(c.touches_itself), 0.0);
+        _kiran_cloth_say(d, 5, 4, f64_from(c.on != KIRAN_ENTITY_NONE), 0.0);
+        _kiran_cloth_say(d, 6, 5, c.volume, 1.0);
+        _kiran_cloth_say(d, 7, 6, c.heard_from, 50.0);
+    }
+    if (right == 1) { return 0; }
+    var t, v = _kiran_fail_memory(err);
+    return v;
+}
+# The same for a rope. Whom it goes to is called by name; one without a name is left out.
+fn _kiran_rope_saved(w: *KiranWorld, one: *KiranSaved, err: *KiranError): i64 {
+    var r: *KiranRope = kiran_get<KiranRope>(w, one.entity);
+    if (r == 0) {
+        one.def.words[KIRAN_SCENE_ROPE - _KIRAN_SCENE_WORD] = 0;
+        return 0;
+    }
+    var d: *KiranWordDef = _kiran_cloth_said(one, KIRAN_SCENE_ROPE);
+    if (d == 0) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    d.numbers[0] = f32_from(r.length);
+    d.has = d.has | 1;
+    var name: *KiranName = _kiran_as<KiranName>(0);
+    if (r.to != KIRAN_ENTITY_NONE) { name = kiran_get<KiranName>(w, r.to); }
+    if (name != 0) {
+        d.texts[0] = name.text;
+        d.has = d.has | 2;
+    }
+    _kiran_cloth_say(d, 2, 1, r.thick, 0.005);
+    _kiran_cloth_say(d, 3, 2, r.mass, 0.07);
+    return 0;
+}
+
+# Lets levels say `cloth` and `rope` from now on. kiran_cloths_start would do that, and so it comes before any level is
+# spawned.
+fn _kiran_cloths_in_levels(w: *KiranWorld, err: *KiranError): Result {
+    kiran_scene_handle(w, KIRAN_SCENE_CLOTH, &_kiran_cloth_spawned, err)?;
+    kiran_scene_handle(w, KIRAN_SCENE_ROPE, &_kiran_rope_spawned, err)?;
+    kiran_scene_handle_saving(w, KIRAN_SCENE_CLOTH, &_kiran_cloth_saved, err)?;
+    return kiran_scene_handle_saving(w, KIRAN_SCENE_ROPE, &_kiran_rope_saved, err);
+}

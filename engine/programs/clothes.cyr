@@ -1,0 +1,106 @@
+# clothes.cyr — a person of ayatsuri's walks and runs through a world of kiran's in a cape. It is
+# built by clothes.sh, as ayatsuri's part for kiran is in no release yet.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus-3d.cyr"
+include "lib/kiran-physics-3d.cyr"
+include "lib/tawami.cyr"
+include "src/cloth.cyr"
+include "src/cloth_bodies.cyr"
+include "lib/sankoch-zlib.cyr"
+include "lib/chitra.cyr"
+include "lib/soorat-gltf.cyr"
+include "lib/kiran-models.cyr"
+include "build/figure/ayatsuri.cyr"
+include "build/figure/movement.cyr"
+include "src/cloth_figures.cyr"
+include "lib/assert.cyr"
+include "tests/scene.cyr"
+
+const DT = 0.01666666753590107;                            # a sixtieth of a second, as the nearest f32
+
+# Eight seconds of walking and running.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var w: *KiranWorld = place(&err);
+    var t, v = kiran_stage_start(w, &err);
+    must(t, &err);
+    t, v = kiran_movement_start(w, &err);
+    must(t, &err);
+    t, v = kiran_cloths_on_figures(w, &err);
+    must(t, &err);
+    var who = somebody(w, 0.0, 0.0, 0.0, &err);
+    var m: KiranModel;
+    assert(kiran_model_init(&m, str_from("build/figure/person.glb")) == 1, "a model");
+    t, v = kiran_set(w, who, &m, &err);
+    must(t, &err);
+    var a: KiranAnimState;
+    kiran_anim_init(&a);
+    kiran_anim_add(&a, "walk", 0, &err);
+    kiran_anim_add(&a, "run", 1, &err);
+    kiran_anim_connect(&a, 0, 1, 0.3, "run", &err);
+    t, v = kiran_set(w, who, &a, &err);
+    must(t, &err);
+    # The cape hangs behind the shoulders, 66 cm wide and a metre long.
+    var e = somebody(w, 0.0, 1.56, -0.26, &err);
+    var cape: KiranCloth;
+    kiran_cloth_init(&cape, 0.66, 1.0);
+    cape.mesh = 0.035;
+    cape.hold = KIRAN_HOLD_TOP;
+    cape.on = who;
+    t, v = kiran_set(w, e, &cape, &err);
+    must(t, &err);
+    var deep: f64 = 0.0;
+    var frames = 0;
+    var inside = 0;
+    for (var i = 0; i < 300; i += 1) {
+        if (i == 150) { kiran_anim_set(kiran_get<KiranAnimState>(w, who), "run", 1, &err); }
+        var speed: f64 = 1.4;
+        if (i > 150) { speed = 3.0; }
+        var at: *KiranTransform = kiran_get<KiranTransform>(w, who);
+        kiran_transform_move(at, 0.0, 0.0, f32_from(f32_to(at.position.z) + speed * DT));
+        t, v = kiran_movement_run(w, DT, &err);
+        must(t, &err);
+        t, v = kiran_propagate_transforms(w, &err);
+        must(t, &err);
+        t, v = kiran_cloths_dress(w, DT, &err);
+        must(t, &err);
+        if (i == 0) { assert_eq(v, 1, "one figure wears something"); }
+        steps(w, 1, &err);
+        var made: *KiranClothMade = kiran_get<KiranCloth>(w, e).made;
+        var worst: f64 = 0.0;
+        for (var b = 0; b < vec_len(made.bones); b += 1) {
+            var bone: f64[9];
+            if (_kiran_cloth_bone(w, who, b, &bone) != 1) { continue; }
+            for (var j = 0; j < tawami_points(_kiran_cloth_world(made)); j += 1) {
+                var p: f64[3];
+                tawami_where(_kiran_cloth_world(made), j, &p);
+                var row: *TawamiFour = _tawami_row(_tawami_place(_kiran_cloth_world(made)), j);
+                if (row.w > 0.0) { worst = f64_max(worst, -_kiran_cloth_from_bone(&bone, &p)); }
+            }
+        }
+        if (i > 30) {
+            frames += 1;
+            if (worst > 0.0001) { inside += 1; }
+            deep = f64_max(deep, worst);
+        }
+    }
+    var made: *KiranClothMade = kiran_get<KiranCloth>(w, e).made;
+    told("bones", f64_from(vec_len(made.bones)));
+    told("small steps in a frame", f64_from(_kiran_cloth_world(made).steps));
+    told("how deep the cape was in the figure, at most", deep);
+    told("  in so many frames of 269", f64_from(inside));
+    var p: f64[3];
+    tawami_where(_kiran_cloth_world(made), tawami_points(_kiran_cloth_world(made)) - 1, &p);
+    told("the figure is at z", f32_to(kiran_get<KiranTransform>(w, who).position.z));
+    told("  and the lower corner of the cape at", p[2]);
+    told("  y", p[1]);
+    assert(f64_abs(p[2] - f32_to(kiran_get<KiranTransform>(w, who).position.z)) < 1.5, "the cape goes along");
+    kiran_world_free(w);
+    return assert_summary() > 0;
+}
+
+var r = main();
+sys_exit_group(r);

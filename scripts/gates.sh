@@ -14,6 +14,7 @@
 #   fuzz       the fuzzers, with poisoned memory
 #   aarch64    the suites, as they are on a machine of that kind, and by qemu elsewhere
 #   windows    pe: the suites, by wine
+#              These three and elf also run the suites in engine/, which take kiran's released bundles as a game does
 #   same       what the suites measured is the same on every target, to the last digit (ADR 0004). On its own it
 #              compares what is in build/gates/same
 #
@@ -88,7 +89,7 @@ part_hygiene() {
         skip "python3 or binutils, to write the kernels anew"
     fi
     cyrius distlib --all --check > "$OUT/dist.log" 2>&1 || { tail -5 "$OUT/dist.log"; bad "dist/ is not current"; }
-    each clean src/*.cyr programs/*.cyr tests/*.*cyr
+    each clean src/*.cyr programs/*.cyr tests/*.*cyr engine/src/*.cyr engine/tests/*.*cyr engine/programs/*.cyr
     each program programs/*.cyr
     each example docs/examples/*.cyr
 }
@@ -116,9 +117,31 @@ suites() { # suites <target> [flags...]: every suite, each with a log of its own
     done > "$SAME/$target.told"
     cat "$dir"/*.log | tr -d '\r' | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks" }'
 }
-part_elf() { suites elf; }
+# The suites of engine/: cloth in kiran, a small project of its own.
+engine() { # engine <target> [flags...]
+    local target=$1 dir="$PWD/build/gates/engine-$1" f
+    shift
+    local flags=("$@")
+    mkdir -p "$dir"
+    rm -f "$dir"/*.log
+    scene() {
+        local log name
+        name=$(basename "$1" .tcyr)
+        log="$dir/$name.log"
+        (cd engine && cyrius test "${flags[@]}" "tests/$name.tcyr") > "$log" 2>&1 \
+            || { grep -E 'FAIL|error' "$log" | head -10; bad "$name of engine/ on $target"; }
+        grep -q 'passed, 0 failed (' "$log" || { tail -5 "$log"; bad "$name of engine/ didn't run on $target"; }
+    }
+    each scene engine/tests/*.tcyr
+    for f in "$dir"/*.log; do
+        basename "$f" .log
+        tr -d '\r' < "$f" | grep -E '^    .*: '
+    done > "$SAME/engine-$target.told"
+    cat "$dir"/*.log | tr -d '\r' | awk '/^[0-9]+ passed, [0-9]+ failed \([0-9]+ total\)/ { s += $1 } END { print s " checks of cloth in kiran" }'
+}
+part_elf() { suites elf && engine elf; }
 part_bounds() { suites bounds --bounds; }
-part_aarch64() { if [ -z "$ARM" ] || have "$ARM"; then suites aarch64 "${ARM_FLAGS[@]}"; else skip "$ARM"; fi; }
+part_aarch64() { if [ -z "$ARM" ] || have "$ARM"; then suites aarch64 "${ARM_FLAGS[@]}" && engine aarch64 "${ARM_FLAGS[@]}"; else skip "$ARM"; fi; }
 # Where Wine's server is. Many systems keep it outside of the PATH: Ubuntu 24.04 as /usr/lib/wine/wineserver64, and 26.04 in
 # /usr/lib/x86_64-linux-gnu/wine.
 server_of_wine() {
@@ -135,7 +158,7 @@ part_pe() {
     "$WINESERVER" -w
     "$WINESERVER" -p || bad "$WINESERVER doesn't stay"
     trap '"$WINESERVER" -k' EXIT
-    suites pe --win
+    suites pe --win && engine pe --win
 }
 # On a processor without AVX2 no kernel may run (ADR 0026), and the same comes out. One that did would end the program.
 plainly() { # plainly <program>
@@ -167,9 +190,11 @@ part_fuzz() {
 # Every number that a target measured is that of x86_64. A list that isn't there is left out at home.
 part_same() {
     local one failed=0
-    for one in bounds aarch64 pe; do
-        if [ ! -s "$SAME/elf.told" ] || [ ! -s "$SAME/$one.told" ]; then skip "numbers of $one or elf"; continue; fi
-        if diff "$SAME/elf.told" "$SAME/$one.told" > "$OUT/$one.diff"; then
+    for one in bounds aarch64 pe engine-aarch64 engine-pe; do
+        local first=elf
+        [ "${one#engine-}" = "$one" ] || first=engine-elf
+        if [ ! -s "$SAME/$first.told" ] || [ ! -s "$SAME/$one.told" ]; then skip "numbers of $one or $first"; continue; fi
+        if diff "$SAME/$first.told" "$SAME/$one.told" > "$OUT/$one.diff"; then
             echo "$one: $(grep -c '^    ' "$SAME/$one.told") numbers, to the last digit"
         else
             echo "FAILED: $one measured something else than x86_64"
@@ -207,6 +232,9 @@ done
 if [ ${#PARTS[@]} -gt 0 ]; then
     rm -f build/gates/same/*.told                    # so that nothing older is compared
     cyrius deps --features model,wind,stuff > "$OUT/resolve.log" 2>&1 || { tail -5 "$OUT/resolve.log"; exit 1; }
+    case " ${PARTS[*]} " in *" elf "* | *" aarch64 "* | *" pe "*)
+        (cd engine && cyrius deps --features sound) > "$OUT/engine.log" 2>&1 || { tail -5 "$OUT/engine.log"; exit 1; } ;;
+    esac
 fi
 PIDS=()
 for p in "${PARTS[@]}"; do

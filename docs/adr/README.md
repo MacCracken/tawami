@@ -61,3 +61,5 @@ Decisions about tawami — what we chose, the context, and the consequences we a
 | [0038](0038-the-world-is-carried.md) | The world is carried along with a figure | — |
 | [0039](0039-hair-among-hair-by-a-grid.md) | Hair among hair, by a grid and by a measured pressure | — |
 | [0040](0040-hairs-that-are-drawn.md) | Hairs that are drawn lie between those that move | — |
+| [0041](0041-a-body-sees-who-goes-along.md) | A body that moves sees where points would be had they gone along | — |
+| [0042](0042-a-world-for-each-cloth.md) | In kiran each cloth has a world of its own, and impetus goes first | — |

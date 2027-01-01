@@ -1,0 +1,180 @@
+# flag.cyr — what 0.7.0 is done with, as a picture: a flag in pavan's wind, a ball that was thrown into a sheet, a tarp
+# on a crate, and a line between two poles. It needs a graphics card, and is built by picture.sh.
+#
+#     bash picture.sh flag [seconds]                        # writes build/flag.png
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus-3d.cyr"
+include "lib/kiran-physics-3d.cyr"
+include "lib/tawami.cyr"
+include "src/cloth.cyr"
+include "src/cloth_bodies.cyr"
+include "lib/pavan.cyr"
+include "src/cloth_wind.cyr"
+include "build/gpu/soorat-gpu-gltf.cyr"
+include "lib/kiran-models.cyr"
+include "build/gpu/kiran-rendering.cyr"
+include "src/cloth_looks.cyr"
+include "tests/scene.cyr"
+
+# Gives an entity a colour.
+fn paint(w: *KiranWorld, e, red: f32, green: f32, blue: f32, err: *KiranError): i64 {
+    var m: KiranMaterial;
+    kiran_material_default(&m);
+    m.color[0] = red;
+    m.color[1] = green;
+    m.color[2] = blue;
+    m.color[3] = 1.0;
+    m.roughness = 0.9;
+    var t, v = kiran_set(w, e, &m, err);
+    return must(t, err);
+}
+# A simple shape of this size, turned about x by so many quarters.
+fn thing(w: *KiranWorld, shape, x: f32, y: f32, z: f32, a: f32, b: f32, c: f32, err: *KiranError): i64 {
+    var e = somebody(w, x, y, z, err);
+    kiran_transform_size(kiran_get<KiranTransform>(w, e), a, b, c);
+    var m: KiranModel;
+    kiran_model_shape(&m, shape);
+    var t, v = kiran_set(w, e, &m, err);
+    must(t, err);
+    return e;
+}
+# Lays an entity flat: what was up points to the viewer.
+fn lie(w: *KiranWorld, e): i64 {
+    var q: HQuatf;
+    q.x = 0.70710678;
+    q.y = 0.0;
+    q.z = 0.0;
+    q.w = 0.70710678;
+    return kiran_transform_turn(kiran_get<KiranTransform>(w, e), &q);
+}
+
+# The whole scene, and the picture.
+fn mabda_main(table, card): i64 {
+    wgpu_ffi_init_table(table);
+    if (card == 0) { return 77; }
+    var u, ctx = gpu_context_from_preinit(card);
+    if (ctx == 0) { return 77; }
+    var err: KiranError;
+    var w: *KiranWorld = place(&err);
+    var t, v = kiran_stage_start(w, &err);
+    must(t, &err);
+    t, v = kiran_cloths_over_ground(w, 0.03, &err);
+    must(t, &err);
+    # The ground, which is seen and stands.
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_fixed(&b);
+    kiran_collider_box(&c, 10.0, 0.5, 10.0);
+    bodied(w, &b, &c, 0.0, -0.5, 0.0, &err);
+    paint(w, thing(w, KIRAN_SHAPE_PLANE, 0.0, 0.0, 0.0, 20.0, 1.0, 20.0, &err), 0.35, 0.45, 0.25, &err);
+    # A flag at a pole.
+    paint(w, thing(w, KIRAN_SHAPE_CYLINDER, -2.2, 1.6, 0.0, 0.05, 3.2, 0.05, &err), 0.8, 0.8, 0.8, &err);
+    var f = somebody(w, -1.45, 2.65, 0.0, &err);
+    var flag: KiranCloth;
+    kiran_cloth_init(&flag, 1.5, 1.0);
+    kiran_cloth_fabric(&flag, TAWAMI_POLYESTER_84);
+    flag.hold = KIRAN_HOLD_LEFT;
+    flag.mesh = 0.05;
+    t, v = kiran_set(w, f, &flag, &err);
+    must(t, &err);
+    paint(w, f, 0.75, 0.08, 0.06, &err);
+    # A crate under a tarp, which is tied down before the wind comes.
+    kiran_body_dynamic(&b);
+    kiran_collider_box(&c, 0.3, 0.3, 0.3);
+    kiran_collider_mass(&c, 20.0);
+    var box = thing(w, KIRAN_SHAPE_BOX, 2.1, 0.3, 1.2, 0.6, 0.6, 0.6, &err);
+    paint(w, box, 0.55, 0.4, 0.25, &err);
+    var crate = bodied(w, &b, &c, 2.1, 0.3, 1.2, &err);
+    var tarp = somebody(w, 2.15, 0.75, 1.22, &err);
+    lie(w, tarp);
+    var sheet: KiranCloth;
+    kiran_cloth_init(&sheet, 1.3, 1.3);
+    sheet.mesh = 0.05;
+    t, v = kiran_set(w, tarp, &sheet, &err);
+    must(t, &err);
+    paint(w, tarp, 0.15, 0.3, 0.6, &err);
+    # A sheet between two poles, and a ball that is thrown into it.
+    paint(w, thing(w, KIRAN_SHAPE_CYLINDER, -0.3, 1.1, -0.6, 0.05, 2.2, 0.05, &err), 0.8, 0.8, 0.8, &err);
+    paint(w, thing(w, KIRAN_SHAPE_CYLINDER, 1.3, 1.1, -0.6, 0.05, 2.2, 0.05, &err), 0.8, 0.8, 0.8, &err);
+    var net = somebody(w, 0.5, 1.5, -0.6, &err);
+    kiran_cloth_init(&sheet, 1.6, 1.2);
+    sheet.hold = KIRAN_HOLD_TOP + KIRAN_HOLD_BOTTOM_LEFT + KIRAN_HOLD_BOTTOM_RIGHT;
+    sheet.mesh = 0.05;
+    t, v = kiran_set(w, net, &sheet, &err);
+    must(t, &err);
+    paint(w, net, 0.9, 0.88, 0.8, &err);
+    # A line between them.
+    var far = somebody(w, 1.3, 2.2, -0.6, &err);
+    var near = somebody(w, -2.2, 3.2, 0.0, &err);
+    var line: KiranRope;
+    kiran_rope_init(&line, 3.95);
+    line.to = far;
+    line.thick = 0.012;
+    t, v = kiran_set(w, near, &line, &err);
+    must(t, &err);
+    paint(w, near, 0.5, 0.35, 0.15, &err);
+    steps(w, 100, &err);
+    var made: *KiranClothMade = kiran_get<KiranCloth>(w, tarp).made;
+    for (var i = 0; i < 4; i += 1) {
+        tawami_hold(_kiran_cloth_world(made), (i & 1) * made.across + (i >> 1) * made.down * (made.across + 1));
+    }
+    kiran_cloths_wind(w, 9.0, 0.0, -2.5);
+    steps(w, 150, &err);
+    kiran_collider_ball(&c, 0.14);
+    kiran_collider_mass(&c, 0.43);
+    var ball = bodied(w, &b, &c, 0.5, 1.45, 0.9, &err);
+    kiran_get<KiranVelocity>(w, ball).linear[2] = -7.0;
+    kiran_get<KiranVelocity>(w, ball).linear[1] = 0.9;
+    steps(w, 19, &err);
+    var at: *KiranBodyPlace = kiran_get<KiranBodyPlace>(w, crate);
+    kiran_transform_move(kiran_get<KiranTransform>(w, box), 2.1, f32_from(at.position[1]), 1.2);
+    at = kiran_get<KiranBodyPlace>(w, ball);
+    told("the ball is at z", at.position[2]);
+    told("  and has in m/s", kiran_get<KiranVelocity>(w, ball).linear[2]);
+    paint(w, thing(w, KIRAN_SHAPE_BALL, f32_from(at.position[0]), f32_from(at.position[1]), f32_from(at.position[2]), 0.28,
+        0.28, 0.28, &err), 0.9, 0.45, 0.05, &err);
+    # The sun, and who looks.
+    var sun = somebody(w, 0.0, 10.0, 0.0, &err);
+    var q: HQuatf;
+    q.x = -0.38;
+    q.y = 0.33;
+    q.z = 0.15;
+    q.w = 0.85;
+    kiran_transform_turn(kiran_get<KiranTransform>(w, sun), &q);
+    var l: KiranLight;
+    kiran_light_init(&l, 1.0);
+    l.of = KIRAN_LIGHT_SUN;
+    t, v = kiran_set(w, sun, &l, &err);
+    must(t, &err);
+    var eye = somebody(w, 0.4, 2.0, 5.2, &err);
+    q.x = -0.06;
+    q.y = 0.0;
+    q.z = 0.0;
+    q.w = 1.0;
+    kiran_transform_turn(kiran_get<KiranTransform>(w, eye), &q);
+    var view = KiranView { 50.0, 0.1, 100.0, true };
+    t, v = kiran_set(w, eye, &view, &err);
+    must(t, &err);
+    var r: KiranSooratRenderer;
+    var how: KiranRenderConfig;
+    kiran_render_config_init(&how);
+    if (kiran_soorat_init(&r) == 0) { return 1; }
+    t, v = kiran_soorat_open(&r, ctx, kiran_resource_mut<KiranShelf>(w), 1280, 720, &err);
+    must(t, &err);
+    t, v = r.renderer_start(&how, &err);
+    must(t, &err);
+    t, v = kiran_stage_begin(w, &r, 1280, 720, &err);
+    must(t, &err);
+    t, v = kiran_cloths_draw(w, &r, &err);
+    must(t, &err);
+    t, v = r.renderer_end(&err);
+    must(t, &err);
+    t, v = kiran_soorat_save(&r, "build/flag.png", &err);
+    must(t, &err);
+    kiran_soorat_drop(&r);
+    kiran_world_free(w);
+    println("build/flag.png");
+    return 0;
+}

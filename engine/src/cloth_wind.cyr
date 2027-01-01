@@ -1,0 +1,49 @@
+# cloth_wind.cyr — wind over the ground, by pavan: at the ground it is slower than higher up, as over grass, a town or
+# the sea, and the air is thinner the higher it is. A program lists it behind cloth.cyr and pavan.cyr.
+#
+#     kiran_cloths_over_ground(world, 0.03, &err)?;              # grass
+#     kiran_cloths_wind(world, 8.0, 0.0, 0.0);                   # as a weather service says it: 10 m above the ground
+
+# How many heights a cloth is told of, over twice its size.
+const _KIRAN_CLOTH_HEIGHTS = 12;
+
+# Tells a cloth of the wind around where its entity is. The ground is where y is 0.
+fn _kiran_cloth_profile(w: *KiranWorld, entity, m: *KiranClothMade, wind: *f64): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var high: f64 = m.place[10];
+    # Anew only when that has changed: half a metre up or down is next to nothing.
+    var same = f64_abs(high - m.told) <= 0.5;
+    for (var k = 0; k < 3; k += 1) { if (wind[k] != m.wind[k]) { same = 0; } }
+    if (same == 1 && m.blown == 1) { return 0; }
+    for (var k = 0; k < 3; k += 1) { m.wind[k] = wind[k]; }
+    m.told = high;
+    m.blown = 1;
+    var all: *KiranCloths = kiran_resource_mut<KiranCloths>(w);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.density = pavan_standard_density(f64_max(high, 0.0));
+    tawami_air(tw, &air);
+    var size: f64 = f64_max(m.size, 0.5);
+    for (var i = 0; i <= _KIRAN_CLOTH_HEIGHTS; i += 1) {
+        var y: f64 = high + size * (2.0 * f64_from(i) / f64_from(_KIRAN_CLOTH_HEIGHTS) - 1.0);
+        var part: f64 = 0.0;                               # below the grass nothing moves
+        if (y > all.rough) { part = pavan_log_wind_profile(1.0, y, 10.0, all.rough); }
+        tawami_wind_at(tw, y, part * wind[0], part * wind[1], part * wind[2]);
+    }
+    return tawami_error(tw);
+}
+
+# From now on the wind of kiran_cloths_wind, or of a climate, is the one 10 m above the ground, which is where y is 0,
+# and blows as it does over ground that is `rough` metres rough: 0.0002 for the sea, 0.03 for grass, 0.1 to 0.5 for
+# fields with trees, 1 for a town. `Ok`, or `Err` before kiran_cloths_start or for a number that isn't from 0.000001 to
+# 5.
+fn kiran_cloths_over_ground(w: *KiranWorld, rough: f64, err: *KiranError): Result {
+    var all: *KiranCloths = kiran_resource_mut<KiranCloths>(w);
+    if (all == 0) { return _kiran_fail_resource(err, "KiranCloths"); }
+    if (!(rough >= 0.000001 && rough <= 5.0)) {
+        return _kiran_fail_f64(err, KIRAN_ERR_INVALID_ARGUMENT, "ground can't be so many metres rough: ", rough);
+    }
+    all.rough = rough;
+    all.blow = &_kiran_cloth_profile;
+    return Ok(0);
+}

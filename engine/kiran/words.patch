@@ -1,0 +1,66 @@
+diff --git a/src/words.cyr b/src/words.cyr
+index dcaa752..520c766 100644
+--- a/src/words.cyr
++++ b/src/words.cyr
+@@ -57,12 +57,15 @@ enum KiranScenePart {
+     # Its `orbit` round what it hangs on, and the `climate` around it.
+     KIRAN_SCENE_ORBIT = 27;
+     KIRAN_SCENE_CLIMATE = 28;
++    # Its `cloth`, and its `rope`.
++    KIRAN_SCENE_CLOTH = 29;
++    KIRAN_SCENE_ROPE = 30;
+ }
+ 
+-const _KIRAN_SCENE_PARTS = 29;
++const _KIRAN_SCENE_PARTS = 31;
+ 
+ # How many of them are words, and which is the first.
+-const _KIRAN_SCENE_WORDS = 27;
++const _KIRAN_SCENE_WORDS = 29;
+ const _KIRAN_SCENE_WORD = 2;
+ 
+ # What the file says with one of these words. Bit k of `has` is 1 when it gives key k. `texts` are Strs and `numbers`
+@@ -111,6 +114,8 @@ fn _kiran_word_name(part): cstring {
+         KIRAN_SCENE_RUNNER => { return "runner"; }
+         KIRAN_SCENE_ORBIT => { return "orbit"; }
+         KIRAN_SCENE_CLIMATE => { return "climate"; }
++        KIRAN_SCENE_CLOTH => { return "cloth"; }
++        KIRAN_SCENE_ROPE => { return "rope"; }
+         _ => { }
+     }
+     return "machine";
+@@ -160,6 +165,10 @@ fn _kiran_word_keys(part): cstring {
+         KIRAN_SCENE_DECAYS => { return "isotope! activity=1!+ half_life=1>"; }
+         KIRAN_SCENE_RUNNER => { return "mass=1!> fatigue=1% drained=1%"; }
+         KIRAN_SCENE_ORBIT => { return "radius=1!> period=1!> eccentricity=1% inclination=1 at=1"; }
++        KIRAN_SCENE_CLOTH => {
++            return "size=2!> of hold mesh=1> itself=1? worn=1? volume=1+ max_distance=1+";
++        }
++        KIRAN_SCENE_ROPE => { return "length=1!> to thick=1> mass=1>"; }
+         KIRAN_SCENE_CLIMATE => {
+             return "condition temperature=1 humidity=1% pressure=1+ wind=3 clouds=1% falls=1+ reach=1>";
+         }
+@@ -315,6 +324,11 @@ const _KIRAN_DECAYS_OF = "H-3, "
+ # What a climate is like, in the order of KiranWeatherCondition.
+ const _KIRAN_CLIMATE_OF = "clear, partly cloudy, overcast, rain, snow, thunderstorm, fog";
+ 
++# What cloth is made of, in the order of _kiran_cloth_fabric_of, and where it is held, in that of _kiran_cloth_hold_of.
++const _KIRAN_CLOTH_OF = "wool, cotton, polyester, light polyester, polyester twill, stretch polyester, wool twill, "
++    + "viscose twill, heavy viscose";
++const _KIRAN_CLOTH_HOLD = "nowhere, left, right, top, bottom, corners, top corners, left corners, top and corners";
++
+ # How much of a trait somebody has, in the order of bhava.
+ const _KIRAN_TRAIT_LEVELS = "lowest, low, balanced, high, highest";
+ 
+@@ -355,6 +369,11 @@ fn _kiran_word_list(part, i, kind): cstring {
+         KIRAN_SCENE_GERMS => { return _kiran_word_any(); }
+         KIRAN_SCENE_DECAYS => { return _kiran_word_any(); }
+         KIRAN_SCENE_CLIMATE => { return _KIRAN_CLIMATE_OF; }
++        KIRAN_SCENE_CLOTH => {
++            if (i == 0) { return _KIRAN_CLOTH_OF; }
++            return _KIRAN_CLOTH_HOLD;
++        }
++        KIRAN_SCENE_ROPE => { return _kiran_word_any(); }
+         _ => { }
+     }
+     return "";

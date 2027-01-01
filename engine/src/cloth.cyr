@@ -1,0 +1,645 @@
+# cloth.cyr — cloth and ropes in a world: flags, curtains, sheets, lines. tawami moves them, with the numbers of real
+# fabrics.
+#
+#     kiran_cloths_start(world, &err)?;
+#     var flag: KiranCloth;
+#     kiran_cloth_init(&flag, 1.5, 1.0);                         # metres
+#     flag.hold = KIRAN_HOLD_LEFT;                               # its pole
+#     kiran_set(world, entity, &flag, &err)?;
+#     kiran_cloths_wind(world, 5.0, 0.0, 0.0);                   # m/s
+#     ...
+#     kiran_cloths_step(world, 1.0 / 60.0, &err)?;               # not with cloth_bodies.cyr, which does it with physics
+#
+# A cloth hangs in the plane of x and y of its entity, with its middle where that is, as the simple shapes of a
+# KiranModel are. What is held goes along with the entity, and all else moves by itself. Each has a world of tawami's of
+# its own, so two cloths don't touch each other, and one that lies still costs nothing.
+
+# What of a cloth is held. Add those that are meant.
+enum KiranClothHold {
+    # Nothing: it falls.
+    KIRAN_HOLD_NONE = 0;
+    # Whole sides, as the entity has them: left is where its x is smaller, and top where its y is larger.
+    KIRAN_HOLD_LEFT = 1;
+    KIRAN_HOLD_RIGHT = 2;
+    KIRAN_HOLD_TOP = 4;
+    KIRAN_HOLD_BOTTOM = 8;
+    # Single corners.
+    KIRAN_HOLD_TOP_LEFT = 16;
+    KIRAN_HOLD_TOP_RIGHT = 32;
+    KIRAN_HOLD_BOTTOM_LEFT = 64;
+    KIRAN_HOLD_BOTTOM_RIGHT = 128;
+}
+
+# A cloth: how large it is in metres, into meshes of about which size it is cut, of what fabric it is, and half of how
+# thick, how far it stays away from what it touches. `hold` is a sum of KIRAN_HOLD_*. When it `touches_itself` no part
+# of it goes through another, which takes about twice the time. `layers` are those of bodies that it meets, a bit for
+# each of 32. `steps` is how many small steps there are in one of the game's, or 0 for as many as the fabric wants.
+#
+# `on` is the figure that wears it, or KIRAN_ENTITY_NONE: then it lies on that one's bones, and what is held goes along
+# with the nearest of them (cloth_figures.cyr). `volume` is how loud it may be when it flutters (cloth_sounds.cyr), and
+# from `heard_from` metres on it isn't heard.
+#
+# All of that counts when it is made, in the first step. `made` is what it has become then, or 0.
+struct KiranCloth {
+    width: f64; height: f64; mesh: f64; fabric: TawamiFabric; thick: f64; hold; touches_itself: bool; layers; steps; on;
+    volume: f64; heard_from: f64; made: *KiranClothMade;
+}
+
+# A rope from where its entity is to where the entity `to` is, or down from it when that is KIRAN_ENTITY_NONE. It is
+# `length` metres long, in `links` pieces, `thick` metres from its middle to its side, and has so many kg for each
+# metre. `stiff` is how hard it is to stretch, in N: how hard one would have to pull until it is twice as long. `bend`
+# is how hard it is to bend, in N·m², as for a beam, or 0. `called` is the name of whom it goes to, for who doesn't know
+# the entity yet, or 0: then `to` is looked for in the first step. Its text is the component's own.
+struct KiranRope {
+    to; called: Str; length: f64; links; thick: f64; mass: f64; stiff: f64; bend: f64; layers; steps;
+    made: *KiranClothMade;
+}
+
+# What a cloth or a rope is in tawami. `world` is its world, `across` and `down` its meshes each way; 0 down for a rope.
+# `place` and `end` are where its entity was in the last step, and the other one of a rope, twelve numbers each: three
+# directions and a place. `held` is a vec of the points that are held, five words for each: which, on whom it hangs, 0
+# for its entity, 1 for the other end of a rope, or 2 and more for a bone, and where it is for them. `wind` is the one
+# that it has felt, and `told` and `blown` are for cloth_wind.cyr. `size` is how far it reaches from its entity.
+# `bodies` is for cloth_bodies.cyr, and `bones` has tawami's body for each bone of the figure that wears it, or -1.
+struct KiranClothMade {
+    world: TawamiWorld; across; down; thick: f64; layers; place: f64[12]; end: f64[12]; held; wind: f64[3];
+    size: f64; told: f64; blown; bodies; bones;
+}
+
+# The cloths of a world, a resource. `wind` is how fast the air goes, in m/s along the axes of the world. `air` says
+# that for an entity, in the place of `wind`, or is 0: a function `fn(world: *KiranWorld, entity, out: *f64)` for
+# climates. `blow` tells a cloth more than that, or is 0: `fn(world, entity, made: *KiranClothMade, wind: *f64)`, and
+# returns an error of tawami's; `rough` is for cloth_wind.cyr. `where` says where an entity is, or is 0: `fn(world,
+# entity, out: *f64)`, twelve numbers, and returns whether it knows. `threads` is how many threads work on a cloth.
+#
+# `bone` is for cloth_figures.cyr: `fn(world, entity, i, out: *f64)` says what bone i of a figure is, from 0 on: half
+# the length of a capsule along y, its radius, its middle and its turn, nine numbers. It returns 1, 0 for a bone without
+# one, and -1 when there is no such bone. `meet` is for cloth_bodies.cyr: `fn(world, entity, made, after, seconds)`,
+# right before tawami's step and, with 1 for `after`, right after it.
+struct KiranCloths { wind: f64[3]; density: f64; air; blow; rough: f64; where; meet; bone; threads; }
+
+# The world in it.
+#inline
+fn _kiran_cloth_world(m: *KiranClothMade): *TawamiWorld { return m; }
+# An address as one of these.
+#inline
+fn _kiran_cloth_made(p): *KiranClothMade { return p; }
+
+# Gives back what a cloth has in tawami.
+fn _kiran_cloth_unmake(m: *KiranClothMade): i64 {
+    if (m == 0) { return 0; }
+    tawami_drop(_kiran_cloth_world(m));
+    vec_free_a(fl_allocator(), m.held);
+    if (m.bones != 0) { vec_free_a(fl_allocator(), m.bones); }
+    _kiran_cloth_bodies_free(m.bodies);
+    fl_free(m);
+    return 0;
+}
+# Gives back a list of bodies, of cloth_bodies.cyr.
+fn _kiran_cloth_bodies_free(p): i64 {
+    if (p == 0) { return 0; }
+    for (var i = 0; i < vec_len(p); i += 1) { fl_free(vec_get(p, i)); }
+    return vec_free_a(fl_allocator(), p);
+}
+# Gives back a cloth.
+fn kiran_cloth_drop(c: *KiranCloth): i64 {
+    _kiran_cloth_unmake(c.made);
+    c.made = _kiran_cloth_made(0);
+    return 0;
+}
+# Gives back a rope.
+fn kiran_rope_drop(r: *KiranRope): i64 {
+    if (r.called != 0) { _kiran_text_free(r.called); }
+    r.called = _kiran_as<Str>(0);
+    _kiran_cloth_unmake(r.made);
+    r.made = _kiran_cloth_made(0);
+    return 0;
+}
+
+# Components.
+impl KiranComponent for KiranCloth {
+    # Its name.
+    fn component_name(self): cstring { return "KiranCloth"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_cloth_drop; }
+}
+impl KiranComponent for KiranRope {
+    # Its name.
+    fn component_name(self): cstring { return "KiranRope"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &kiran_rope_drop; }
+}
+# A resource.
+impl KiranComponent for KiranCloths { fn component_name(self): cstring { return "KiranCloths"; } }
+
+# ── making one ────────────────────
+
+# A cloth of this size that isn't held, of a light fabric of wool (162 g for a square metre), in meshes of a 24th of its
+# longer side.
+fn kiran_cloth_init(c: *KiranCloth, width: f64, height: f64): i64 {
+    memset(c, 0, sizeof(KiranCloth));
+    c.width = width;
+    c.height = height;
+    var longer: f64 = width;
+    if (height > width) { longer = height; }
+    c.mesh = longer / 24.0;
+    c.layers = 0xFFFFFFFF;
+    c.on = KIRAN_ENTITY_NONE;
+    c.volume = 1.0;
+    c.heard_from = 50.0;
+    kiran_cloth_fabric(c, TAWAMI_WOOL_162);
+    return 0;
+}
+# Makes it of one of tawami's measured fabrics, TAWAMI_WOOL_162 and others. Returns 1, or 0 when there is none of this
+# number, and then it is as it was.
+fn kiran_cloth_fabric(c: *KiranCloth, which): i64 {
+    var f: TawamiFabric;
+    if (tawami_fabric(which, &f) == 0) { return 0; }
+    c.fabric = f;
+    c.thick = 0.5 * tawami_fabric_thick(which);
+    return 1;
+}
+# A rope of 1 cm that hangs down, as heavy and as stiff as one of hemp, in links of about 5 cm.
+fn kiran_rope_init(r: *KiranRope, length: f64): i64 {
+    memset(r, 0, sizeof(KiranRope));
+    r.to = KIRAN_ENTITY_NONE;
+    r.length = length;
+    r.links = 1;
+    if (length > 0.05 && length < 100.0) { r.links = f64_to(length * 20.0 + 0.5); }
+    r.thick = 0.005;
+    r.mass = 0.07;
+    r.stiff = 5000.0;
+    r.bend = 0.002;
+    r.layers = 0xFFFFFFFF;
+    return 0;
+}
+
+# Lets cloths and ropes move in a world from now on, in still air. `Ok`, or `Err` without memory.
+fn kiran_cloths_start(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranCloths>(w) != 0) { return Ok(0); }
+    var all: KiranCloths;
+    memset(&all, 0, sizeof(KiranCloths));
+    all.density = 1.225;                                   # kg/m³, at the sea
+    all.threads = 1;
+    return kiran_set_resource(w, &all, err);
+}
+# Says how fast the air goes, in m/s along the axes of the world. Returns 1, or 0 before kiran_cloths_start.
+fn kiran_cloths_wind(w: *KiranWorld, x: f64, y: f64, z: f64): i64 {
+    var all: *KiranCloths = kiran_resource_mut<KiranCloths>(w);
+    if (all == 0 || f64_is_finite(x + y + z) == 0) { return 0; }
+    all.wind[0] = x;
+    all.wind[1] = y;
+    all.wind[2] = z;
+    return 1;
+}
+
+# Fails with what tawami says.
+fn _kiran_fail_cloth(err: *KiranError, entity, code): i64 {
+    if (code == TAWAMI_ERR_MEMORY) {
+        var t, v = _kiran_fail_memory(err);
+        return v;
+    }
+    var why: cstring = tawami_error_text(code);
+    var t, v = _kiran_fail_about(err, KIRAN_ERR_INVALID_ARGUMENT, "a cloth or a rope can't be: ", why, strlen(why));
+    if (err != 0) { err.entity = entity; }
+    return v;
+}
+
+# Where an entity is in the world: three directions, as long as it is large, and a place, three f64s each. Without a
+# place of its own it is in the middle. Returns whether there is one.
+fn _kiran_cloth_where(w: *KiranWorld, all: *KiranCloths, entity, out: *f64): i64 {
+    for (var k = 0; k < 12; k += 1) { out[k] = f64_from(k < 9 && k % 4 == 0); }
+    if (all.where != 0 && callptr(all.where, w, entity, out) == 1) { return 1; }
+    return _kiran_cloth_by_transform(w, entity, out);
+}
+# The same by its KiranTransform and those that it hangs on.
+fn _kiran_cloth_by_transform(w: *KiranWorld, entity, out: *f64): i64 {
+    var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+    if (t == 0) { return 0; }
+    var s: KiranBodySpot;
+    _kiran_body_spot_local(&s, t);
+    if (_kiran_body_spot_by(w, _kiran_as<KiranAboves>(0), entity, &s) < 0) { return 0; }
+    for (var k = 0; k < 12; k += 1) { out[k] = _kiran_body_spot_number(&s, k); }
+    return 1;
+}
+# The place p of an entity as the world sees it, which m says where it is.
+fn _kiran_cloth_spot(m: *f64, p: *f64, out: *f64): i64 {
+    for (var k = 0; k < 3; k += 1) { out[k] = m[9 + k] + m[k] * p[0] + m[3 + k] * p[1] + m[6 + k] * p[2]; }
+    return 0;
+}
+# The same for the place (x, y, 0).
+fn _kiran_cloth_flat(m: *f64, x: f64, y: f64, out: *f64): i64 {
+    var p: f64[3];
+    p[0] = x;
+    p[1] = y;
+    p[2] = 0.0;
+    return _kiran_cloth_spot(m, &p, out);
+}
+
+# Whether point (i, j) of a cloth is held, i to the right and j down.
+#must_use
+fn _kiran_cloth_holds(hold, i, j, across, down): i64 {
+    var of = 0;
+    if (i == 0) { of = of | KIRAN_HOLD_LEFT; }
+    if (i == across) { of = of | KIRAN_HOLD_RIGHT; }
+    if (j == 0) { of = of | KIRAN_HOLD_TOP; }
+    if (j == down) { of = of | KIRAN_HOLD_BOTTOM; }
+    if (i == 0 && j == 0) { of = of | KIRAN_HOLD_TOP_LEFT; }
+    if (i == across && j == 0) { of = of | KIRAN_HOLD_TOP_RIGHT; }
+    if (i == 0 && j == down) { of = of | KIRAN_HOLD_BOTTOM_LEFT; }
+    if (i == across && j == down) { of = of | KIRAN_HOLD_BOTTOM_RIGHT; }
+    return (hold & of) != 0;
+}
+
+# Room for a cloth in tawami, or 0 without memory.
+fn _kiran_cloth_begin(): *KiranClothMade {
+    var p = fl_alloc(sizeof(KiranClothMade));
+    if (p == 0) { return _kiran_cloth_made(0); }
+    memset(p, 0, sizeof(KiranClothMade));
+    var m: *KiranClothMade = _kiran_cloth_made(p);
+    tawami_init(_kiran_cloth_world(m));
+    m.held = vec_with_capacity_a(fl_allocator(), 0);
+    if (m.held == 0) {
+        fl_free(p);
+        return _kiran_cloth_made(0);
+    }
+    return m;
+}
+# Holds point `id`, which is at (x, y, z) of what it hangs on: `of`, as in KiranClothMade.
+fn _kiran_cloth_hold(m: *KiranClothMade, id, of, x: f64, y: f64, z: f64): i64 {
+    var five: f64[5];
+    five[2] = x;
+    five[3] = y;
+    five[4] = z;
+    var bits: *i64 = &five;
+    bits[0] = id;
+    bits[1] = of;
+    if (vec_reserve_a(fl_allocator(), m.held, 5) < 0) { return TAWAMI_ERR_MEMORY; }
+    for (var k = 0; k < 5; k += 1) { vec_push(m.held, bits[k]); }
+    return tawami_hold(_kiran_cloth_world(m), id);
+}
+# How often a game's step of so many seconds fits into one second, as tawami wants to know it.
+#must_use
+fn _kiran_cloth_frames(seconds: f64): i64 {
+    var many: f64 = 1.0 / seconds + 0.5;
+    if (many > 1000.0) { return 1000; }
+    if (many > 1.0) { return f64_to(many); }
+    return 1;
+}
+# What is the same for a cloth and for a rope once it is there: air, sleep, and how many small steps it takes.
+fn _kiran_cloth_ready(m: *KiranClothMade, all: *KiranCloths, steps, seconds: f64): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var air: TawamiAir;
+    tawami_still_air(&air);
+    air.density = all.density;
+    tawami_air(tw, &air);
+    tawami_sleep(tw, 0.001);
+    tawami_threads(tw, all.threads);
+    var frames = _kiran_cloth_frames(seconds);
+    tawami_rate(tw, frames, 20);
+    if (steps == 0) {
+        # Within a tenth, and no more than a game has time for.
+        steps = tawami_steps_wanted(tw, 0.1);
+        if (steps < 10) { steps = 10; }
+        if (steps > 40) { steps = 40; }
+    }
+    return tawami_rate(tw, frames, steps);
+}
+
+# No cloth is quite flat. One that is would stand out from its pole like a board, as nothing says to which side it
+# should fold. So its points lie up to a hundredth of a mesh before or behind its plane, the same ones each time.
+fn _kiran_cloth_uneven(m: *KiranClothMade, place: *f64): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var p: f64[3];
+    var q: f64[3];
+    tawami_where(tw, 0, &p);
+    tawami_where(tw, 1, &q);
+    var most: f64 = 0.01 * f64_sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1])
+      + (p[2] - q[2]) * (p[2] - q[2]));
+    var size: f64 = f64_sqrt(place[6] * place[6] + place[7] * place[7] + place[8] * place[8]);
+    if (!(size > 0.0)) { return 0; }
+    var some = 1;
+    for (var i = 0; i < tawami_points(tw); i += 1) {
+        some = (some * 48271) % 2147483647;                # Park and Miller's numbers (Comm. ACM 36, 1993)
+        var by: f64 = most * (f64_from(some) / 1073741823.5 - 1.0) / size;
+        tawami_where(tw, i, &p);
+        tawami_move(tw, i, p[0] + by * place[6], p[1] + by * place[7], p[2] + by * place[8]);
+    }
+    return 0;
+}
+
+# Makes a cloth where its entity is. Returns 0, or an error of tawami's.
+fn _kiran_cloth_make(c: *KiranCloth, all: *KiranCloths, place: *f64, seconds: f64): i64 {
+    if (!(c.width > 0.0 && c.height > 0.0 && c.mesh > 0.0)) { return TAWAMI_ERR_FABRIC; }
+    var across = f64_to(f64_min(f64_max(c.width / c.mesh + 0.5, 1.0), 1000.0));
+    var down = f64_to(f64_min(f64_max(c.height / c.mesh + 0.5, 1.0), 1000.0));
+    var m: *KiranClothMade = _kiran_cloth_begin();
+    if (m == 0) { return TAWAMI_ERR_MEMORY; }
+    c.made = m;
+    m.across = across;
+    m.down = down;
+    m.thick = c.thick;
+    m.size = c.width + c.height;
+    m.layers = c.layers;
+    memcpy(_kiran_cloth_place(m), place, 96);
+    var corner: f64[3];
+    var side: f64[3];
+    var low: f64[3];
+    _kiran_cloth_flat(place, -0.5 * c.width, 0.5 * c.height, &corner);
+    _kiran_cloth_flat(place, 0.5 * c.width, 0.5 * c.height, &side);
+    _kiran_cloth_flat(place, -0.5 * c.width, -0.5 * c.height, &low);
+    for (var k = 0; k < 3; k += 1) {
+        side[k] = side[k] - corner[k];
+        low[k] = low[k] - corner[k];
+    }
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    tawami_cloth(tw, &corner, &side, &low, across, down, _kiran_cloth_stuff(c));
+    tawami_thick(tw, 0, tawami_points(tw), c.thick);
+    for (var j = 0; j <= down; j += 1) {
+        for (var i = 0; i <= across; i += 1) {
+            if (_kiran_cloth_holds(c.hold, i, j, across, down) == 0) { continue; }
+            var x: f64 = (f64_from(i) / f64_from(across) - 0.5) * c.width;
+            var y: f64 = (0.5 - f64_from(j) / f64_from(down)) * c.height;
+            if (_kiran_cloth_hold(m, j * (across + 1) + i, 0, x, y, 0.0) != 0) { return TAWAMI_ERR_MEMORY; }
+        }
+    }
+    _kiran_cloth_uneven(m, place);
+    if (c.touches_itself) { tawami_each_other(tw, 0.3); }
+    return _kiran_cloth_ready(m, all, c.steps, seconds);
+}
+# The fabric in it, and the place in what it has become.
+#inline
+fn _kiran_cloth_stuff(c: *KiranCloth): *TawamiFabric {
+    var p = c;
+    return p + offsetof(KiranCloth, fabric);
+}
+#inline
+fn _kiran_cloth_place(m: *KiranClothMade): *f64 {
+    var p = m;
+    return p + offsetof(KiranClothMade, place);
+}
+#inline
+fn _kiran_cloth_end(m: *KiranClothMade): *f64 {
+    var p = m;
+    return p + offsetof(KiranClothMade, end);
+}
+
+# How far something may go in a step and still be led there, in metres. Who gets further has appeared somewhere else,
+# and the cloth on it is made anew there.
+const _KIRAN_CLOTH_JUMPS = 2.0;
+
+# Whether an entity has jumped since the last step.
+#must_use
+fn _kiran_cloth_jumps(a: *f64, b: *f64): i64 {
+    var far: f64 = 0.0;
+    for (var k = 9; k < 12; k += 1) { far = far + (a[k] - b[k]) * (a[k] - b[k]); }
+    return far > _KIRAN_CLOTH_JUMPS * _KIRAN_CLOTH_JUMPS;
+}
+
+# Looks for whom a rope goes to, when it only knows what that one is called: the first entity with this name.
+fn _kiran_rope_find(w: *KiranWorld, r: *KiranRope): i64 {
+    if (r.to != KIRAN_ENTITY_NONE || r.called == 0) { return 0; }
+    var q: KiranQuery;
+    kiran_query<KiranName>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq(kiran_query_get<KiranName>(&q).text, r.called) == 0) { continue; }
+        r.to = q.entity;
+        return 1;
+    }
+    return 0;
+}
+
+# Makes a rope between two places. It is as long as it says, and sags if they are nearer to each other.
+fn _kiran_rope_make(r: *KiranRope, all: *KiranCloths, place: *f64, end: *f64, seconds: f64): i64 {
+    if (!(r.length > 0.0 && r.length < 10000.0) || r.links < 1 || r.links > 10000) { return TAWAMI_ERR_COUNT; }
+    var m: *KiranClothMade = _kiran_cloth_begin();
+    if (m == 0) { return TAWAMI_ERR_MEMORY; }
+    r.made = m;
+    m.across = r.links;
+    m.thick = r.thick;
+    m.size = r.length;
+    m.layers = r.layers;
+    memcpy(_kiran_cloth_place(m), place, 96);
+    memcpy(_kiran_cloth_end(m), end, 96);
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var a: f64[3];
+    var b: f64[3];
+    var ends = r.to != KIRAN_ENTITY_NONE;
+    for (var k = 0; k < 3; k += 1) {
+        a[k] = place[9 + k];
+        b[k] = a[k] - r.length * f64_from(k == 1);
+    }
+    # Made straight and as long as it is. Then its end is led to where it belongs, while it settles.
+    tawami_rope(tw, &a, &b, r.links, r.mass * r.length, r.stiff);
+    for (var i = 1; i < r.links && r.bend > 0.0; i += 1) { tawami_bend(tw, i - 1, i, i + 1, r.bend); }
+    tawami_thick(tw, 0, tawami_points(tw), r.thick);
+    var bad = _kiran_cloth_hold(m, 0, 0, 0.0, 0.0, 0.0);
+    if (ends == 1) { bad = bad + _kiran_cloth_hold(m, r.links, 1, 0.0, 0.0, 0.0); }
+    if (bad != 0) { return TAWAMI_ERR_MEMORY; }
+    bad = _kiran_cloth_ready(m, all, r.steps, seconds);
+    if (bad != 0 || ends == 0) { return bad; }
+    for (var i = 1; i <= 60; i += 1) {
+        for (var k = 0; k < 3; k += 1) { a[k] = b[k] + (end[9 + k] - b[k]) * f64_from(i) / 60.0; }
+        tawami_lead(tw, r.links, a[0], a[1], a[2]);
+        tawami_frame(tw);
+    }
+    return tawami_settle(tw, 3.0);
+}
+
+# ── on a figure ────────────────────
+
+# Turns v by the quaternion q (x, y, z, w; of length 1), or with back = 1 the other way round: into `out`, which isn't
+# v.
+fn _kiran_cloth_by_turn(q: *f64, v: *f64, back, out: *f64): i64 {
+    var sign: f64 = 1.0 - 2.0 * f64_from(back);
+    var x: f64 = sign * q[0];
+    var y: f64 = sign * q[1];
+    var z: f64 = sign * q[2];
+    var a: f64 = 2.0 * (y * v[2] - z * v[1]);
+    var b: f64 = 2.0 * (z * v[0] - x * v[2]);
+    var c: f64 = 2.0 * (x * v[1] - y * v[0]);
+    out[0] = v[0] + q[3] * a + (y * c - z * b);
+    out[1] = v[1] + q[3] * b + (z * a - x * c);
+    out[2] = v[2] + q[3] * c + (x * b - y * a);
+    return 0;
+}
+# How far a place is from the capsule `bone`, nine numbers as KiranCloths.bone has them: below 0 inside.
+#must_use
+fn _kiran_cloth_from_bone(bone: *f64, p: *f64): f64 {
+    var d: f64[3];
+    var o: f64[3];
+    for (var k = 0; k < 3; k += 1) { d[k] = p[k] - bone[2 + k]; }
+    _kiran_cloth_by_turn(bone + 5, &d, 1, &o);
+    var along: f64 = f64_max(f64_min(o[1], bone[0]), -bone[0]);
+    o[1] = o[1] - along;
+    return f64_sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]) - bone[1];
+}
+# Leads the bones of whoever wears a cloth to where they are now, and what is held with them. The first time each bone
+# becomes a body of tawami's, and what is held belongs to the one that is nearest to it. Returns 0, or an error of
+# tawami's.
+fn _kiran_cloth_worn(w: *KiranWorld, all: *KiranCloths, c: *KiranCloth): i64 {
+    var m: *KiranClothMade = c.made;
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var bone: f64[9];
+    var new = m.bones == 0;
+    if (new == 1) { m.bones = vec_with_capacity_a(fl_allocator(), 0); }
+    if (m.bones == 0) { return TAWAMI_ERR_MEMORY; }
+    for (var i = 0; i < 100000; i += 1) {
+        var there = callptr(all.bone, w, c.on, i, &bone);
+        if (there < 0) { break; }
+        if (new == 1) {
+            var body = -1;
+            var a: f64[3];
+            var b: f64[3];
+            for (var k = 0; k < 3; k += 1) {
+                a[k] = 0.0;
+                b[k] = 0.0;
+            }
+            a[1] = -bone[0];
+            b[1] = bone[0];
+            if (there == 1 && bone[0] > 0.0) { body = tawami_capsule(tw, &a, &b, bone[1], 0.3); }
+            elif (there == 1) { body = tawami_ball(tw, &a, bone[1], 0.3); }
+            if (body >= 0) { tawami_body_put(tw, body, &bone + 16, &bone + 40); }
+            if (vec_push_a(fl_allocator(), m.bones, body) < 0) { return TAWAMI_ERR_MEMORY; }
+        }
+        if (i >= vec_len(m.bones) || vec_get(m.bones, i) < 0 || there == 0) { continue; }
+        tawami_body_lead(tw, vec_get(m.bones, i), &bone + 16, &bone + 40);
+    }
+    if (new == 1) { _kiran_cloth_sew(w, all, c); }
+    for (var i = 0; i < vec_len(m.held); i += 5) {
+        var of = vec_get(m.held, i + 1) - 2;
+        if (of < 0 || callptr(all.bone, w, c.on, of, &bone) != 1) { continue; }
+        var three: i64[3];
+        var at: f64[3];
+        for (var k = 0; k < 3; k += 1) { three[k] = vec_get(m.held, i + 2 + k); }
+        _kiran_cloth_by_turn(&bone + 40, &three, 0, &at);
+        tawami_lead(tw, vec_get(m.held, i), bone[2] + at[0], bone[3] + at[1], bone[4] + at[2]);
+    }
+    return tawami_error(tw);
+}
+# Gives each point that is held to the bone that is nearest to it, as it lies there now.
+fn _kiran_cloth_sew(w: *KiranWorld, all: *KiranCloths, c: *KiranCloth): i64 {
+    var m: *KiranClothMade = c.made;
+    var bone: f64[9];
+    for (var i = 0; i < vec_len(m.held); i += 5) {
+        var p: f64[3];
+        var best = -1;
+        var least: f64 = 0.0;
+        tawami_where(_kiran_cloth_world(m), vec_get(m.held, i), &p);
+        for (var b = 0; b < vec_len(m.bones); b += 1) {
+            if (vec_get(m.bones, b) < 0 || callptr(all.bone, w, c.on, b, &bone) != 1) { continue; }
+            var far: f64 = _kiran_cloth_from_bone(&bone, &p);
+            if (best >= 0 && far >= least) { continue; }
+            best = b;
+            least = far;
+        }
+        if (best < 0) { continue; }                        # a figure without bones: it hangs on its entity
+        callptr(all.bone, w, c.on, best, &bone);
+        var d: f64[3];
+        var o: i64[3];
+        for (var k = 0; k < 3; k += 1) { d[k] = p[k] - bone[2 + k]; }
+        _kiran_cloth_by_turn(&bone + 40, &d, 1, &o);
+        vec_set(m.held, i + 1, best + 2);
+        for (var k = 0; k < 3; k += 1) { vec_set(m.held, i + 2 + k, o[k]); }
+    }
+    return 0;
+}
+
+# ── a step ────────────────────
+
+# Whether two places are the same.
+#must_use
+fn _kiran_cloth_same(a: *f64, b: *f64): i64 { return memeq(a, b, 96) == 1; }
+
+# Leads what is held to where its entity will be at the end of a step.
+fn _kiran_cloth_lead(m: *KiranClothMade, place: *f64, end: *f64): i64 {
+    if (_kiran_cloth_same(_kiran_cloth_place(m), place) == 1 && _kiran_cloth_same(_kiran_cloth_end(m), end) == 1) {
+        return 0;
+    }
+    memcpy(_kiran_cloth_place(m), place, 96);
+    memcpy(_kiran_cloth_end(m), end, 96);
+    for (var i = 0; i < vec_len(m.held); i += 5) {
+        var of = vec_get(m.held, i + 1);
+        if (of > 1) { continue; }                          # cloth_figures.cyr leads those
+        var three: i64[3];
+        for (var k = 0; k < 3; k += 1) { three[k] = vec_get(m.held, i + 2 + k); }
+        var at: f64[3];
+        if (of == 1) { _kiran_cloth_spot(end, &three, &at); } else { _kiran_cloth_spot(place, &three, &at); }
+        tawami_lead(_kiran_cloth_world(m), vec_get(m.held, i), at[0], at[1], at[2]);
+    }
+    return 0;
+}
+# Lets the air of the world blow on one.
+fn _kiran_cloth_blow(w: *KiranWorld, all: *KiranCloths, entity, m: *KiranClothMade): i64 {
+    var wind: f64[3];
+    for (var k = 0; k < 3; k += 1) { wind[k] = all.wind[k]; }
+    if (all.air != 0) { callptr(all.air, w, entity, &wind); }
+    if (all.blow != 0) { return callptr(all.blow, w, entity, m, &wind); }
+    if (wind[0] == m.wind[0] && wind[1] == m.wind[1] && wind[2] == m.wind[2]) { return 0; }
+    for (var k = 0; k < 3; k += 1) { m.wind[k] = wind[k]; }
+    return tawami_wind(_kiran_cloth_world(m), wind[0], wind[1], wind[2]);
+}
+# A step of one that is there. Returns 0, or an error of tawami's.
+fn _kiran_cloth_go(w: *KiranWorld, all: *KiranCloths, entity, m: *KiranClothMade, place: *f64, end: *f64,
+  seconds: f64): i64 {
+    _kiran_cloth_lead(m, place, end);
+    _kiran_cloth_blow(w, all, entity, m);
+    if (all.meet != 0) { callptr(all.meet, w, entity, m, 0, seconds); }
+    tawami_frame(_kiran_cloth_world(m));
+    if (all.meet != 0) { callptr(all.meet, w, entity, m, 1, seconds); }
+    return tawami_error(_kiran_cloth_world(m));
+}
+
+# All cloths and ropes move on by so many seconds: as long each time, as it has to be told when they are made. Those
+# without a place are where the middle of the world is. `Ok` with how many; `Err` with the first one that can't be, or
+# without memory, and then all others have moved.
+fn kiran_cloths_step(w: *KiranWorld, seconds: f64, err: *KiranError): Result {
+    var all: *KiranCloths = kiran_resource_mut<KiranCloths>(w);
+    if (all == 0) { return Ok(0); }
+    if (!(seconds > 0.0 && seconds <= 1.0)) {
+        return _kiran_fail(err, KIRAN_ERR_INVALID_ARGUMENT, "a step takes more than no time, and at most a second");
+    }
+    var many = 0;
+    var failed = 0;
+    var place: f64[12];
+    var end: f64[12];
+    var q: KiranQuery;
+    kiran_query<KiranCloth>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var c: *KiranCloth = kiran_query_get<KiranCloth>(&q);
+        var bad = 0;
+        _kiran_cloth_where(w, all, q.entity, &place);
+        if (c.made != 0 && _kiran_cloth_jumps(_kiran_cloth_place(c.made), &place) == 1) { kiran_cloth_drop(c); }
+        if (c.made == 0) { bad = _kiran_cloth_make(c, all, &place, seconds); }
+        if (bad == 0 && c.on != KIRAN_ENTITY_NONE && all.bone != 0) { bad = _kiran_cloth_worn(w, all, c); }
+        if (bad == 0) { bad = _kiran_cloth_go(w, all, q.entity, c.made, &place, _kiran_cloth_end(c.made), seconds); }
+        many += 1;
+        if (bad != 0 && failed == 0) { failed = _kiran_fail_cloth(err, q.entity, bad); }
+    }
+    kiran_query<KiranRope>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var r: *KiranRope = kiran_query_get<KiranRope>(&q);
+        var bad = 0;
+        _kiran_cloth_where(w, all, q.entity, &place);
+        if (r.made == 0) { _kiran_rope_find(w, r); }
+        if (r.to != KIRAN_ENTITY_NONE) { _kiran_cloth_where(w, all, r.to, &end); } else { memset(&end, 0, 96); }
+        if (r.made != 0 && _kiran_cloth_jumps(_kiran_cloth_place(r.made), &place) == 1) {
+            _kiran_cloth_unmake(r.made);
+            r.made = _kiran_cloth_made(0);
+        }
+        if (r.made == 0) { bad = _kiran_rope_make(r, all, &place, &end, seconds); }
+        if (bad == 0) { bad = _kiran_cloth_go(w, all, q.entity, r.made, &place, &end, seconds); }
+        many += 1;
+        if (bad != 0 && failed == 0) { failed = _kiran_fail_cloth(err, q.entity, bad); }
+    }
+    if (failed != 0) { return Err(failed); }
+    return Ok(many);
+}
+
+# tawami's world of a cloth or of a rope, for all that kiran has no call for: tears, other things in it, where a point
+# is. 0 before its first step.
+#must_use
+fn kiran_cloth_world(c: *KiranCloth): *TawamiWorld { return _kiran_cloth_world(c.made); }
+# The same for a rope.
+#must_use
+fn kiran_rope_world(r: *KiranRope): *TawamiWorld { return _kiran_cloth_world(r.made); }

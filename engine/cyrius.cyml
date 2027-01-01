@@ -1,0 +1,101 @@
+# What tawami is for kiran, until kiran has it itself: its own project, which takes kiran's released bundles as a game does.
+# tawami comes from ../dist.
+[package]
+name = "tawami-engine"
+version = "0.0.0"
+description = "Cloth in kiran: what goes into kiran, tried against its released bundles"
+license = "GPL-3.0-only"
+language = "cyrius"
+cyrius = "6.7.24"
+
+[build]
+entry = "src/main.cyr"
+output = "build/engine"
+
+[deps]
+stdlib = ["args", "dynlib", "string", "fmt", "alloc", "vec", "str", "syscalls", "fnptr", "result", "math", "ganita", "freelist", "float_text", "bayan", "hashmap", "thread", "io", "fs", "simd"]
+
+[deps.tawami]
+path = ".."
+modules = ["dist/tawami.cyr"]
+
+[deps.hisab]
+git = "https://github.com/MacCracken/hisab.git"
+tag = "3.6.2"
+modules = ["dist/hisab.cyr"]
+
+[deps.impetus-3d]
+git = "https://github.com/MacCracken/impetus.git"
+tag = "2.1.1"
+modules = ["dist/impetus-3d.cyr"]
+
+# What kiran-models.cyr reads models and pictures with.
+[deps.sankoch]
+git = "https://github.com/MacCracken/sankoch.git"
+tag = "2.10.2"
+modules = ["dist/sankoch-zlib.cyr"]
+
+[deps.chitra]
+git = "https://github.com/MacCracken/chitra.git"
+tag = "1.5.0"
+modules = ["dist/chitra.cyr"]
+
+[deps.soorat]
+git = "https://github.com/MacCracken/soorat.git"
+tag = "2.4.1"
+modules = ["dist/soorat-gltf.cyr"]
+
+[deps.kiran]
+git = "https://github.com/MacCracken/kiran.git"
+tag = "2.0.0"
+modules = ["dist/kiran.cyr", "dist/kiran-physics-3d.cyr", "dist/kiran-models.cyr"]
+
+[deps.pavan]
+git = "https://github.com/MacCracken/pavan.git"
+tag = "2.1.1"
+modules = ["dist/pavan.cyr"]
+
+# What sound takes, for one suite. They are in lib/, and only that suite includes them.
+[deps.abaco]
+git = "https://github.com/MacCracken/abaco.git"
+tag = "2.11.0"
+modules = ["dist/abaco.cyr"]
+optional = true
+
+[deps.dhvani]
+git = "https://github.com/MacCracken/dhvani.git"
+tag = "2.12.9"
+modules = ["dist/dhvani-core.cyr"]
+optional = true
+
+[deps.naad]
+git = "https://github.com/MacCracken/naad.git"
+tag = "2.3.9"
+modules = ["dist/naad.cyr"]
+optional = true
+
+[deps.goonj]
+git = "https://github.com/MacCracken/goonj.git"
+tag = "2.4.1"
+modules = ["dist/goonj.cyr"]
+optional = true
+
+[deps.garjan]
+git = "https://github.com/MacCracken/garjan.git"
+tag = "2.9.2"
+modules = ["dist/garjan.cyr"]
+optional = true
+
+[deps.kiran-audio]
+git = "https://github.com/MacCracken/kiran.git"
+tag = "2.0.0"
+modules = ["dist/kiran-audio.cyr"]
+optional = true
+
+[features]
+default = []
+sound = ["abaco", "dhvani", "naad", "goonj", "garjan", "kiran-audio"]
+
+[test]
+timeout = 900
+stdlib = ["assert", "bench"]

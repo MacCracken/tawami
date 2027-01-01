@@ -1,0 +1,344 @@
+# cloth_looks.cyr — cloth and ropes on the screen: each as a shape on the shelf whose corners are elsewhere in each
+# frame. A program lists it behind cloth.cyr and kiran-models.cyr.
+#
+#     kiran_stage_begin(world, &r, 1280, 720, &err)?;
+#     kiran_cloths_draw(world, &r, &err)?;
+#     r.renderer_end(&err)?;
+#
+# A cloth has the KiranMaterial of its entity, whose picture lies over all of it, and is seen from both sides. A rope
+# has that as well, and its picture goes around it and is repeated along it.
+
+# How many sides a rope has.
+const _KIRAN_ROPE_SIDES = 8;
+
+# A cloth or a rope that is drawn: whose it is, its number on the shelf, its corners and its triangles, for how many of
+# both there is room, and in which frame it was last seen.
+struct KiranClothLook { entity; made; id; vertices; indices; corners; triangles; round; }
+
+# All of them, a resource: a vec of these, and the number of the frame.
+struct KiranClothLooks { list; round; }
+
+# An address as one of these.
+#inline
+fn _kiran_cloth_look(p): *KiranClothLook { return p; }
+# Gives one back, but for its place on the shelf.
+fn _kiran_cloth_look_free(l: *KiranClothLook): i64 {
+    fl_free(l.vertices);
+    fl_free(l.indices);
+    return fl_free(l);
+}
+# Gives all of them back.
+fn _kiran_cloth_looks_drop(s: *KiranClothLooks): i64 {
+    for (var i = 0; i < vec_len(s.list); i += 1) { _kiran_cloth_look_free(_kiran_cloth_look(vec_get(s.list, i))); }
+    return vec_free_a(fl_allocator(), s.list);
+}
+# A resource.
+impl KiranComponent for KiranClothLooks {
+    # Its name.
+    fn component_name(self): cstring { return "KiranClothLooks"; }
+    # What gives it back.
+    fn component_drop(self): i64 { return &_kiran_cloth_looks_drop; }
+}
+
+# ── a shape ────────────────────
+
+# Room for so many corners and triangles. Returns 1, or 0 without memory.
+#must_use
+fn _kiran_cloth_look_room(l: *KiranClothLook, corners, triangles): i64 {
+    if (corners > l.corners) {
+        var p = fl_alloc(corners * sizeof(SrVertex3D));
+        if (p == 0) { return 0; }
+        fl_free(l.vertices);
+        l.vertices = p;
+        l.corners = corners;
+    }
+    if (triangles > l.triangles) {
+        var p = fl_alloc(12 * triangles);
+        if (p == 0) { return 0; }
+        fl_free(l.indices);
+        l.indices = p;
+        l.triangles = triangles;
+    }
+    return 1;
+}
+# Corner i: twelve f32s, of which three are its place, three its direction, two where it is in a picture, and four its
+# colour.
+#inline
+fn _kiran_cloth_corner(l: *KiranClothLook, i): *f32 { return _kiran_floats_of(l.vertices + i * sizeof(SrVertex3D)); }
+# Triangle i.
+fn _kiran_cloth_triangle(l: *KiranClothLook, i, a, b, c): i64 {
+    store32(l.indices + 12 * i, a);
+    store32(l.indices + 12 * i + 4, b);
+    store32(l.indices + 12 * i + 8, c);
+    return 0;
+}
+# Puts a corner at a place, white, and without a direction yet.
+fn _kiran_cloth_corner_at(l: *KiranClothLook, i, p: *f64): i64 {
+    var v: *f32 = _kiran_cloth_corner(l, i);
+    for (var k = 0; k < 3; k += 1) {
+        v[k] = f32_from(p[k]);
+        v[3 + k] = 0.0;
+    }
+    for (var k = 8; k < 12; k += 1) { v[k] = 1.0; }
+    return 0;
+}
+
+# The corners of a cloth: one for each of its points, also where it has torn, with the mean of the directions of the
+# triangles around it, by their area. Returns how many triangles there are, or -1 without memory.
+fn _kiran_cloth_shape(m: *KiranClothMade, l: *KiranClothLook): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var points = tawami_points(tw);
+    var many = 2 * m.across * m.down;
+    if (_kiran_cloth_look_room(l, points, many) == 0) { return -1; }
+    for (var i = 0; i < points; i += 1) {
+        var p: f64[3];
+        tawami_where(tw, i, &p);
+        _kiran_cloth_corner_at(l, i, &p);
+    }
+    var n = 0;
+    for (var j = 0; j < m.down; j += 1) {
+        for (var i = 0; i < m.across; i += 1) {
+            var ids: i64[4];                               # upper left and right, lower left and right
+            tawami_mesh(tw, 0, i, j, &ids);
+            for (var k = 0; k < 4; k += 1) {
+                var v: *f32 = _kiran_cloth_corner(l, ids[k]);
+                v[6] = f32_from(f64_from(i + (k & 1)) / f64_from(m.across));
+                v[7] = f32_from(f64_from(j + (k >> 1)) / f64_from(m.down));
+            }
+            # As tawami has them: the diagonal goes the other way in every other mesh.
+            if (((i + j) & 1) == 0) {
+                _kiran_cloth_side(l, n, ids[0], ids[2], ids[3]);
+                _kiran_cloth_side(l, n + 1, ids[0], ids[3], ids[1]);
+            } else {
+                _kiran_cloth_side(l, n, ids[0], ids[2], ids[1]);
+                _kiran_cloth_side(l, n + 1, ids[1], ids[2], ids[3]);
+            }
+            n = n + 2;
+        }
+    }
+    for (var i = 0; i < points; i += 1) { _kiran_cloth_even(_kiran_cloth_corner(l, i)); }
+    return many;
+}
+# Adds a triangle, and its direction to its corners.
+fn _kiran_cloth_side(l: *KiranClothLook, n, a, b, c): i64 {
+    _kiran_cloth_triangle(l, n, a, b, c);
+    var p: *f32 = _kiran_cloth_corner(l, a);
+    var q: *f32 = _kiran_cloth_corner(l, b);
+    var r: *f32 = _kiran_cloth_corner(l, c);
+    var u: f64[3];
+    var v: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        u[k] = f32_to(q[k]) - f32_to(p[k]);
+        v[k] = f32_to(r[k]) - f32_to(p[k]);
+    }
+    for (var k = 0; k < 3; k += 1) {
+        var x = (k + 1) % 3;
+        var y = (k + 2) % 3;
+        var s: f32 = f32_from(u[x] * v[y] - u[y] * v[x]);
+        p[3 + k] = p[3 + k] + s;
+        q[3 + k] = q[3 + k] + s;
+        r[3 + k] = r[3 + k] + s;
+    }
+    return 0;
+}
+# Makes the direction of a corner one of length 1, or upwards when it has none.
+fn _kiran_cloth_even(v: *f32): i64 {
+    var x: f64 = f32_to(v[3]);
+    var y: f64 = f32_to(v[4]);
+    var z: f64 = f32_to(v[5]);
+    var size: f64 = f64_sqrt(x * x + y * y + z * z);
+    if (!(size > 0.0)) {
+        v[4] = 1.0;
+        return 0;
+    }
+    v[3] = f32_from(x / size);
+    v[4] = f32_from(y / size);
+    v[5] = f32_from(z / size);
+    return 0;
+}
+
+# The corners of a rope: a ring around each of its points, each turned as little as can be against the one before it.
+fn _kiran_rope_shape(m: *KiranClothMade, l: *KiranClothLook): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var rings = m.across + 1;
+    var many = 2 * m.across * _KIRAN_ROPE_SIDES;
+    if (_kiran_cloth_look_room(l, rings * (_KIRAN_ROPE_SIDES + 1), many) == 0) { return -1; }
+    var side: f64[3];                                      # to one side of the rope, where that was at the last ring
+    side[0] = 1.0;
+    side[1] = 0.3;                                         # any one that it doesn't go along
+    side[2] = 0.2;
+    var gone: f64 = 0.0;
+    for (var i = 0; i < rings; i += 1) {
+        var at: f64[3];
+        var a: f64[3];
+        var b: f64[3];
+        var way: f64[3];
+        var other: f64[3];
+        tawami_where(tw, i, &at);
+        tawami_where(tw, i - (i > 0), &a);
+        tawami_where(tw, i + (i < m.across), &b);
+        for (var k = 0; k < 3; k += 1) { way[k] = b[k] - a[k]; }
+        var size: f64 = f64_sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+        if (!(size > 0.0)) {
+            way[1] = 1.0;
+            size = 1.0;
+        }
+        var along: f64 = (side[0] * way[0] + side[1] * way[1] + side[2] * way[2]) / (size * size);
+        for (var k = 0; k < 3; k += 1) { side[k] = side[k] - along * way[k]; }
+        var long: f64 = f64_sqrt(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+        if (!(long > 0.000001)) {
+            side[0] = way[1] / size;
+            side[1] = -way[0] / size;
+            side[2] = 0.0;
+            long = f64_max(f64_sqrt(side[0] * side[0] + side[1] * side[1]), 0.000001);
+        }
+        for (var k = 0; k < 3; k += 1) {
+            side[k] = side[k] / long;
+            way[k] = way[k] / size;
+        }
+        for (var k = 0; k < 3; k += 1) {
+            other[k] = way[(k + 1) % 3] * side[(k + 2) % 3] - way[(k + 2) % 3] * side[(k + 1) % 3];
+        }
+        for (var j = 0; j <= _KIRAN_ROPE_SIDES; j += 1) {
+            var turn: f64 = 6.283185307179586 * f64_from(j % _KIRAN_ROPE_SIDES) / f64_from(_KIRAN_ROPE_SIDES);
+            var s, c = ganita_f64_sincos_cr(turn);
+            var v: *f32 = _kiran_cloth_corner(l, i * (_KIRAN_ROPE_SIDES + 1) + j);
+            for (var k = 0; k < 3; k += 1) {
+                var out: f64 = c * side[k] + s * other[k];
+                v[k] = f32_from(at[k] + m.thick * out);
+                v[3 + k] = f32_from(out);
+            }
+            v[6] = f32_from(f64_from(j) / f64_from(_KIRAN_ROPE_SIDES));
+            v[7] = f32_from(gone);
+            for (var k = 8; k < 12; k += 1) { v[k] = 1.0; }
+        }
+        gone = gone + m.size / (6.283185307179586 * m.thick * f64_from(m.across));
+    }
+    for (var i = 0; i < m.across; i += 1) {
+        for (var j = 0; j < _KIRAN_ROPE_SIDES; j += 1) {
+            var a = i * (_KIRAN_ROPE_SIDES + 1) + j;
+            var b = a + _KIRAN_ROPE_SIDES + 1;
+            var n = 2 * (i * _KIRAN_ROPE_SIDES + j);
+            _kiran_cloth_triangle(l, n, a, a + 1, b + 1);
+            _kiran_cloth_triangle(l, n + 1, a, b + 1, b);
+        }
+    }
+    return many;
+}
+
+# ── a frame ────────────────────
+
+# What an entity's cloth or rope is drawn with, new if need be: `Ok` with its address.
+fn _kiran_cloth_look_of(s: *KiranClothLooks, entity, made, err: *KiranError): Result {
+    for (var i = 0; i < vec_len(s.list); i += 1) {
+        var l: *KiranClothLook = _kiran_cloth_look(vec_get(s.list, i));
+        if (l.entity == entity && l.made == made) { return Ok(l); }
+    }
+    var l: *KiranClothLook = _kiran_cloth_look(fl_alloc(sizeof(KiranClothLook)));
+    if (l == 0) { return _kiran_fail_memory(err); }
+    memset(l, 0, sizeof(KiranClothLook));
+    l.entity = entity;
+    l.made = made;
+    if (vec_push_a(fl_allocator(), s.list, l) < 0) {
+        fl_free(l);
+        return _kiran_fail_memory(err);
+    }
+    return Ok(l);
+}
+# Brings a shape to where its cloth is, and tells the renderer of it.
+fn _kiran_cloth_show(w: *KiranWorld, shelf: *KiranShelf, s: *KiranClothLooks, entity, m: *KiranClothMade,
+  r: dyn KiranRenderer, err: *KiranError): Result {
+    var l: *KiranClothLook = _kiran_cloth_look(_kiran_cloth_look_of(s, entity, m, err)?);
+    l.round = s.round;
+    var many = 0;
+    var corners = (m.across + 1) * (_KIRAN_ROPE_SIDES + 1);
+    if (m.down > 0) {
+        many = _kiran_cloth_shape(m, l);
+        corners = tawami_points(_kiran_cloth_world(m));
+    } else { many = _kiran_rope_shape(m, l); }
+    if (many < 0) { return _kiran_fail_memory(err); }
+    var low: f32[3];
+    var high: f32[3];
+    for (var i = 0; i < corners; i += 1) {
+        var v: *f32 = _kiran_cloth_corner(l, i);
+        for (var k = 0; k < 3; k += 1) {
+            if (i == 0 || v[k] < low[k]) { low[k] = v[k]; }
+            if (i == 0 || v[k] > high[k]) { high[k] = v[k]; }
+        }
+    }
+    if (l.id == 0) {
+        l.id = kiran_shelf_add_mesh(shelf, l.vertices, corners, l.indices, 3 * many, &low, &high);
+        if (l.id == 0) { return _kiran_fail_memory(err); }
+    } else {
+        var mesh: *KiranShelfMesh = kiran_shelf_mesh(shelf, l.id);
+        mesh.vertices = l.vertices;
+        mesh.vertex_count = corners;
+        mesh.indices = l.indices;
+        mesh.index_count = 3 * many;
+        mesh.version = mesh.version + 1;
+        for (var k = 0; k < 3; k += 1) {
+            mesh.low[k] = low[k];
+            mesh.high[k] = high[k];
+        }
+    }
+    # Its surface, from both sides.
+    var surface: KiranShelfSurface;
+    kiran_shelf_surface_init(&surface);
+    var own = _kiran_stage_surface(w, shelf, entity, err)?;
+    if (own != 0) { surface = *kiran_shelf_surface(shelf, own); }
+    surface.both = 1;
+    var one: KiranMesh;
+    memset(&one, 0, sizeof(KiranMesh));
+    for (var k = 0; k < 4; k += 1) { one.transform[5 * k] = 1.0; }
+    one.mesh_id = l.id;
+    one.material_id = kiran_shelf_surface_like(shelf, &surface);
+    if (one.material_id == 0) { return _kiran_fail_memory(err); }
+    var stage: *KiranStage = kiran_resource<KiranStage>(w);
+    if (stage.shadows == false) { return r.renderer_submit(KiranDrawMeshBare(one), err); }
+    return r.renderer_submit(KiranDrawMesh(one), err);
+}
+
+# Tells a renderer of all cloths and ropes, as they are after the last step, between kiran_stage_begin and
+# `renderer_end`. Those that haven't made a step yet aren't there. `Ok` with how many; `Err` without kiran_stage_start,
+# without memory, or with what the renderer says.
+fn kiran_cloths_draw(w: *KiranWorld, r: dyn KiranRenderer, err: *KiranError): Result {
+    var shelf: *KiranShelf = kiran_resource_mut<KiranShelf>(w);
+    if (shelf == 0 || kiran_resource<KiranStage>(w) == 0) { return _kiran_fail_resource(err, "KiranStage"); }
+    if (kiran_resource<KiranClothLooks>(w) == 0) {
+        var new: KiranClothLooks;
+        new.round = 0;
+        new.list = vec_with_capacity_a(fl_allocator(), 0);
+        if (new.list == 0) { return _kiran_fail_memory(err); }
+        var t, v = kiran_set_resource(w, &new, err);
+        if (t == Err) {
+            _kiran_cloth_looks_drop(&new);
+            return Err(v);
+        }
+    }
+    var s: *KiranClothLooks = kiran_resource_mut<KiranClothLooks>(w);
+    s.round = s.round + 1;
+    var many = 0;
+    var q: KiranQuery;
+    kiran_query<KiranCloth>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranClothMade = kiran_query_get<KiranCloth>(&q).made;
+        if (m == 0) { continue; }
+        _kiran_cloth_show(w, shelf, s, q.entity, m, r, err)?;
+        many += 1;
+    }
+    kiran_query<KiranRope>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        var m: *KiranClothMade = kiran_query_get<KiranRope>(&q).made;
+        if (m == 0) { continue; }
+        _kiran_cloth_show(w, shelf, s, q.entity, m, r, err)?;
+        many += 1;
+    }
+    for (var i = vec_len(s.list) - 1; i >= 0; i -= 1) {     # whose cloth is gone
+        var l: *KiranClothLook = _kiran_cloth_look(vec_get(s.list, i));
+        if (l.round == s.round) { continue; }
+        kiran_shelf_remove_mesh(shelf, l.id);
+        _kiran_cloth_look_free(l);
+        vec_remove(s.list, i);
+    }
+    return Ok(many);
+}

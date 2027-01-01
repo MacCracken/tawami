@@ -1,0 +1,68 @@
+# sounds.tcyr — cloth that is heard: a flag that hangs still is silent, one that flies is louder the harder it blows,
+# and the same world sounds the same each time.
+
+include "src/all.cyr"
+include "lib/abaco.cyr"
+include "lib/dhvani-core.cyr"
+include "lib/goonj.cyr"
+include "lib/naad.cyr"
+include "lib/garjan.cyr"
+include "lib/kiran-audio.cyr"
+include "src/cloth_sounds.cyr"
+include "lib/assert.cyr"
+include "tests/scene.cyr"
+
+# A flag three metres from the ears flies in a wind for two seconds, of which the last is heard: how loud that is, as
+# the root of the mean square. stirs: how lively the flag was, into it.
+fn heard(wind: f64, stirs: *f64): f64 {
+    var err: KiranError;
+    var w: *KiranWorld = place(&err);
+    var t, v = kiran_audio_start(w, 48000, &err);
+    must(t, &err);
+    t, v = kiran_cloths_make_sounds(w, &err);
+    must(t, &err);
+    kiran_cloths_wind(w, wind, 0.0, 0.3 * wind);
+    var e = somebody(w, 0.0, 1.0, -3.0, &err);
+    var flag: KiranCloth;
+    kiran_cloth_init(&flag, 1.2, 0.8);
+    kiran_cloth_fabric(&flag, TAWAMI_POLYESTER_84);
+    flag.hold = KIRAN_HOLD_LEFT + KIRAN_HOLD_TOP * (wind == 0.0);
+    flag.mesh = 0.1;
+    t, v = kiran_set(w, e, &flag, &err);
+    must(t, &err);
+    steps(w, 60, &err);
+    var sum: f64 = 0.0;
+    stirs[0] = 0.0;
+    var out: f32[1600];
+    for (var i = 0; i < 60; i += 1) {
+        steps(w, 1, &err);
+        t, v = kiran_audio_render(w, &out, 800, &err);
+        must(t, &err);
+        stirs[0] = stirs[0] + kiran_cloth_stirs(kiran_get<KiranCloth>(w, e)) / 60.0;
+        for (var k = 0; k < 1600; k += 1) { sum = sum + f32_to(out[k]) * f32_to(out[k]); }
+    }
+    kiran_world_free(w);
+    return f64_sqrt(sum / 96000.0);
+}
+
+# In still air, in a breeze, and in a strong wind; and that once more.
+fn main(): i64 {
+    alloc_init();
+    var s: f64[1];
+    var still: f64 = heard(0.0, &s);
+    told("in still air a flag is as loud as", still);
+    assert(still == 0.0, "what hangs still is silent");
+    var breeze: f64 = heard(4.0, &s);
+    told("in 4 m/s", breeze);
+    told("  and as lively as", s[0]);
+    var wind: f64 = heard(12.0, &s);
+    told("in 12 m/s", wind);
+    told("  and as lively as", s[0]);
+    assert(breeze > 0.0 && wind > 1.5 * breeze, "it is louder the harder it blows");
+    assert(wind < 0.5, "and not too loud");
+    assert(heard(12.0, &s) == wind, "the same each time");
+    return assert_summary() > 0;
+}
+
+var r = main();
+sys_exit_group(r);

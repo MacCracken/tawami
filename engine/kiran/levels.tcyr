@@ -1,0 +1,84 @@
+# levels.tcyr — cloth and ropes from a level and back into one, with a kiran that knows their words: levels.sh.
+
+include "lib/hisab.cyr"
+include "lib/kiran.cyr"
+include "lib/impetus-3d.cyr"
+include "lib/kiran-physics-3d.cyr"
+include "lib/tawami.cyr"
+include "src/cloth.cyr"
+include "src/cloth_bodies.cyr"
+include "src/cloth_scene.cyr"
+include "lib/assert.cyr"
+include "src/scene.cyr"
+
+const LEVEL = "name = \"Yard\"\n\n"
+    + "[[entities]]\nname = \"Flag\"\nposition = [0, 4, 0]\n"
+    + "cloth = { size = [1.5, 1], of = \"light polyester\", hold = \"left\", itself = true }\n\n"
+    + "[[entities]]\nname = \"Pole\"\nposition = [0, 2, 3]\nrope = { length = 2.5, to = \"Other pole\" }\n\n"
+    + "[[entities]]\nname = \"Other pole\"\nposition = [2, 2, 3]\n\n"
+    + "[[entities]]\nname = \"Ball\"\nposition = [0.4, 3.9, -1.5]\n"
+    + "physics = { body_type = \"dynamic\", mass = 0.1, collider = { shape = \"ball\", radius = 0.1 } }\n";
+
+# The entity with this name.
+fn called(w: *KiranWorld, name: cstring): i64 {
+    var q: KiranQuery;
+    kiran_query<KiranName>(w, &q);
+    while (kiran_query_next(&q) == 1) {
+        if (str_eq_cstr(kiran_query_get<KiranName>(&q).text, name) == 1) { return q.entity; }
+    }
+    return KIRAN_ENTITY_NONE;
+}
+
+# A yard with a flag, a line and a ball that is thrown at the flag; saved, and read again.
+fn main(): i64 {
+    alloc_init();
+    var err: KiranError;
+    var w: *KiranWorld = place(&err);
+    var t, v = _kiran_cloths_in_levels(w, &err);
+    must(t, &err);
+    var level: *KiranSceneDef = _kiran_as<KiranSceneDef>(0);
+    t, v = kiran_scene_load(LEVEL, strlen(LEVEL), KIRAN_SCENE_TOML, &err);
+    must(t, &err);
+    level = _kiran_as<KiranSceneDef>(v);
+    var all = 0;
+    t, all = kiran_scene_spawn(w, level, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    must(t, &err);
+    kiran_scene_free(level);
+    var c: *KiranCloth = kiran_get<KiranCloth>(w, called(w, "Flag"));
+    assert(c != 0, "a flag comes out of the level");
+    assert(c.width == 1.5 && c.height == 1.0 && c.hold == KIRAN_HOLD_LEFT && c.touches_itself, "as it was said");
+    assert(c.fabric.mass < 0.09, "of light polyester");
+    kiran_cloths_wind(w, 6.0, 0.0, -1.0);
+    steps(w, 90, &err);
+    var ball = called(w, "Ball");
+    steps(w, 1, &err);
+    var r: *KiranRope = kiran_get<KiranRope>(w, called(w, "Pole"));
+    assert_eq(r.to, called(w, "Other pole"), "the rope has found its other end");
+    var p: f64[3];
+    tawami_where(kiran_rope_world(r), r.links, &p);
+    assert(f64_abs(p[0] - 2.0) < 0.000001 && f64_abs(p[2] - 3.0) < 0.000001, "and goes there");
+    # Saved as it was written, but for the ball, which has fallen.
+    t, v = kiran_scene_save(w, all, str_from("Yard"), KIRAN_SCENE_TOML, default_alloc(), &err);
+    must(t, &err);
+    var text: Str = _kiran_as<Str>(v);
+    print(str_data(text), str_len(text));
+    t, v = kiran_scene_load(str_data(text), str_len(text), KIRAN_SCENE_TOML, &err);
+    must(t, &err);
+    var w2: *KiranWorld = place(&err);
+    level = _kiran_as<KiranSceneDef>(v);
+    t, v = _kiran_cloths_in_levels(w2, &err);
+    must(t, &err);
+    t, v = kiran_scene_spawn(w2, level, KIRAN_ENTITY_NONE, default_alloc(), &err);
+    must(t, &err);
+    var d: *KiranCloth = kiran_get<KiranCloth>(w2, called(w2, "Flag"));
+    assert(d != 0 && d.width == c.width && d.hold == c.hold && d.touches_itself, "the same flag again");
+    assert(memeq(_kiran_cloth_stuff(c), _kiran_cloth_stuff(d), sizeof(TawamiFabric)) == 1, "of the same fabric");
+    steps(w2, 2, &err);
+    assert_eq(kiran_get<KiranRope>(w2, called(w2, "Pole")).to, called(w2, "Other pole"), "and the same rope");
+    kiran_world_free(w2);
+    kiran_world_free(w);
+    return assert_summary() > 0;
+}
+
+var r = main();
+sys_exit_group(r);

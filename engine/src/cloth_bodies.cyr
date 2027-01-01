@@ -1,0 +1,458 @@
+# cloth_bodies.cyr — cloth and ropes that meet bodies in 3D: they lie on them, are pushed by them, and push them back. A
+# program lists it behind cloth.cyr and kiran-physics-3d.cyr.
+#
+#     kiran_physics_start(world, 0, &err)?;
+#     kiran_cloths_with_bodies(world, &err)?;                    # in the place of kiran_cloths_start
+#     ...
+#     kiran_physics_step(world, &err)?;                          # cloths move along
+#
+# In each step impetus goes first. Then tawami moves the cloth, and takes the bodies that are near to where impetus has
+# them by now, evenly. What the cloth does to them in that time counts at once: a ball that is thrown into a sheet is
+# where the sheet has stopped it, and as slow. A body that lies or stands is pushed by impetus with what the cloth
+# pressed on it in the last step, and tawami only adds what has changed. So a crate with a tarp on it rests.
+#
+# A hull and a line are met as the box around them, and bodies without an entity aren't met.
+
+# A body near a cloth. `entity` is whose it is, `handle` is impetus's number for it and `body` tawami's. `near` is 1
+# while it is. `firm` is 1 when it stands on something, so firmly that the cloth doesn't move it; `size` is how far it
+# reaches and `speed` how fast it was after the last step. `push` is what impetus has pushed it with in the last step, a
+# force and a torque about its middle, and `did` and `before` what the cloth did to it in the last one and in the one
+# before that.
+struct KiranClothBody {
+    entity; handle; body; near; gives; firm; size: f64; speed: ImVec3; push: f64[6]; did: f64[6]; before: f64[6];
+}
+
+# Number i of those of a cloth.
+#inline
+fn _kiran_cloth_body(m: *KiranClothMade, i): *KiranClothBody { return _kiran_as<KiranClothBody>(vec_get(m.bodies, i)); }
+# The one with this entity and this handle, or 0.
+fn _kiran_cloth_body_of(m: *KiranClothMade, entity, handle): *KiranClothBody {
+    for (var i = 0; i < vec_len(m.bodies); i += 1) {
+        var b: *KiranClothBody = _kiran_cloth_body(m, i);
+        if (b.entity == entity && b.handle == handle) { return b; }
+    }
+    return _kiran_as<KiranClothBody>(0);
+}
+
+# ── where things are ────────────────────
+
+# How a body is turned, as four f64s.
+#inline
+fn _kiran_cloth_turned(s: *ImBodyState): *f64 {
+    var p = s;
+    return p + offsetof(ImBodyState, rotation);
+}
+# Three numbers as one of impetus's.
+fn _kiran_im_of(p: *f64): ImVec3 { return ImVec3_new(p[0], p[1], p[2]); }
+# Turns the three f64s at v by a quaternion, in place.
+fn _kiran_cloth_turn(v: *f64, q: ImQuat): i64 {
+    var u: ImVec3 = ImVec3_new(q.x, q.y, q.z);
+    var a: ImVec3 = ImVec3_cross(u, _kiran_im_of(v));
+    var b: ImVec3 = ImVec3_cross(u, a);
+    v[0] = v[0] + 2.0 * (q.w * a.x + b.x);
+    v[1] = v[1] + 2.0 * (q.w * a.y + b.y);
+    v[2] = v[2] + 2.0 * (q.w * a.z + b.z);
+    return 0;
+}
+# The turn of a KiranTransform, as one of length 1.
+fn _kiran_cloth_quat(t: *KiranTransform): ImQuat {
+    var q: HQuatf = t.rotation;
+    var one: ImQuat = ImQuat_new(f32_to(q.x), f32_to(q.y), f32_to(q.z), f32_to(q.w));
+    if (one.x == 0.0 && one.y == 0.0 && one.z == 0.0 && one.w == 0.0) { return ImQuat_identity(); }
+    return _kiran_quat_unit(one);
+}
+# Puts a transform in front of the twelve numbers of a place: what is below it, as it is seen from above. `all` is 0
+# when only its size counts.
+fn _kiran_cloth_below(t: *KiranTransform, m: *f64, all): i64 {
+    var s: HVec3f = t.scale;
+    var q: ImQuat = _kiran_cloth_quat(t);
+    for (var c = 0; c < 4; c += 1) {
+        m[3 * c] = m[3 * c] * f32_to(s.x);
+        m[3 * c + 1] = m[3 * c + 1] * f32_to(s.y);
+        m[3 * c + 2] = m[3 * c + 2] * f32_to(s.z);
+        if (all == 1) { _kiran_cloth_turn(m + 3 * c, q); }
+    }
+    if (all == 0) { return 0; }
+    var at: HVec3f = t.position;
+    m[9] = m[9] + f32_to(at.x);
+    m[10] = m[10] + f32_to(at.y);
+    m[11] = m[11] + f32_to(at.z);
+    return 0;
+}
+# Where an entity is that has a body, or hangs on somebody who has one: by that body. Returns whether there is one.
+fn _kiran_cloth_by_body(w: *KiranWorld, entity, m: *f64): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (p == 0) { return 0; }
+    var own = entity;
+    for (var deep = 0; deep < 100000; deep += 1) {         # no circle can be so long
+        var t: *KiranTransform = kiran_get<KiranTransform>(w, entity);
+        var body = kiran_physics_body(p, entity);
+        if (body >= 0) {
+            var s: ImBodyState;
+            var bad, v = p.world.get_body_state(body, &s);
+            if (bad == Err) { return 0; }
+            if (t != 0) { _kiran_cloth_below(t, m, 0); }
+            for (var c = 0; c < 4; c += 1) { _kiran_cloth_turn(m + 3 * c, s.rotation); }
+            m[9] = m[9] + s.position.x;
+            m[10] = m[10] + s.position.y;
+            m[11] = m[11] + s.position.z;
+            return 1;
+        }
+        if (t != 0) { _kiran_cloth_below(t, m, 1); }
+        var up: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (up == 0) { break; }
+        entity = up.entity;
+    }
+    for (var k = 0; k < 12; k += 1) { m[k] = f64_from(k < 9 && k % 4 == 0); }
+    return 0;
+}
+
+# ── who is near ────────────────────
+
+# The box around a cloth, and how far beyond it a body has to be looked at: three lowest numbers, three highest ones,
+# and that.
+fn _kiran_cloth_box(m: *KiranClothMade, seconds: f64, out: *f64): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var fast: f64 = 0.0;
+    for (var i = 0; i < tawami_points(tw); i += 1) {
+        var p: f64[3];
+        var v: f64[3];
+        tawami_where(tw, i, &p);
+        tawami_how_fast(tw, i, &v);
+        for (var k = 0; k < 3; k += 1) {
+            if (i == 0 || p[k] < out[k]) { out[k] = p[k]; }
+            if (i == 0 || p[k] > out[3 + k]) { out[3 + k] = p[k]; }
+        }
+        fast = f64_max(fast, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    }
+    out[6] = m.thick + 0.05 + 2.0 * seconds * f64_sqrt(fast);
+    return 0;
+}
+# How far a body with this collider is from that box, less how far it reaches and how far it gets in a step.
+#must_use
+fn _kiran_cloth_far(box: *f64, d: *ImColliderDesc, s: *ImBodyState, seconds: f64): f64 {
+    var half: f64[3];
+    var middle: f64[3];
+    _kiran_shape_half(_kiran_cloth_collider(d), &half, &middle);
+    var size: f64 = f64_sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+    size = size + ImVec3_length(_kiran_im_of(&middle)) + ImVec3_length(d.offset);
+    var at: f64[3];
+    _kiran_im_three(s.position, &at, 0);
+    var far: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) {
+        var out: f64 = f64_max(f64_max(box[k] - at[k], at[k] - box[3 + k]), 0.0);
+        far = far + out * out;
+    }
+    return f64_sqrt(far) - size - 2.0 * seconds * ImVec3_length(s.linear_velocity);
+}
+# The shape in a collider's description.
+#inline
+fn _kiran_cloth_collider(d: *ImColliderDesc): *ImColliderShape {
+    var p = d;
+    return p + offsetof(ImColliderDesc, shape);
+}
+
+# Whether a cloth hangs on this entity: on the one that it belongs to, or on one above it.
+#must_use
+fn _kiran_cloth_hangs_on(w: *KiranWorld, entity, whose): i64 {
+    for (var deep = 0; deep < 100000; deep += 1) {
+        if (entity == whose) { return 1; }
+        var up: *KiranParent = kiran_get<KiranParent>(w, entity);
+        if (up == 0) { return 0; }
+        entity = up.entity;
+    }
+    return 0;
+}
+
+# Makes tawami's body of a collider, as it is seen from its own: its number, or -1 for a shape that is none.
+fn _kiran_cloth_body_make(tw: *TawamiWorld, d: *ImColliderDesc): i64 {
+    var half: f64[3];
+    var o: f64[3];
+    var s: *ImColliderShape = _kiran_cloth_collider(d);
+    _kiran_shape_half(s, &half, &o);
+    o[0] = o[0] + d.offset.x;
+    o[1] = o[1] + d.offset.y;
+    o[2] = o[2] + d.offset.z;
+    var rub: f64 = f64_min(f64_max(d.material.friction, 0.0), 1000.0);
+    if (s.kind == IM_SHAPE_BALL) { return tawami_ball(tw, &o, s.radius, rub); }
+    if (s.kind == IM_SHAPE_CAPSULE) {
+        var a: f64[3];
+        for (var k = 0; k < 3; k += 1) { a[k] = o[k]; }
+        a[1] = a[1] - s.half_height;
+        o[1] = o[1] + s.half_height;
+        if (s.half_height > 0.0) { return tawami_capsule(tw, &a, &o, s.radius, rub); }
+        return tawami_ball(tw, &o, s.radius, rub);
+    }
+    if (s.kind != IM_SHAPE_BOX && s.kind != IM_SHAPE_CONVEX_HULL && s.kind != IM_SHAPE_SEGMENT) { return -1; }
+    var right: f64[3];
+    var up: f64[3];
+    for (var k = 0; k < 3; k += 1) {
+        half[k] = f64_max(half[k], 0.0001);                # a line has no thickness, and tawami wants some
+        right[k] = 0.0;
+        up[k] = 0.0;
+    }
+    right[0] = half[0];
+    up[1] = half[1];
+    return tawami_box(tw, &o, &right, &up, half[2], rub);
+}
+
+# Takes body number i of a cloth away.
+fn _kiran_cloth_body_leave(m: *KiranClothMade, i): i64 {
+    var b: *KiranClothBody = _kiran_cloth_body(m, i);
+    tawami_body_gone(_kiran_cloth_world(m), b.body);
+    fl_free(b);
+    return vec_remove(m.bodies, i);
+}
+# A body comes near: it gets one of tawami's, where it was before this step. Returns it, or 0 without memory or for a
+# shape that is none.
+fn _kiran_cloth_body_come(m: *KiranClothMade, entity, handle, d: *ImColliderDesc, s: *ImBodyState,
+  seconds: f64): *KiranClothBody {
+    var none: *KiranClothBody = _kiran_as<KiranClothBody>(0);
+    if (m.bodies == 0) { m.bodies = vec_with_capacity_a(fl_allocator(), 0); }
+    if (m.bodies == 0) { return none; }
+    var body = _kiran_cloth_body_make(_kiran_cloth_world(m), d);
+    if (body < 0) { return none; }
+    var b: *KiranClothBody = _kiran_as<KiranClothBody>(fl_alloc(sizeof(KiranClothBody)));
+    if (b == 0 || vec_push_a(fl_allocator(), m.bodies, b) < 0) {
+        fl_free(b);
+        tawami_body_gone(_kiran_cloth_world(m), body);
+        return none;
+    }
+    memset(b, 0, sizeof(KiranClothBody));
+    b.entity = entity;
+    b.handle = handle;
+    b.body = body;
+    b.speed = s.linear_velocity;
+    var half: f64[3];
+    var middle: f64[3];
+    _kiran_shape_half(_kiran_cloth_collider(d), &half, &middle);
+    b.size = f64_sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+    var at: f64[3];
+    _kiran_im_three(s.position - ImVec3_scale(s.linear_velocity, seconds), &at, 0);
+    tawami_body_put(_kiran_cloth_world(m), body, &at, _kiran_cloth_turned(s));
+    return b;
+}
+
+# ── a step ────────────────────
+
+# What comes: what has been the same twice, and the smaller of two. What pushes for one step only doesn't push in the
+# next.
+fn _kiran_cloth_expect(b: *KiranClothBody): i64 {
+    for (var of = 0; of < 6; of += 3) {
+        var now: f64 = 0.0;
+        var then: f64 = 0.0;
+        var both: f64 = 0.0;
+        for (var k = of; k < of + 3; k += 1) {
+            now = now + b.did[k] * b.did[k];
+            then = then + b.before[k] * b.before[k];
+            both = both + b.did[k] * b.before[k];
+        }
+        for (var k = of; k < of + 3; k += 1) {
+            b.push[k] = 0.0;
+            if (both > 0.0 && now <= then) { b.push[k] = b.did[k]; }
+            if (both > 0.0 && now > then) { b.push[k] = b.before[k]; }
+        }
+    }
+    return 0;
+}
+# Whether a body stands so firmly on something that the cloth can't move it: it hardly moves, something else than the
+# cloth keeps it from falling, and what the cloth does is too little to lift it, to push it aside or to tip it over.
+# Such a one is left alone. It would stand still all the same, and impetus lets a crate that was nudged rock for ever,
+# and so never lets it sleep.
+fn _kiran_cloth_firm(p: *KiranPhysics, b: *KiranClothBody, rb: *ImRigidBody3d, s: *ImBodyState, seconds: f64): i64 {
+    var g: ImVec3 = ImVec3_scale(p.world.config.gravity, rb.gravity_scale);
+    if (_kiran_cloth_held(b, rb, g, 0) == 0 || _kiran_cloth_held(b, rb, g, 1) == 0) { return 0; }
+    if (rb.is_sleeping == 1) { return 1; }
+    if (ImVec3_length(s.linear_velocity) + b.size * ImVec3_length(s.angular_velocity) > 0.05) { return 0; }
+    var held: ImVec3 = s.linear_velocity - b.speed - ImVec3_scale(g, seconds);
+    return ImVec3_length(held) > 0.5 * ImVec3_length(g) * seconds;
+}
+# Whether what the cloth did to it in the last step, or with last = 0 in the one before, is less than what its weight
+# holds by rubbing as little as wood on wood: 0.2 of all that presses it down sideways, as much around its middle for
+# each metre that it reaches, and half of its weight up. g is how it falls.
+fn _kiran_cloth_held(b: *KiranClothBody, rb: *ImRigidBody3d, g: ImVec3, last): i64 {
+    var falls: f64 = ImVec3_length(g);
+    if (!(falls > 0.0)) { return 0; }
+    var weight: f64 = falls / rb.inv_mass;
+    var at = b;
+    var did: *f64 = _kiran_f64s(at + offsetof(KiranClothBody, before));
+    if (last == 1) { did = _kiran_f64s(at + offsetof(KiranClothBody, did)); }
+    var f: ImVec3 = _kiran_im_of(did);
+    var t: ImVec3 = _kiran_im_of(did + 3);
+    var down: f64 = ImVec3_dot(f, g) / falls;
+    var side: f64 = ImVec3_length(f - ImVec3_scale(g, down / falls));
+    var holds: f64 = 0.2 * (weight + down);
+    return down > -0.5 * weight && side < holds && ImVec3_length(t) < holds * b.size;
+}
+# Right before a step of impetus's: bodies that lie or stand are pushed with what cloth pressed on them. One that sleeps
+# isn't woken for that.
+fn _kiran_cloth_press(p: *KiranPhysics, m: *KiranClothMade): i64 {
+    if (m == 0 || m.bodies == 0) { return 0; }
+    for (var i = 0; i < vec_len(m.bodies); i += 1) {
+        var b: *KiranClothBody = _kiran_cloth_body(m, i);
+        _kiran_cloth_expect(b);
+        var rb: *ImRigidBody3d = p.world.backend._body(b.handle);
+        if (rb == 0 || rb.is_dynamic() == 0 || rb.is_sleeping == 1 || b.firm == 1) { continue; }
+        rb.force_accumulator = rb.force_accumulator + _kiran_im_of(_kiran_cloth_push_of(b));
+        rb.torque_accumulator = rb.torque_accumulator + _kiran_im_of(_kiran_cloth_push_of(b) + 3);
+    }
+    return 0;
+}
+# What one is pushed with.
+#inline
+fn _kiran_cloth_push_of(b: *KiranClothBody): *f64 {
+    var p = b;
+    return p + offsetof(KiranClothBody, push);
+}
+fn _kiran_cloths_before(w: *KiranWorld, err: *KiranError): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var q: KiranQuery;
+    kiran_query<KiranCloth>(w, &q);
+    while (kiran_query_next(&q) == 1) { _kiran_cloth_press(p, kiran_query_get<KiranCloth>(&q).made); }
+    kiran_query<KiranRope>(w, &q);
+    while (kiran_query_next(&q) == 1) { _kiran_cloth_press(p, kiran_query_get<KiranRope>(&q).made); }
+    return 0;
+}
+# Right after it, all cloths move.
+fn _kiran_cloths_after(w: *KiranWorld, err: *KiranError): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    var t, v = kiran_cloths_step(w, p.world.config.timestep, err);
+    return (t == Err) * v;
+}
+
+# Tells tawami of a body: where impetus has it by now, and how heavy it is.
+fn _kiran_cloth_body_lead(p: *KiranPhysics, m: *KiranClothMade, b: *KiranClothBody, s: *ImBodyState,
+  seconds: f64): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    var at: f64[3];
+    var old: f64[3];
+    var turn: f64[4];
+    _kiran_im_three(s.position, &at, 0);
+    tawami_body_stand(tw, b.body, &old, &turn);
+    var far: f64 = 0.0;
+    for (var k = 0; k < 3; k += 1) { far = far + (at[k] - old[k]) * (at[k] - old[k]); }
+    # The game has put it somewhere else: nobody is swept along on the way.
+    if (far > 1.0) { tawami_body_put(tw, b.body, &at, _kiran_cloth_turned(s)); }
+    else { tawami_body_lead(tw, b.body, &at, _kiran_cloth_turned(s)); }
+    var rb: *ImRigidBody3d = p.world.backend._body(b.handle);
+    b.gives = rb != 0 && rb.is_dynamic() == 1 && rb.inv_mass > 0.0;
+    if (b.gives == 0) { return tawami_body_gives(tw, b.body, _kiran_as<TawamiGives>(0)); }
+    var g: TawamiGives;
+    memset(&g, 0, sizeof(TawamiGives));
+    g.mass = 1.0 / rb.inv_mass;
+    var ease: ImMat3 = rb.compute_inv_inertia_world();
+    for (var k = 0; k < 3; k += 1) {
+        var one: f64[3];
+        for (var l = 0; l < 3; l += 1) { one[l] = f64_from(l == k); }
+        var col: ImVec3 = ImMat3_mul_vec3(ease, _kiran_im_of(&one));
+        g.ease[k] = col.x;
+        g.ease[3 + k] = col.y;
+        g.ease[6 + k] = col.z;
+    }
+    for (var k = 0; k < 6; k += 1) { g.push[k] = b.push[k]; }
+    b.firm = _kiran_cloth_firm(p, b, rb, s, seconds);
+    return tawami_body_gives(tw, b.body, &g);
+}
+# Before tawami's step: who is near comes, who is far goes, and all others are led.
+fn _kiran_cloth_gather(w: *KiranWorld, p: *KiranPhysics, entity, m: *KiranClothMade, seconds: f64): i64 {
+    var box: f64[7];
+    _kiran_cloth_box(m, seconds, &box);
+    for (var i = 0; m.bodies != 0 && i < vec_len(m.bodies); i += 1) { _kiran_cloth_body(m, i).near = 0; }
+    var all: *KiranStore = _kiran_physics_bodies(p);
+    for (var i = _kiran_store_next(all, 0); i >= 0; i = _kiran_store_next(all, i + 1)) {
+        var one: *KiranPhysicsBody = _kiran_physics_body(_kiran_store_get(all, i));
+        var d: ImColliderDesc;
+        var s: ImBodyState;
+        var t, v = p.world.get_collider(one.collider, &d);
+        if (t == Err || d.is_sensor == 1 || (d.collision_layer & m.layers) == 0) { continue; }
+        t, v = p.world.get_body_state(one.body, &s);
+        if (t == Err) { continue; }
+        var b: *KiranClothBody = _kiran_as<KiranClothBody>(0);
+        if (m.bodies != 0) { b = _kiran_cloth_body_of(m, one.entity, one.body); }
+        var far: f64 = _kiran_cloth_far(&box, &d, &s, seconds);
+        # One that is there already may go a little further before it leaves, so that nobody comes and goes all the
+        # time.
+        if (far > box[6] + 0.2 * f64_from(b != 0)) { continue; }
+        if (b == 0) {
+            if (_kiran_cloth_hangs_on(w, entity, one.entity) == 1 || _kiran_cloth_ends_at(m, w, entity, one.entity) == 1) {
+                continue;
+            }
+            b = _kiran_cloth_body_come(m, one.entity, one.body, &d, &s, seconds);
+            if (b == 0) { continue; }
+        }
+        b.near = 1;
+        _kiran_cloth_body_lead(p, m, b, &s, seconds);
+    }
+    for (var i = _kiran_vec_many(m.bodies) - 1; i >= 0; i -= 1) {
+        if (_kiran_cloth_body(m, i).near == 0) { _kiran_cloth_body_leave(m, i); }
+    }
+    return 0;
+}
+# How long a vec is, or 0 for none.
+#inline
+fn _kiran_vec_many(v): i64 {
+    if (v == 0) { return 0; }
+    return vec_len(v);
+}
+# Whether a rope ends at this entity, or at somebody who hangs on it.
+#must_use
+fn _kiran_cloth_ends_at(m: *KiranClothMade, w: *KiranWorld, entity, whose): i64 {
+    var r: *KiranRope = kiran_get<KiranRope>(w, entity);
+    if (r == 0 || r.made != m || r.to == KIRAN_ENTITY_NONE) { return 0; }
+    return _kiran_cloth_hangs_on(w, r.to, whose);
+}
+# After it: what the cloth did to each body beyond what was expected counts at once, in its speed, and in where it is.
+fn _kiran_cloth_answer(w: *KiranWorld, p: *KiranPhysics, m: *KiranClothMade, seconds: f64): i64 {
+    var tw: *TawamiWorld = _kiran_cloth_world(m);
+    for (var i = 0; i < _kiran_vec_many(m.bodies); i += 1) {
+        var b: *KiranClothBody = _kiran_cloth_body(m, i);
+        for (var k = 0; k < 6; k += 1) { b.before[k] = b.did[k]; }
+        var got: f64[6];
+        if (b.gives == 0 || tawami_body_gave(tw, b.body, &got) == 0) { continue; }
+        var rb: *ImRigidBody3d = p.world.backend._body(b.handle);
+        if (rb == 0) { continue; }
+        var more: f64 = 0.0;
+        for (var k = 0; k < 6; k += 1) {
+            b.did[k] = got[k] / seconds;
+            got[k] = got[k] - seconds * b.push[k];
+            more = f64_max(more, f64_abs(got[k]));
+        }
+        b.speed = rb.linear_velocity;
+        if (more == 0.0) { continue; }
+        var g: ImVec3 = ImVec3_scale(p.world.config.gravity, rb.gravity_scale);
+        if (b.firm == 1 && _kiran_cloth_held(b, rb, g, 1) == 1) { continue; }
+        if (rb.is_sleeping == 1) { p.world.apply_force(b.handle, ImForce_new(0.0, 0.0, 0.0)); }
+        var at: f64[3];
+        var turn: f64[4];
+        tawami_body_stand(tw, b.body, &at, &turn);
+        rb.position = _kiran_im_of(&at);
+        rb.rotation = ImQuat_new(turn[0], turn[1], turn[2], turn[3]);
+        rb.linear_velocity = rb.linear_velocity + ImVec3_scale(_kiran_im_of(&got), rb.inv_mass);
+        rb.angular_velocity = rb.angular_velocity + ImMat3_mul_vec3(rb.compute_inv_inertia_world(), _kiran_im_of(&got + 24));
+        rb.update_inertia_world();
+        b.speed = rb.linear_velocity;
+        var one: *KiranPhysicsBody = _kiran_physics_of(p, b.entity);
+        if (one != 0) { _kiran_physics_take(p, w, one); }
+    }
+    return 0;
+}
+# Both, for kiran_cloths_step.
+fn _kiran_cloth_meet(w: *KiranWorld, entity, m: *KiranClothMade, after, seconds: f64): i64 {
+    var p: *KiranPhysics = kiran_resource_mut<KiranPhysics>(w);
+    if (p == 0) { return 0; }
+    if (after == 1) { return _kiran_cloth_answer(w, p, m, seconds); }
+    return _kiran_cloth_gather(w, p, entity, m, seconds);
+}
+
+# Lets cloths and ropes move with the steps of a world's physics from now on, and meet its bodies. It comes behind
+# kiran_physics_start, and does what kiran_cloths_start does as well. What a cloth or a rope hangs on it doesn't touch:
+# a flag goes through its pole. A rope is held by bodies, and doesn't pull at them. `Ok`, or `Err` without a
+# KiranPhysics or without memory.
+fn kiran_cloths_with_bodies(w: *KiranWorld, err: *KiranError): Result {
+    if (kiran_resource<KiranPhysics>(w) == 0) { return _kiran_fail_resource(err, "KiranPhysics"); }
+    kiran_cloths_start(w, err)?;
+    var all: *KiranCloths = kiran_resource_mut<KiranCloths>(w);
+    all.meet = &_kiran_cloth_meet;
+    all.where = &_kiran_cloth_by_body;
+    return kiran_physics_along(w, &_kiran_cloths_before, &_kiran_cloths_after, err);
+}

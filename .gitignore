@@ -15,3 +15,7 @@
 /scripts/probes/lib/
 /scripts/probes/drape/build/
 /scripts/probes/drape/lib/
+# What the small project for kiran fetches and builds. Its manifest names the versions.
+/engine/lib/
+/engine/build/
+/engine/cyrius.lock

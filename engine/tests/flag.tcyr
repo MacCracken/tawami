@@ -1,0 +1,80 @@
+# flag.tcyr — cloth and ropes in a world of kiran's, with impetus's bodies.
+
+include "src/all.cyr"
+include "lib/assert.cyr"
+include "tests/scene.cyr"
+
+# A flag of 1.5 m × 1 m at a pole hangs down in still air, and flies in a wind of 8 m/s.
+fn flies(): i64 {
+    var err: KiranError;
+    var w: *KiranWorld = place(&err);
+    var e = somebody(w, 0.0, 5.0, 0.0, &err);
+    var flag: KiranCloth;
+    kiran_cloth_init(&flag, 1.5, 1.0);
+    kiran_cloth_fabric(&flag, TAWAMI_POLYESTER_84);
+    flag.hold = KIRAN_HOLD_LEFT;
+    var t, v = kiran_set(w, e, &flag, &err);
+    must(t, &err);
+    steps(w, 180, &err);
+    var c: *KiranCloth = kiran_get<KiranCloth>(w, e);
+    var p: f64[3];
+    var outer = 8 * (c.made.across + 1) + c.made.across;
+    tawami_where(kiran_cloth_world(c), outer, &p);
+    told("in still air the outer edge is at x", p[0]);
+    told("  and y", p[1]);
+    assert(p[1] < 4.3 && p[0] < 0.1, "it hangs down at its pole");
+    t, v = kiran_cloths_over_ground(w, 0.03, &err);
+    must(t, &err);
+    kiran_cloths_wind(w, 8.0, 0.0, 1.0);
+    steps(w, 180, &err);
+    tawami_where(kiran_cloth_world(c), outer, &p);
+    told("in a wind it is at x", p[0]);
+    told("  and y", p[1]);
+    assert(p[0] > 0.5 && p[1] > 4.7, "it flies in a wind");
+    print_num(tawami_steps_wanted(kiran_cloth_world(c), 0.1)); println(" steps wanted");
+    kiran_world_free(w);
+    return 0;
+}
+
+# A ball is thrown at a sheet that is held along its upper side and at its lower corners, and is stopped.
+fn stops(there): f64 {
+    var err: KiranError;
+    var w: *KiranWorld = place(&err);
+    if (there == 1) {
+        var e = somebody(w, 0.0, 1.5, 0.0, &err);
+        var sheet: KiranCloth;
+        kiran_cloth_init(&sheet, 1.6, 1.2);
+        sheet.hold = KIRAN_HOLD_TOP + KIRAN_HOLD_BOTTOM_LEFT + KIRAN_HOLD_BOTTOM_RIGHT;
+        var t, v = kiran_set(w, e, &sheet, &err);
+        must(t, &err);
+    }
+    var b: KiranBody;
+    var c: KiranCollider;
+    kiran_body_dynamic(&b);
+    kiran_collider_ball(&c, 0.11);
+    kiran_collider_mass(&c, 0.43);
+    var ball = bodied(w, &b, &c, 0.05, 1.5, -1.2, &err);
+    kiran_get<KiranVelocity>(w, ball).linear[2] = 6.0;
+    kiran_get<KiranVelocity>(w, ball).linear[1] = 1.2;
+    var far: f64 = -10.0;
+    for (var i = 0; i < 45; i += 1) {
+        steps(w, 1, &err);
+        far = f64_max(far, kiran_get<KiranBodyPlace>(w, ball).position[2]);
+    }
+    told("the ball gets as far as", far);
+    told("  and then has in m/s", kiran_get<KiranVelocity>(w, ball).linear[2]);
+    kiran_world_free(w);
+    return far;
+}
+
+# Runs them all.
+fn main(): i64 {
+    alloc_init();
+    flies();
+    assert(stops(1) < 0.7, "a sheet stops a ball");
+    assert(stops(0) > 2.0, "which nothing else does");
+    return assert_summary() > 0;
+}
+
+var r = main();
+sys_exit_group(r);

@@ -1,0 +1,71 @@
+# scene.cyr — small worlds for the suites of cloth in kiran.
+
+# An address as what it is.
+fn world_of(p): *KiranWorld { return p; }
+# What a test can't go on without.
+fn must(t, err: *KiranError): i64 {
+    if (t == Ok) { return 0; }
+    print("can't go on: ", 13);
+    println(kiran_error_text(err));
+    sys_exit_group(3);
+    return 1;
+}
+# A name and a number.
+fn told(what: cstring, x: f64): i64 {
+    var b: u8[64];
+    print("    ", 4);
+    print(what, strlen(what));
+    print(": ", 2);
+    print(&b, fmt_float_serde_buf(x, &b));
+    println("");
+    return 0;
+}
+
+# A world with physics and cloths.
+fn place(err: *KiranError): *KiranWorld {
+    var t, v = kiran_world_new(err);
+    must(t, err);
+    var w: *KiranWorld = world_of(v);
+    t, v = kiran_physics_start(w, 0, err);
+    must(t, err);
+    t, v = kiran_cloths_with_bodies(w, err);
+    must(t, err);
+    return w;
+}
+# An entity with a transform here.
+fn somebody(w: *KiranWorld, x: f32, y: f32, z: f32, err: *KiranError): i64 {
+    var t, e = kiran_spawn(w, err);
+    must(t, err);
+    var at: KiranTransform;
+    kiran_transform_init(&at);
+    kiran_transform_move(&at, x, y, z);
+    var v = 0;
+    t, v = kiran_set(w, e, &at, err);
+    must(t, err);
+    return e;
+}
+# An entity with a body.
+fn bodied(w: *KiranWorld, b: *KiranBody, c: *KiranCollider, x: f64, y: f64, z: f64, err: *KiranError): i64 {
+    var t, e = kiran_spawn(w, err);
+    must(t, err);
+    var at: KiranBodyPlace;
+    var speed: KiranVelocity;
+    kiran_body_place_init(&at, x, y, z);
+    kiran_velocity_init(&speed);
+    var v = 0;
+    t, v = kiran_set(w, e, &at, err);
+    must(t, err);
+    t, v = kiran_set(w, e, &speed, err);
+    must(t, err);
+    t, v = kiran_physics_register(kiran_resource_mut<KiranPhysics>(w), e, b, &at, c, err);
+    must(t, err);
+    return e;
+}
+# So many steps.
+fn steps(w: *KiranWorld, many, err: *KiranError): i64 {
+    for (var i = 0; i < many; i += 1) {
+        var t, v = kiran_physics_step(w, err);
+        must(t, err);
+    }
+    return 0;
+}

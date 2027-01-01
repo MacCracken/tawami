@@ -1,0 +1,13 @@
+# main.cyr — shows that all of it compiles together; what it does is in tests/ and programs/.
+
+include "src/all.cyr"
+
+# Says so.
+fn main(): i64 {
+    alloc_init();
+    println("cloth in kiran");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);
