@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Lets ayatsuri's sample person walk in a cape, in a world of kiran's: bash clothes.sh
 #
-# ayatsuri has what this needs since 0.6.0, and its part for kiran (tests/kiran/src/movement.cyr) goes into kiran as a
-# bundle. Until both are released it takes them from the folder beside tawami, or where $AYATSURI says, and ends with 77
-# when they aren't there.
+# It needs ayatsuri 0.6.0 or newer. Its part for kiran (tests/kiran/src/movement.cyr) goes into kiran as a bundle, and
+# no release has that yet. So both come from the folder beside tawami, or from where $AYATSURI says, with the person.glb
+# that docs/examples/models/person.cyr writes there. It ends with 77 when something isn't there.
 set -euo pipefail
 cd "$(dirname "$0")"
 from=${AYATSURI:-../../ayatsuri}

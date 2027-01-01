@@ -42,7 +42,7 @@ modules = ["dist/chitra.cyr"]
 
 [deps.soorat]
 git = "https://github.com/MacCracken/soorat.git"
-tag = "2.4.1"
+tag = "2.4.2"
 modules = ["dist/soorat-gltf.cyr"]
 
 [deps.kiran]

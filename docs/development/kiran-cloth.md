@@ -12,7 +12,7 @@ From [`engine/src/`](../../engine/src/) and [`engine/kiran/`](../../engine/kiran
 | `kiran-cloth-bodies` | `cloth_bodies.cyr` | that, `kiran-physics-3d.cyr` |
 | `kiran-cloth-wind` | `cloth_wind.cyr` | `kiran-cloth.cyr`, `pavan.cyr` |
 | `kiran-cloth-looks` | `cloth_looks.cyr` | `kiran-cloth.cyr`, `kiran-models.cyr` |
-| `kiran-cloth-figures` | `cloth_figures.cyr` | `kiran-cloth.cyr`, `ayatsuri.cyr` 0.6.0, `kiran-movement.cyr` |
+| `kiran-cloth-figures` | `cloth_figures.cyr` | `kiran-cloth.cyr`, `ayatsuri.cyr` of 0.6.0, `kiran-movement.cyr` |
 | `kiran-cloth-audio` | `cloth_sounds.cyr` | `kiran-cloth.cyr`, `kiran-audio.cyr`, `garjan.cyr` |
 
 The dependency is tawami 0.7.0, `dist/tawami.cyr`, with cyrius 6.7.24. The suites are in [`engine/tests/`](../../engine/tests/): `flag`, `scenes`, `looks`, `worn` and `sounds`.
@@ -39,7 +39,7 @@ Each is a small change to what is there. Without them it works as it does now, b
 ## 4. Later
 
 - **Wind from a climate**: `all.air = &_kiran_weather_carries;`, where `all` is the `KiranCloths`, does for cloth what `kiran_wings_by_weather` does for wings. It has the same arguments. *Not tried.*
-- **Hair on the screen**: soorat 2.4.1 draws it (`SrHairPipeline`), from the rows that `tawami_hair_drawn` writes. It needs a place in `src/card.cyr`, in the pass of the models and in that of the shadows. *Not tried*, and there is no component for hair yet.
+- **Hair on the screen**: soorat draws it since 2.3.0 (`SrHairPipeline`), from the rows that `tawami_hair_drawn` writes. It needs a place in `src/card.cyr`, in the pass of the models and in that of the shadows. *Not tried*, and there is no component for hair yet.
 - **A lamp on a rope**: a rope doesn't pull at bodies. That is work for tawami.
 
 ## 5. What was found on the way

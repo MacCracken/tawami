@@ -135,7 +135,7 @@ Left out on purpose: wet hair, combing by hand in a game, cutting it, and fur al
 ## 0.7.0 — In the engine ✅
 
 Until 2026-12-30 it was 0.6.0, before hair. What it waited for is there: kiran 2.0.0 was released on 2026-12-31, and the maintainer gave the word the same day; soorat changes the points of a mesh (S2) and draws hair (S7) since 2.3.0, and the
-newest is 2.4.1.
+newest is 2.4.2.
 
 *Done when* a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops.
 
