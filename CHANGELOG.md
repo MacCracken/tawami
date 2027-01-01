@@ -4,6 +4,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+Hardening. Nothing new is in here but tests, and no call has changed. **Take this version if threads of cloth are led or moved about in your worlds**: one such scene never ended.
+
+### Fixed
+- **A frame could last for ever.** When a cloth lay on a ball and a corner of it was led past the ball and down (`tawami_lead`), its threads had to go into the ball, and the library waited for that to be put right. Now it goes on, and the cloth comes out within the next frames. Since 0.4.0, which had `tawami_lead` first.
+- **A thing that is flung far away took far too long.** In a cloth of 1,000 points that touches itself, a corner that was 2 m away at once cost half a minute for two frames, and now half a second. When the whole edge of a cape of 625 points is led 5 m away in one frame, that takes some 15 s instead of 67. That is still too long, and noted in the [roadmap](docs/development/roadmap.md#080--hardening): to put a figure somewhere else, take `tawami_jump` and `tawami_hair_jump`.
+- **Three calls crashed on numbers that make no sense**: `tawami_cloth` and `tawami_sheet` with a mass so small that no point may have it, and `tawami_hair` with a number of hairs next to 0. Such fibres are refused now (`TAWAMI_ERR_VALUE`): `hairs` is 0, or at least 0.001.
+- **`tawami_rest` lost the world when memory ran out** while it was getting ready, in a world with bodies or in a wind.
+- **Who is refused changes nothing**, as `src/error.cyr` says. Seven calls left something behind: `tawami_hair` some of its strands, `tawami_hair_lead`, `tawami_hair_lead_each` and `tawami_hair_jump_each` some roots that had gone already, `tawami_hair_touches` some links that touched, `tawami_solid` its points, and `tawami_lead` a point that was held.
+- **Many solids, and many grains of two sands, took time by the square of their number.** 2,000 solids that tear take one second to make, where it was ten. To ask each of 80,000 grains that are of two sands in turn how large it is takes 0.15 s, where it was nine.
+- Cloth in kiran has at most 40,000 meshes: a level that asks for a million is refused, and no longer stops the game.
+- A cloth that tears far outside of the world says `TAWAMI_ERR_LOST`, as everything does that flies off, and not `TAWAMI_ERR_PLACE`.
+
+### Changed
+- Worlds with more than 1,500 threads and faces that touch each other, and in which something goes past several meshes in one small step, end in other digits than before, as the search for pairs goes another way there. All others are the same to the last bit.
+
+### Added
+- **Every public call is tried** with numbers that it wasn't meant for, and with one allocation after the other refused (`tests/every.tcyr` on all targets, and `tests/every.fcyr`, the twentieth fuzzer). The gate says when a call is missing there. At home all of them were tried: 6,176 calls with odd numbers, and 1,152 refused allocations.
+- `scripts/fresh.sh` tries what is committed in two fresh projects before a release, with a cache of its own. Such a trial had left its copy of 0.7.0 in cyrius's cache on the maintainer's machine, in place of the release.
+- **[All calls on one page](docs/reference.md)**, written from the comments in the code.
+- **[A security audit](docs/audit/2026-12-31-audit.md)**: what can come from a stranger, what was found, and what stays.
+
 ## [0.7.0] - 2026-12-31
 
 In the engine. A flag in a world of kiran blows in pavan's wind, and a ball that is thrown into a sheet is stopped by it. For that bodies move now: whatever touches them goes along, and they are pushed back, by the laws of impact. Cloth and ropes can be seen and heard, and figures wear them.

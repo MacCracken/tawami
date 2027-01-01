@@ -209,9 +209,11 @@ front of it, whatever a program calls of it, and dravya for its numbers.
 
 ## Documents
 
+- [Guides](docs/guides/getting-started.md), and [all calls](docs/reference.md) on one page
 - [Plan](docs/development/plan.md): scope, design and measurements
 - [Roadmap](docs/development/roadmap.md): the phases up to 1.0.0
 - [Decisions](docs/adr/README.md) and [notes](docs/architecture/README.md)
+- [Audit](docs/audit/2026-12-31-audit.md): what can come from a stranger, and what stays
 
 ## Build
 

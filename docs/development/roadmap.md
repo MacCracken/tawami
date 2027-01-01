@@ -16,7 +16,8 @@ kept priority over all of this until 2026-12-31, when kiran 2.0.0 was released.
 | **0.5.0** | Grains and snow | M6 | released 2026-12-30 |
 | **0.6.0** | Hair | M8 | released 2026-12-30 |
 | **0.7.0** | In the engine | M7 | released 2026-12-31 |
-| **0.9.0** | Hardening | | |
+| **0.8.0** | Hardening | M9 | next |
+| **0.9.0** | Freeze | M10 | |
 | **1.0.0** | Stable | | |
 
 ## 0.1.0 — A cloth that is right ✅
@@ -148,12 +149,32 @@ newest is 2.4.2.
 - [x] **7.3 Clothes** (2026-12-31) on a figure of ayatsuri, by the capsules of its phase 7.3, and sound through garjan
 - [x] **Release 0.7.0** (2026-12-31). Beyond the plan: katachi 0.9.0, hisab 3.6.2 and dravya 2.2.1, by the maintainer's word
 
-## 0.9.0 — Hardening
+## 0.8.0 — Hardening
 
-- [ ] **9.1 Names and shapes of the calls are settled**
-- [ ] **9.2 The hardening pass** (P(-1)): cleanliness, tests, benchmarks before and after, dead code
-- [ ] **9.3 Security audit** in `docs/audit/`
-- [ ] **9.4 Documents**: every public function, and the guides read against the code
+As katachi has it: first what is there is made hard, and then, with 0.9.0, it is frozen (the maintainer, 2026-12-31). Nothing new is added, and no call changes.
+
+*Done when* no call can be brought to crash by a number, a refused allocation or a full world, and everything public is on one page.
+
+- [ ] **9.1 The hardening pass** (P(-1))
+  - [x] Each call with numbers that it wasn't meant for, and with one allocation refused at a time (2026-12-31, [tests/every.cyr](../../tests/every.cyr)). Three calls crashed, one scene never ended, seven calls left something behind when they were refused,
+        and one that ran out of memory lost the world
+  - [ ] **What is flung far away costs too much.** When the upper edge of a cape of 625 points, which touches itself, is led 5 m away within one frame, that frame takes some 15 s on a busy machine, as everything flies past everything. It was a minute. The search for pairs should go
+        by the way that each part sweeps, and not by how far it goes. Tried and no good: to ask each crossing pair only once instead of for each part of the step. Then more of them are stopped for nothing, clumps grow, and it takes four times as long
+  - [x] Dead code (2026-12-31): four functions and a constant were named by nobody
+  - [ ] How much of the code the suites run
+  - [x] Before and after (2026-12-31): a falling cloth takes 0.09 % more instructions than in 0.7.0, and a room with everything in it ends with the same bits
+- [x] **9.2 Security audit** (2026-12-31): [what was found](../audit/2026-12-31-audit.md), and what stays
+- [ ] **9.3 Documents**
+  - [x] [All calls](../reference.md) on one page, written from the comments (2026-12-31)
+  - [ ] The guides read against the code
+- [ ] **Release 0.8.0**
+
+## 0.9.0 — Freeze
+
+*Done when* the gate names every call, constant or record that is gone, has changed or is new.
+
+- [ ] **10.1 Names and shapes of the calls are settled**, with what comes up in kiran, ayatsuri and wherever else tawami is used: [the list](before-the-freeze.md)
+- [ ] **10.2 The calls are frozen**: names, arguments, constants and records, in a file that the gate compares with the code
 - [ ] **Release 0.9.0**, then only repairs
 
 ## 1.0.0 — Stable
@@ -169,7 +190,7 @@ newest is 2.4.2.
 ## For every release
 
 - **The pins stay**: cyrius and the libraries keep their versions until the maintainer moves them, for all projects together.
-- It is tried from a fresh project through a tag in a clone before it is tagged.
+- It is tried from a fresh project through a tag in a clone before it is tagged (`bash scripts/fresh.sh`). That has a cache of its own: the trial of 0.7.0 stayed in cyrius's in place of the release, and ayatsuri got it from there (2026-12-31).
 
 ## Out of scope for 1.0
 

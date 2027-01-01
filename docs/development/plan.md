@@ -149,7 +149,7 @@ Each ends with its tests on x86_64, aarch64 and Windows, `cyrius audit`, benchma
 | **M6 Grains and snow** | grains as points (§5), that meet cloth and solids, and stick when they are wet or snow | dry sand poured out rests at the angle that was said, in 3D; a cloth carries a heap of it |
 | **M7 In the engine** | after kiran's port: a component, impetus's bodies pushed back, soorat draws a mesh that changes, garjan hears it; clothes on a figure of ayatsuri | a flag in a kiran scene blows in pavan's wind, and a ball thrown at it stops |
 | **M8 Hair** (added 2026-12-30, by the maintainer) | some hundreds of strands with a shape that lead the many that are drawn, in contact with a head, and with each other by a grid | a head of 300 leading strands turns, and nothing is in the head, longer by more than 1 %, or slower than 2 ms ([roadmap](roadmap.md#060--hair)) |
-| 0.9.0, 1.0.0 | hardening and stable, as in katachi's roadmap | two users: katachi, and kiran or the frontend |
+| 0.8.0, 0.9.0, 1.0.0 | hardening, freeze and stable, as in katachi's roadmap | two users: katachi, and kiran or the frontend |
 
 **Releases:** 0.1.0 M1 and M2, 0.2.0 M3, 0.3.0 M4, 0.4.0 M5, 0.5.0 M6, 0.6.0 M8, 0.7.0 M7: hair comes before the engine since 2026-12-30, as it waits for nobody. The [roadmap](roadmap.md) cuts them into phases.
 

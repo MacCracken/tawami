@@ -47,4 +47,5 @@ Afterwards its speed is that of before and `got` over its mass. The [whole progr
 - **Rubbing** is Coulomb's: a plate that speeds up with less than `rub` · 9.81 m/s² takes along what lies on it.
 - **Cloth that touches itself** has to keep two rules at once. A ball with 8 m/s and more may be a millimetre deep in it for a frame; more small steps help.
 - **Between two bodies** that run into each other there is no room. What is there gets into one of them, never into one that stands still, and comes out again.
+- **Something that should be somewhere else** isn't led there. Leading a cloth by its edge takes all of it along, past everything in between, and when that is 5 m within a frame, the frame takes seconds. When a figure appears in another place, `tawami_jump` puts its world there, and `tawami_hair_jump` its hair.
 - **Who sleeps** wakes when a body moves by more than a ten-thousandth of a millimetre in a frame.

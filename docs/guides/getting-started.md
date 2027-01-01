@@ -28,8 +28,10 @@ cyrius test                                            # run tests/*.tcyr
 1. Edit a module in `src/`, or add one to `src/lib.cyr` and to `[lib]` and `[lib.model]` in `cyrius.cyml`. One for models only goes into `src/model.cyr` and `[lib.model]`.
 2. Add a test, whose expected value comes from a formula, a cited source or the second calculation. A suite that takes more than about four seconds is cut in two, because the gate runs them once for each target
    and qemu takes ten times as long.
-3. `cyrius distlib --all` to regenerate the bundles.
-4. `bash scripts/gates.sh`. It has a section for each platform and each kind of check, such as `bash scripts/gates.sh x86_64`; its first lines name them. CI runs each on a machine of its own, and compares what they measured.
-5. A CHANGELOG entry.
+3. For a new public call, write it down in `tests/every.cyr` (`tests/every-model.cyr` when it is for models), with each number that it takes. It is tried then with numbers that it wasn't meant for, and without memory. Who is refused has to leave the world as it was: what makes several
+   things notes what there was before (`_tawami_so_far`), and takes back what it has begun (`_tawami_take_back`).
+4. `cyrius distlib --all` to regenerate the bundles, and `bash scripts/reference.sh > docs/reference.md` for the page of all calls.
+5. `bash scripts/gates.sh`. It has a section for each platform and each kind of check, such as `bash scripts/gates.sh x86_64`; its first lines name them. CI runs each on a machine of its own, and compares what they measured.
+6. A CHANGELOG entry.
 
 See [`../adr/template.md`](../adr/template.md) when a non-trivial design choice deserves an ADR.

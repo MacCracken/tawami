@@ -26,6 +26,8 @@ cloth = { size = [1.5, 1], of = "light polyester", hold = "left" }      # also m
 rope = { length = 4, to = "Other pole" }                                # also thick, mass
 ```
 
+A cloth has at most 40,000 meshes (`KIRAN_CLOTH_MOST`), as a level may say anything.
+
 `kiran_cloths_start` should then call `_kiran_cloths_in_levels(w, err)?` of `cloth_scene.cyr` at its end. With `worn = true` a cloth belongs to the figure that its entity hangs on.
 
 ## 3. Places for others

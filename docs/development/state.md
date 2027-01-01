@@ -59,7 +59,9 @@
 - **Phase 7.2 is done**: cloth and ropes on the screen, by kiran's shelf and its renderer. Hair isn't shown in kiran yet.
 - **Phase 7.3 is done**: clothes on a figure of ayatsuri, by its capsules, and sound by garjan. Whether it sounds right nobody has listened to. With them M7 is done.
 - **Waits for kiran**: that it takes all of this, as a bundle with words for levels ([request](kiran-cloth.md)).
-- **Next**: 0.9.0, hardening.
+- **Phase 9.1, the hardening pass, is under way**, the first of 0.8.0. Each public call is tried with numbers that it wasn't meant for, and with one allocation after the other refused (`tests/every.cyr`). What that and the [audit](../audit/2026-12-31-audit.md) (9.2) found is repaired: a frame that never ended,
+  three calls that crashed, seven that left something half made, a world that was lost without memory, and what took time by the square of its number. **Still open** is what is flung far away in a large cloth that touches itself ([roadmap](roadmap.md#080--hardening)).
+- **Next**: how much of the code the suites run, and benchmarks. Then 0.8.0, and 0.9.0 freezes the calls ([what has to be settled](before-the-freeze.md)).
 - **Open, for the maintainer**: whether `tawami_rest` should be in the first bundle too, as it needs
   no other library ([ADR 0007](../adr/0007-two-bundles.md)). In the second one it brings ten warnings of the compiler with it when katachi isn't there ([ADR 0016](../adr/0016-a-cloth-in-a-model.md)).
 
@@ -69,7 +71,7 @@
 
 ## Tests
 
-- 72 suites with 2,762 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,255 numbers, is the same on all of them to
+- 73 suites with 2,799 checks, on x86_64, aarch64 (qemu at home, a real processor in CI) and Windows (wine), and with checked array bounds. What they measure, 1,262 numbers, is the same on all of them to
   the last digit
 - the second calculation, `tests/newton.cyr`: Newton's method with a full system of equations, which shares no code with the library
 - a cloth in a model, against the volume and the light of a board and of a pipe, and by katachi's own check
@@ -115,7 +117,9 @@
 - the eighteenth: 30 random heads of hair (`tests/hair.fcyr`) that turn, walk and jump, among bodies and in the wind: nobody gets into a body, no strand is longer by a tenth, the hairs that are drawn lie where the strands are, and all ways of working end alike. 1,000 more were run at home
 - bodies that move (`tests/moves.tcyr`), against a world that is carried the same way in which they stand still: cloth, jelly, grains and ropes on all five kinds end at the same places but for rounding. What is squeezed, who wakes, and bodies that are taken away (`tests/moved.tcyr`). And bodies that give way (`tests/pushed.tcyr`), against the laws of impact, a ball that comes to rest in a cloth, and a plate that speeds up under a point against Coulomb's law
 - the nineteenth: 30 random worlds in which bodies are led about, and as many free balls (`tests/moves.fcyr`): nothing gets into the only body that moves, nobody wins energy, and all ways of working end alike. 180 were run at home
-- cloth in kiran (`engine/tests/`): five suites with 32 checks against kiran's released bundles, on the same three targets: a flag in the wind, a ball and a sheet, a tarp on a crate, a rope against the formula of a chain, a flag on a pole that moves, a cape on bones that are made up, what a renderer is told, and how loud a flag is. By hand besides: a picture (`engine/picture.sh`), a person of ayatsuri's in a cape (`engine/clothes.sh`), and levels with a patched kiran (`engine/levels.sh`)
+- cloth in kiran (`engine/tests/`): five suites with 33 checks against kiran's released bundles, on the same three targets: a flag in the wind, a ball and a sheet, a tarp on a crate, a rope against the formula of a chain, a flag on a pole that moves, a cape on bones that are made up, what a renderer is told, and how loud a flag is. By hand besides: a picture (`engine/picture.sh`), a person of ayatsuri's in a cape (`engine/clothes.sh`), and levels with a patched kiran (`engine/levels.sh`)
+- each public call of both bundles (`tests/every.tcyr`) with odd numbers in place of each that it takes, and without memory: whoever is refused has to leave the world as it was, which is compared with one that nobody has asked. The twentieth fuzzer (`tests/every.fcyr`) has more of it under poisoned memory. All
+  6,176 calls and 1,152 refused allocations were run at home
 - all suites of 0.6.0 and the eighteenth fuzzer once with every block of memory ending at a forbidden page, at home: nothing reads or writes behind what it has
 - twenty-one examples with the output they must print
 - a small room with everything in it (`tests/room.cyr`), which takes each of the 112 kernels, on an emulated processor without AVX2 (qemu), where none may run: the same to the last bit
